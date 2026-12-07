@@ -26,7 +26,9 @@ CFLAGS  = $(ARCH) $(MSFLAGS) $(DEPFLAGS) -O2 -fno-strict-aliasing -fno-exception
 # common/ is searched AFTER the system headers: it carries a VC6-era stdint.h that must not hide the real one
 CXXFLAGS = $(CFLAGS) -fno-rtti
 LDFLAGS = -nostdlib -Wl,--enable-stdcall-fixup -Wl,--strip-debug
-DEPFLAGS = -MMD -MP
+# -MD, not -MMD: common/ comes in through -idirafter, which makes it a system directory, and -MMD leaves system
+# headers out - a changed common/*.h (k95folder.h, kexcoresdk.h, ...) then rebuilt nothing.
+DEPFLAGS = -MD -MP
 
 # ---------------------------------------------------------------- kexcrt (KernelEx's own C runtime)
 # file list = the original kexcrt/makefile (gcc build)
@@ -236,7 +238,7 @@ clean:
 
 # ---------------------------------------------------------------- VKrnlEx.vxd (Open Watcom)
 # The VC6 build used the Windows 98 DDK. Here: Open Watcom C++ with own stand-ins for the DDK headers in
-# vxd/watcom (on the MIT-licensed vmm.h), wlink for the LE format, and fixlink (MIT, ../new_stubs/vxd_alias) to
+# vxd/watcom (on the MIT-licensed vmm.h), wlink for the LE format, and fixlink (MIT-0, tools/fixlink.c, from JHRobotics' vmdisp9x) to
 # correct wlink's VxD paging/flags - the same toolchain as KEXALIAS.VXD.
 WATCOM  ?= /home/claude/ow
 WPP     = PATH=$(WATCOM)/binl64:$$PATH WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h:$(WATCOM)/h/nt $(WATCOM)/binl64/wpp386
@@ -265,7 +267,7 @@ $(OUT)/vxd/e9debug.obj: vxd/watcom/e9debug.cpp $(VXD_HDR)
 	@mkdir -p $(dir $@); cd vxd && $(WPP) $(WFLAGS) -fo=$(abspath $@) watcom/e9debug.cpp
 $(OUT)/vxd/vxdrt.obj: vxd/watcom/vxdrt.c
 	@mkdir -p $(dir $@); cd vxd && $(WCC) $(WFLAGS) -fo=$(abspath $@) watcom/vxdrt.c
-$(FIXLINK): ../new_stubs/vxd_alias/fixlink.c
+$(FIXLINK): tools/fixlink.c
 	@mkdir -p $(OUT); gcc -O2 $< -o $@
 
 $(OUT)/VKrnlEx.vxd: $(VXD_OBJ) vxd/watcom/vkrnlex.lnk $(FIXLINK)
@@ -278,8 +280,8 @@ vxd: $(OUT)/VKrnlEx.vxd
 # SSE95.VXD (Windows 95 only, optional): SSE for programs - CR4.OSFXSR and each thread's XMM registers (sse95/).
 # -6s: Watcom's inline assembler takes SSE instructions only with the P6 setting; cpu-check verifies that the C
 # code still has nothing a 486/Pentium lacks.
-$(OUT)/sse95/sse95.obj: sse95/sse95.c ../new_stubs/vxd_alias/vmm.h
-	@mkdir -p $(dir $@); cd sse95 && $(WCC) -q -zq -s -zls -mf -6s -oatxhn -DNDEBUG -i=../../new_stubs/vxd_alias \
+$(OUT)/sse95/sse95.obj: sse95/sse95.c vxd/watcom/vmm.h
+	@mkdir -p $(dir $@); cd sse95 && $(WCC) -q -zq -s -zls -mf -6s -oatxhn -DNDEBUG -i=../vxd/watcom \
 	  -fo=$(abspath $@) sse95.c
 $(OUT)/SSE95.vxd: $(OUT)/sse95/sse95.obj sse95/sse95.lnk $(FIXLINK)
 	cd $(OUT)/sse95 && PATH=$(WATCOM)/binl64:$$PATH WATCOM=$(WATCOM) $(WATCOM)/binl64/wlink op quiet @$(abspath sse95/sse95.lnk)
