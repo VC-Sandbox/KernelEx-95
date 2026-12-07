@@ -161,7 +161,24 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   AccessibleObjectFromWindow/Point/Event, AccessibleChildren, and LresultFromObject/ObjectFromLresult through
   COM marshaling, also between processes (IAccessible's type library, built from `aux95/oleacc/oleacc.idl` with
   widl, is a resource of the DLL and registered on first use). Windows 95 sends no WinEvents, so clients that
-  wait for events get none.
+  wait for events get none;
+- USP10 - Uniscribe as Windows 98 SE's version 1.0175 answers it (Opera 11 and 12 import it; KernelEx's own
+  glyph-index GDI functions use it too). ScriptItemize has 98's two ways: with a NULL SCRIPT_CONTROL or
+  SCRIPT_STATE, or left-to-right text without bidirectional characters, items follow scripts only; otherwise
+  the bidirectional algorithm of that time runs, with its differences from today's (numbers keep level 2 in
+  left-to-right runs, plus and minus are number terminators, neutrals before a number follow the paragraph).
+  The script and direction of every UTF-16 code unit come from a table measured on 98 (`tools/k95usptab.py`
+  turns `verify/k98uspc.c`'s output into `aux95/usp10/usp_chars.h`). ScriptShape maps through the font's own
+  `cmap` (symbol fonts through U+F0xx, fonts without outlines through their ANSI code page), mirrors brackets in
+  right-to-left items, takes Arabic presentation forms, composes Latin letters with combining marks, and fails
+  with USP_E_SCRIPT_NOT_IN_FONT for a complex script the font lacks; ScriptPlace takes the widths from
+  GetGlyphOutline with A and C never below zero, as 98 reports them; ScriptTextOut draws glyph indices with
+  ExtTextOutW. The caret functions (ScriptCPtoX, ScriptXtoCP, ScriptGetLogicalWidths, ScriptJustify,
+  ScriptApplyLogicalWidth, ScriptLayout) reproduce 98's arithmetic exactly, its oddities included. The
+  ScriptString functions are built on these. Not done: OpenType tables (98 uses GSUB only for the Arabic
+  kashida glyph), digit substitution, Thai word breaking, and ScriptStringOut's selection drawing is a pixel
+  off 98's. Windows 95's own fonts have no Hebrew, Arabic or Greek, so those scripts fail as on a 98 without
+  such fonts.
 
 Exports keep Windows 98's names and ordinals; what is not implemented fails cleanly (`tools/k95dll.py` generates
 those stubs). Core loads them from the KernelEx folder

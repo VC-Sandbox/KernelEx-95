@@ -25,6 +25,7 @@ FAIL = {
     'SETUPAPI': ('0', 'ERROR_CALL_NOT_IMPLEMENTED'),
     'SHFOLDER': ('0x80004001', None),
     'CABINET':  ('0x80004001', None),                  # E_NOTIMPL (Extract, DeleteExtractedFiles)
+    'USP10':    ('0x80004001', None),                  # E_NOTIMPL
 }
 OVERRIDE = {
     'HID': [(r'^HidP_', '0xC0110020', None)],          # HIDP_STATUS_NOT_IMPLEMENTED
@@ -80,6 +81,9 @@ def main():
         if fn in impl:
             deflines.append('\t%s=x95_%s @%d%s' % (fn, fn, ordn, ' DATA' if fn in data else ''))
             continue
+        m = re.match(r'^_(\w+)@(\d+)$', fn)
+        if fn not in sizes and m:
+            sizes[fn] = int(m.group(2))                 # a decorated export name carries its argument size
         if fn not in sizes:
             missing.append(fn)
             continue
@@ -90,8 +94,9 @@ def main():
         n = sizes[fn] // 4
         args = ', '.join('DWORD a%d' % i for i in range(n)) or 'void'
         body = ('SetLastError(%s); ' % e if e else '') + 'return (DWORD) %s;' % r
-        stubs.append('DWORD WINAPI k95stub_%s(%s) { %s }' % (fn, args, body))
-        deflines.append('\t%s=k95stub_%s @%d' % (fn, fn, ordn))
+        cname = re.sub(r'\W', '_', fn)
+        stubs.append('DWORD WINAPI k95stub_%s(%s) { %s }' % (cname, args, body))
+        deflines.append('\t%s=k95stub_%s @%d' % ('"%s"' % fn if '@' in fn else fn, cname, ordn))
     stubs.append('')
     stubs.append('/* left out (no argument count known): %s */' % (' '.join(missing) or 'none'))
     open(os.path.join(outdir, '%s.def' % name.lower()), 'w').write('\n'.join(deflines) + '\n')

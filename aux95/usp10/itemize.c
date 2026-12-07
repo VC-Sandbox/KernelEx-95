@@ -1,0 +1,774 @@
+/*
+ *  KernelEx - Windows 95 port (GPL v2)
+ *
+ *  USP10.DLL for Windows 95: ScriptItemize, ScriptIsComplex, ScriptBreak, ScriptGetProperties and digit
+ *  substitution, answering as Windows 98 SE's Uniscribe 1.0175 does. Measured (verify/k98usp*.c):
+ *  - Each UTF-16 code unit has a script number and a direction class (usp_chars.h, generated from measurements).
+ *  - With no SCRIPT_CONTROL or no SCRIPT_STATE, or a left-to-right paragraph whose text has no character that
+ *    needs the bidirectional algorithm, items follow scripts only: spaces join the item before them, every control
+ *    character is an item of its own, zero-width characters join items of the same script and class or else
+ *    become a control item, combining marks turn Latin letters before them into a "combining" item. Right-to-left
+ *    letters get level 1, Arabic-Indic digits level 2, everything else the paragraph's level 0.
+ *  - Otherwise the bidirectional algorithm of that time runs (explicit embeddings, weak and neutral rules) with
+ *    its differences from today's Unicode algorithm: European numbers keep level 2 in a left-to-right run,
+ *    neutrals between a number and a right-to-left letter take the paragraph direction unless the letter comes
+ *    first, plus and hyphen-minus are number terminators. Then each run of one level is itemized as above.
+ */
+#include "usp_int.h"
+#include "usp_chars.h"
+
+const USP_RANGE* usp_char(WCHAR c)
+{
+	int lo = 0, hi = USP_NRANGES - 1;
+	while (lo < hi)
+	{
+		int mid = (lo + hi + 1) >> 1;
+		if (usp_ranges[mid].first <= c)
+			lo = mid;
+		else
+			hi = mid - 1;
+	}
+	return &usp_ranges[lo];
+}
+
+/* a Latin letter and a combining mark as one precomposed character, 0 when there is none */
+WCHAR usp_compose_pair(WCHAR base, WCHAR mark)
+{
+	int lo = 0, hi = USP_NCOMPOSE - 1;
+	DWORD key = ((DWORD) base << 16) | mark;
+	while (lo <= hi)
+	{
+		int mid = (lo + hi) / 2;
+		DWORD k = ((DWORD) usp_compose[mid][0] << 16) | usp_compose[mid][1];
+		if (k == key)
+			return usp_compose[mid][2];
+		if (k < key)
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return 0;
+}
+
+void* usp_alloc(DWORD size)
+{
+	return HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size ? size : 1);
+}
+
+void usp_free(void* p)
+{
+	if (p)
+		HeapFree(GetProcessHeap(), 0, p);
+}
+
+static BOOL is_zw(WCHAR c)
+{
+	return c == 0x200b || c == 0x200c || c == 0x200d || c == 0xfeff;
+}
+
+/* character kinds for item building */
+enum { K_X, K_C, K_S, K_Z, K_M };
+
+typedef struct
+{
+	int start;
+	int script;
+	int ctl;        /* a control item */
+	int level;
+} ITEM;
+
+/* items by script over t[0..n) with scripts sc[] (the bidirectional pass may change some);
+   bidi: inside one level run of the bidirectional algorithm (spaces after a control join what follows) */
+static int segment(const WCHAR* t, int n, const BYTE* sc, BOOL bidi, ITEM* it)
+{
+	int cnt = 0, i = 0, q;
+	BYTE* K = (BYTE*) usp_alloc(n);
+	if (!K)
+		return -1;
+	for (q = 0; q < n; q++)
+		K[q] = is_zw(t[q]) ? K_Z : sc[q] == USC_CONTROL ? K_C : sc[q] == USC_SPACE ? K_S :
+			sc[q] == USC_COMBINING ? K_M : K_X;
+#define ADD(st, s, c) (it[cnt].start = (st), it[cnt].script = (s), it[cnt].ctl = (c), cnt++)
+#define PREV (cnt ? &it[cnt - 1] : NULL)
+	while (i < n)
+	{
+		int k = K[i];
+		if (k == K_C)
+		{
+			ADD(i, USC_CONTROL, 1);
+			i++;
+			continue;
+		}
+		if (k == K_S || k == K_Z)
+		{
+			int j = i, nxt, last_s = -1, has_s = 0, all_z = 1, s_only = 1;
+			ITEM* prev = PREV;
+			while (j < n && (K[j] == K_S || K[j] == K_Z))
+			{
+				if (K[j] == K_S)
+					last_s = j, has_s = 1, all_z = 0;
+				else
+					s_only = 0;
+				j++;
+			}
+			nxt = j < n ? K[j] : -1;
+			if (prev && !prev->ctl)
+			{
+				if (k == K_Z && nxt == K_X && all_z)
+				{
+					if (sc[j] == prev->script && usp_char(t[i - 1])->fine == usp_char(t[j])->fine)
+					{
+						i = j;
+						continue;
+					}
+					ADD(i, USC_CONTROL, 1);     /* zero-width between different scripts */
+					i = j;
+					continue;
+				}
+				if (nxt == K_X && K[j - 1] == K_Z && has_s && sc[j] != prev->script)
+				{
+					/* zero-width after the last space joins the item that follows */
+					int s = sc[j];
+					ADD(last_s + 1, s, 0);
+					i = j + 1;
+					while (i < n && K[i] == K_X && sc[i] == s)
+						i++;
+					continue;
+				}
+				i = j;
+				continue;
+			}
+			/* at the start, or after a control */
+			if (nxt == K_X || nxt == K_M)
+			{
+				BOOL after_ctl = prev && !bidi;
+				int s = nxt == K_X ? sc[j] : USC_COMBINING;
+				if ((after_ctl && has_s) || (!after_ctl && k == K_Z && has_s))
+				{
+					ADD(i, (after_ctl && k == K_S) ? USC_SPACE : (!after_ctl ? USC_OTHER : USC_OTHER), 0);
+					if (after_ctl && k == K_S)
+						it[cnt - 1].script = USC_SPACE;
+					if (last_s < j - 1)
+					{
+						ADD(last_s + 1, s, 0);
+						i = j + 1;
+						while (i < n && K[i] == K_X && nxt == K_X && sc[i] == s)
+							i++;
+						continue;
+					}
+					i = j;
+					continue;
+				}
+				if (nxt == K_M)
+				{
+					ADD(i, USC_COMBINING, 0);
+					i = j + 1;
+					continue;
+				}
+				ADD(i, s, 0);
+				i = j + 1;
+				while (i < n && K[i] == K_X && sc[i] == s)
+					i++;
+				continue;
+			}
+			/* followed by a control or the end */
+			ADD(i, k == K_S && s_only ? USC_SPACE : (k == K_Z ? USC_OTHER : USC_SPACE), 0);
+			i = j;
+			continue;
+		}
+		if (k == K_M)
+		{
+			ITEM* prev = PREV;
+			if (!prev || prev->ctl)
+			{
+				ADD(i, USC_COMBINING, 0);
+				i++;
+				continue;
+			}
+			if (prev->script == USC_LATIN)
+			{
+				/* the Latin letters right before the mark become a combining item */
+				int b = i - 1;
+				while (b > prev->start && usp_char(t[b - 1])->coarse == UCO_L && sc[b - 1] == USC_LATIN)
+					b--;
+				for (q = prev->start; q < b && K[q] == K_S; q++)
+					;
+				if (q == b)
+					b = prev->start;
+				if (b == prev->start)
+					prev->script = USC_COMBINING;
+				else
+					ADD(b, USC_COMBINING, 0);
+			}
+			else if (prev->script == USC_PUNCT || prev->script == USC_DIGIT || prev->script == USC_OTHER ||
+					prev->script == 7)
+				prev->script = USC_COMBINING;
+			else if (prev->script == USC_SPACE)
+				prev->script = USC_OTHER;
+			i++;
+			continue;
+		}
+		{
+			int s = sc[i];
+			ITEM* prev = PREV;
+			if (prev && !prev->ctl && (prev->script == s ||
+					(prev->script == USC_COMBINING && s == USC_LATIN && i + 1 < n && K[i + 1] == K_M)))
+			{
+				i++;
+				continue;
+			}
+			ADD(i, s, 0);
+			i++;
+		}
+	}
+#undef ADD
+#undef PREV
+	usp_free(K);
+	return cnt;
+}
+
+/* ---- the bidirectional pass ---- */
+
+static BOOL neutral(BYTE c)
+{
+	return c == UB_ON || c == UB_WS || c == UB_B || c == UB_S || c == UB_BN;
+}
+
+/* resolved levels lev[], resolved classes res[], original classes orig[]; num[i]: punctuation that became part of
+   a number. Returns FALSE when out of memory. */
+static BOOL bidi_levels(const WCHAR* t, int n, int p, BOOL override, BYTE* lev, BYTE* res, BYTE* orig, BYTE* num)
+{
+	int i, j, k, m, cur = p, top = 0;
+	BYTE ovr = override ? ((p & 1) ? UB_R : UB_L) : 0xff;
+	struct { BYTE level, ovr; } stack[64];
+
+	for (i = 0; i < n; i++)
+	{
+		BYTE c = usp_char(t[i])->fine;
+		if (usp_char(t[i])->script == USC_COMBINING ||
+				(i + 1 < n && usp_char(t[i + 1])->script == USC_COMBINING && usp_char(t[i])->script == USC_LATIN))
+			c = UB_ON;
+		orig[i] = c;
+		num[i] = 0;
+	}
+	for (i = 0; i < n; i++)
+	{
+		BYTE c = orig[i];
+		if (c == UB_RLE || c == UB_LRE || c == UB_RLO || c == UB_LRO)
+		{
+			int nl = (c == UB_RLE || c == UB_RLO) ? ((cur + 1) | 1) : ((cur + 2) & ~1);
+			if (nl <= 61 && top < 64)
+			{
+				stack[top].level = (BYTE) cur;
+				stack[top].ovr = ovr;
+				top++;
+				cur = nl;
+				ovr = c == UB_RLO ? UB_R : c == UB_LRO ? UB_L : 0xff;
+			}
+			lev[i] = (BYTE) cur;
+			res[i] = UB_BN;
+			continue;
+		}
+		if (c == UB_PDF)
+		{
+			if (top)
+			{
+				top--;
+				cur = stack[top].level;
+				ovr = stack[top].ovr;
+			}
+			lev[i] = (BYTE) cur;
+			res[i] = UB_BN;
+			continue;
+		}
+		if (c == UB_B)
+		{
+			lev[i] = (BYTE) p;
+			res[i] = c;
+			continue;
+		}
+		lev[i] = (BYTE) cur;
+		res[i] = (ovr != 0xff && c != UB_BN) ? ovr : c;
+	}
+
+	for (i = 0; i < n; i = j)
+	{
+		int prevl, nextl, lv = lev[i];
+		BYTE sos, eos, last, prev;
+		for (j = i; j < n && lev[j] == lv; j++)
+			;
+		prevl = i > 0 ? lev[i - 1] : p;
+		nextl = j < n ? lev[j] : p;
+		sos = ((prevl > lv ? prevl : lv) & 1) ? UB_R : UB_L;
+		eos = ((nextl > lv ? nextl : lv) & 1) ? UB_R : UB_L;
+		/* W1 */
+		prev = sos;
+		for (k = i; k < j; k++)
+		{
+			if (res[k] == UB_NSM)
+				res[k] = prev;
+			if (res[k] != UB_BN)
+				prev = res[k];
+		}
+		/* W2, W3 */
+		last = sos;
+		for (k = i; k < j; k++)
+		{
+			if (res[k] == UB_R || res[k] == UB_L || res[k] == UB_AL)
+				last = res[k];
+			if (res[k] == UB_EN && last == UB_AL)
+				res[k] = UB_AN;
+		}
+		for (k = i; k < j; k++)
+			if (res[k] == UB_AL)
+				res[k] = UB_R;
+		/* W4 */
+		for (k = i + 1; k < j - 1; k++)
+		{
+			if (res[k] == UB_ES && res[k - 1] == UB_EN && res[k + 1] == UB_EN)
+				res[k] = UB_EN;
+			else if (res[k] == UB_CS && res[k - 1] == res[k + 1] && (res[k - 1] == UB_EN || res[k - 1] == UB_AN))
+				res[k] = res[k - 1];
+		}
+		/* W5 */
+		for (k = i; k < j; )
+		{
+			if (res[k] == UB_ET)
+			{
+				for (m = k; m < j && res[m] == UB_ET; m++)
+					;
+				if ((k > i && res[k - 1] == UB_EN) || (m < j && res[m] == UB_EN))
+				{
+					int q;
+					for (q = k; q < m; q++)
+						res[q] = UB_EN;
+				}
+				k = m;
+			}
+			else
+				k++;
+		}
+		for (k = i; k < j; k++)
+			if ((res[k] == UB_EN || res[k] == UB_AN) && (orig[k] == UB_ES || orig[k] == UB_ET || orig[k] == UB_CS))
+				num[k] = 1;
+		/* W6 */
+		for (k = i; k < j; k++)
+			if (res[k] == UB_ES || res[k] == UB_ET || res[k] == UB_CS)
+				res[k] = UB_ON;
+		/* W7 only in right-to-left runs */
+		if (lv & 1)
+		{
+			last = sos;
+			for (k = i; k < j; k++)
+			{
+				if (res[k] == UB_R || res[k] == UB_L)
+					last = res[k];
+				if (res[k] == UB_EN && last == UB_L)
+					res[k] = UB_L;
+			}
+		}
+		/* N1, N2: a number after the neutrals counts as right-to-left, one before them does not */
+		for (k = i; k < j; )
+		{
+			if (neutral(res[k]))
+			{
+				BYTE a, b, d;
+				for (m = k; m < j && neutral(res[m]); m++)
+					;
+				a = k > i ? ((res[k - 1] == UB_R || res[k - 1] == UB_L) ? res[k - 1] : 0xfe) : sos;
+				b = m < j ? ((res[m] == UB_R || res[m] == UB_L) ? res[m] :
+					(res[m] == UB_EN || res[m] == UB_AN) ? UB_R : 0xfd) : eos;
+				d = a == b ? a : ((lv & 1) ? UB_R : UB_L);
+				for (; k < m; k++)
+					res[k] = d;
+			}
+			else
+				k++;
+		}
+	}
+	/* under an override the classes are gone; punctuation still joins numbers as the text has them */
+	if (override || ovr != 0xff)
+		for (i = 0; i < n; i++)
+		{
+			if (orig[i] == UB_CS && i > 0 && i + 1 < n && orig[i - 1] == UB_EN && orig[i + 1] == UB_EN)
+				num[i] = 1;
+			else if (orig[i] == UB_ET)
+			{
+				for (k = i; k < n && orig[k] == UB_ET; k++)
+					;
+				if ((i > 0 && orig[i - 1] == UB_EN) || (k < n && orig[k] == UB_EN))
+					for (m = i; m < k; m++)
+						num[m] = 1;
+			}
+		}
+	/* I1, I2 */
+	for (i = 0; i < n; i++)
+	{
+		int l = lev[i];
+		BYTE c = res[i];
+		if (!(l & 1))
+		{
+			if (c == UB_R)
+				l++;
+			else if (c == UB_AN || c == UB_EN)
+				l += 2;
+		}
+		else if (c == UB_L || c == UB_EN || c == UB_AN)
+			l++;
+		lev[i] = (BYTE) l;
+	}
+	/* L1 */
+	for (i = n - 1; i >= 0 && (orig[i] == UB_WS || orig[i] == UB_BN); i--)
+		lev[i] = (BYTE) p;
+	for (i = 0; i < n; i++)
+		if (orig[i] == UB_S || orig[i] == UB_B)
+		{
+			lev[i] = (BYTE) p;
+			for (k = i - 1; k >= 0 && (orig[k] == UB_WS || orig[k] == UB_BN); k--)
+				lev[k] = (BYTE) p;
+		}
+	return TRUE;
+}
+
+/* does the text make Windows 98 run the bidirectional algorithm in a left-to-right paragraph */
+static BOOL needs_bidi(const WCHAR* t, int n)
+{
+	int i;
+	for (i = 0; i < n; i++)
+	{
+		const USP_RANGE* r = usp_char(t[i]);
+		if (r->script == USC_CONTROL || t[i] == 0x200c || t[i] == 0x200d || t[i] == 0x20aa || r->coarse == UCO_R ||
+				r->coarse == UCO_AN)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void set_item(SCRIPT_ITEM* out, int pos, int script, int level, BOOL layout, WORD stflags)
+{
+	WORD a = (WORD) (script & 0x3ff), s;
+	if (level & 1)
+		a |= 0x0c00;                    /* fRTL, fLayoutRTL */
+	else if (level && layout)
+		a |= 0x0800;                    /* fLayoutRTL */
+	s = (WORD) ((level & 0x1f) | stflags);
+	out->iCharPos = pos;
+	*(WORD*) &out->a = a;
+	*((WORD*) &out->a + 1) = s;
+}
+
+X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int cMaxItems,
+		const SCRIPT_CONTROL* psControl, const SCRIPT_STATE* psState, SCRIPT_ITEM* pItems, int* pcItems)
+{
+	ITEM* it;
+	BYTE *sc, *lev = NULL, *res = NULL, *orig = NULL, *num = NULL;
+	int n = cInChars, cnt = 0, i, p = 0;
+	BOOL bidi = FALSE;
+	WORD stflags = 0;
+	HRESULT hr = S_OK;
+
+	if (pcItems)
+		*pcItems = 0;
+	if (!pwcInChars || n <= 0 || !pItems || cMaxItems < 2)
+		return E_INVALIDARG;
+	if (psControl && psState)
+	{
+		WORD s = *(const WORD*) psState;
+		p = s & 0x1f;
+		stflags = s & 0xffe0;
+		bidi = (p & 1) || needs_bidi(pwcInChars, n);
+	}
+	it = (ITEM*) usp_alloc(sizeof(ITEM) * (n + 1));
+	sc = (BYTE*) usp_alloc(n);
+	if (bidi)
+	{
+		lev = (BYTE*) usp_alloc(n);
+		res = (BYTE*) usp_alloc(n);
+		orig = (BYTE*) usp_alloc(n);
+		num = (BYTE*) usp_alloc(n);
+	}
+	if (!it || !sc || (bidi && (!lev || !res || !orig || !num)))
+	{
+		hr = E_OUTOFMEMORY;
+		goto done;
+	}
+	for (i = 0; i < n; i++)
+		sc[i] = usp_char(pwcInChars[i])->script;
+	/* Windows 98 first splits the text where the script changes (each control alone) and needs room for that */
+	{
+		int runs = 0;
+		for (i = 0; i < n; i++)
+			if (!i || sc[i] != sc[i - 1] || sc[i] == USC_CONTROL)
+				runs++;
+		if (runs + 1 > cMaxItems)
+		{
+			hr = E_OUTOFMEMORY;
+			goto done;
+		}
+	}
+
+	if (!bidi)
+	{
+		cnt = segment(pwcInChars, n, sc, FALSE, it);
+		if (cnt < 0)
+		{
+			hr = E_OUTOFMEMORY;
+			goto done;
+		}
+		if (cnt + 1 > cMaxItems)
+		{
+			hr = E_OUTOFMEMORY;
+			goto done;
+		}
+		for (i = 0; i < cnt; i++)
+		{
+			/* the level of the item's first character that is not a space */
+			int q = it[i].start, end = i + 1 < cnt ? it[i + 1].start : n, level = 0;
+			while (q < end && sc[q] == USC_SPACE)
+				q++;
+			if (q < end && !it[i].ctl && it[i].script != USC_OTHER)
+			{
+				BYTE co = usp_char(pwcInChars[q])->coarse;
+				if (co == UCO_R)
+					level = 1;
+				else if (co == UCO_AN)
+					level = 2;
+			}
+			else if (q < end && !it[i].ctl)
+			{
+				BYTE co = usp_char(pwcInChars[q])->coarse;
+				if (co == UCO_R)
+					level = 1;
+			}
+			set_item(&pItems[i], it[i].start, it[i].script, level, TRUE, 0);
+		}
+		pItems[cnt].iCharPos = n;
+		*(WORD*) &pItems[cnt].a = USC_CONTROL;     /* what Windows 98 leaves in the closing item */
+		*((WORD*) &pItems[cnt].a + 1) = 0;
+	}
+	else
+	{
+		BYTE last;
+		int r0;
+		if (!bidi_levels(pwcInChars, n, p, (stflags & 0x20) != 0, lev, res, orig, num))
+		{
+			hr = E_OUTOFMEMORY;
+			goto done;
+		}
+		for (i = 0; i < n; i++)
+			if (num[i])
+				sc[i] = USC_DIGIT;
+		/* fLayoutRTL for numbers: Arabic numbers, and European numbers after a right-to-left letter */
+		last = (p & 1) ? UB_R : UB_L;
+		for (i = 0; i < n; i++)
+		{
+			BYTE layout = 0;
+			if (res[i] == UB_AN)
+				layout = 1;
+			if (orig[i] == UB_R || orig[i] == UB_AL || orig[i] == UB_L)
+				last = orig[i];
+			if (res[i] == UB_EN && (last == UB_R || last == UB_AL))
+				layout = 1;
+			num[i] = layout;
+		}
+		for (r0 = 0; r0 < n; )
+		{
+			int r1 = r0, k, c;
+			while (r1 < n && lev[r1] == lev[r0])
+				r1++;
+			c = segment(pwcInChars + r0, r1 - r0, sc + r0, TRUE, it + cnt);
+			if (c < 0)
+			{
+				hr = E_OUTOFMEMORY;
+				goto done;
+			}
+			for (k = cnt; k < cnt + c; k++)
+			{
+				it[k].start += r0;
+				it[k].level = lev[r0];
+			}
+			cnt += c;
+			r0 = r1;
+		}
+		if (cnt + 1 > cMaxItems)
+		{
+			hr = E_OUTOFMEMORY;
+			goto done;
+		}
+		{
+			/* a paragraph separator ends the override of the state */
+			int sep = n;
+			for (i = 0; i < n; i++)
+				if (orig[i] == UB_B)
+				{
+					sep = i;
+					break;
+				}
+			for (i = 0; i < cnt; i++)
+				set_item(&pItems[i], it[i].start, it[i].script, it[i].level, num[it[i].start],
+					(WORD) (it[i].start > sep ? stflags & ~0x20 : stflags));
+		}
+		pItems[cnt].iCharPos = n;
+		*(DWORD*) &pItems[cnt].a = 0;
+	}
+	/* fLinkStringBefore, fLinkStringAfter: the string continues one before or after it */
+	if (bidi && cnt)
+	{
+		if (psControl->fLinkStringBefore)
+			pItems[0].a.fLinkBefore = 1;
+		if (psControl->fLinkStringAfter)
+			pItems[cnt - 1].a.fLinkAfter = 1;
+	}
+	if (pcItems)
+		*pcItems = cnt;
+done:
+	usp_free(it);
+	usp_free(sc);
+	usp_free(lev);
+	usp_free(res);
+	usp_free(orig);
+	usp_free(num);
+	return hr;
+}
+
+X95 HRESULT WINAPI x95_ScriptIsComplex(const WCHAR* pwcInChars, int cInChars, DWORD dwFlags)
+{
+	int i;
+	if (!pwcInChars || cInChars <= 0)
+		return E_INVALIDARG;
+	for (i = 0; i < cInChars; i++)
+	{
+		WCHAR c = pwcInChars[i];
+		const USP_RANGE* r = usp_char(c);
+		if ((dwFlags & SIC_COMPLEX) && (r->complex & 1))
+			return S_OK;
+		if ((dwFlags & SIC_ASCIIDIGIT) && c >= '0' && c <= '9')
+			return S_OK;
+		if ((dwFlags & SIC_NEUTRAL) && (r->complex & 2) && !(r->complex & 1) && !(c >= '0' && c <= '9'))
+			return S_OK;
+	}
+	return S_FALSE;
+}
+
+/* ScriptBreak: a space is a white space and a character stop, what follows spaces may break; the marks of a
+   combining item, a low surrogate after a high one, and the marks of Thai and Indic scripts are no stops */
+X95 HRESULT WINAPI x95_ScriptBreak(const WCHAR* pwcChars, int cChars, const SCRIPT_ANALYSIS* psa,
+		SCRIPT_LOGATTR* psla)
+{
+	int i, script;
+	if (!pwcChars || cChars <= 0 || !psla || !psa)
+		return S_OK;
+	script = psa->eScript;
+	for (i = 0; i < cChars; i++)
+	{
+		WCHAR c = pwcChars[i];
+		BYTE v;
+		const USP_RANGE* r = usp_char(c);
+		if (r->script == USC_SPACE)
+			v = 0x06;                                   /* fWhiteSpace | fCharStop */
+		else if (i > 0 && usp_char(pwcChars[i - 1])->script == USC_SPACE && !is_zw(c))
+			v = 0x0d;                                   /* fSoftBreak | fCharStop | fWordStop */
+		else if (i > 0 && usp_char(pwcChars[i - 1])->script == USC_SPACE)
+			v = 0x0d;
+		else
+			v = 0x04;                                   /* fCharStop */
+		if (script == USC_COMBINING && r->script == USC_COMBINING && i > 0)
+			v = 0;
+		if (script == USC_THAI && r->script == USC_THAI)
+		{
+			/* a Thai item starts a word; a mark is no stop, a mark that starts the item is invalid */
+			if (i == 0 || usp_char(pwcChars[i - 1])->script == USC_SPACE)
+				v = (r->complex & 4) ? 0x10 : 0x0d;
+			else if (r->complex & 4)
+				v = 0;
+		}
+		if (script >= USC_DEVANAGARI && script <= 0x27 && (script & 1) && (r->complex & 4))
+		{
+			/* Indic: a mark joins the letter before it; without one it is invalid */
+			if (i == 0 || usp_char(pwcChars[i - 1])->script == USC_SPACE)
+				v = 0x1d;
+			else
+				v = 0;
+		}
+		if (script == USC_SURROGATE && i > 0 && c >= 0xdc00 && c <= 0xdfff && pwcChars[i - 1] >= 0xd800 &&
+				pwcChars[i - 1] <= 0xdbff)
+			v = 0;
+		*(BYTE*) &psla[i] = v;
+	}
+	return S_OK;
+}
+
+/* SCRIPT_PROPERTIES of Windows 98 SE's 53 scripts (two DWORDs each, as measured) */
+static const DWORD props[USC_COUNT][2] = {
+	{ 0x00000000, 0 }, { 0x00000000, 0 }, { 0x00000000, 0 }, { 0x00000009, 0 }, { 0x00010009, 0 },
+	{ 0x00000009, 4 }, { 0x00010009, 4 }, { 0x0a100008, 0 }, { 0x0cc00019, 0 }, { 0x0a30002a, 0 },
+	{ 0x001a0009, 4 }, { 0x20000009, 4 }, { 0x00000009, 4 }, { 0x10020009, 4 }, { 0x0b12000d, 0 },
+	{ 0x0b12000d, 0 }, { 0x0b220001, 0x0c }, { 0x0b230001, 4 }, { 0x0b230029, 0 }, { 0x0b230020, 0 },
+	{ 0x0012005a, 9 }, { 0x4dee001e, 0x11 }, { 0x0de3001e, 0 }, { 0x001a0039, 1 }, { 0x00130039, 0 },
+	{ 0x001a0049, 1 }, { 0x00130049, 0 }, { 0x001a0045, 1 }, { 0x00130045, 0 }, { 0x001a0046, 1 },
+	{ 0x00130046, 0 }, { 0x001a0047, 1 }, { 0x00130047, 0 }, { 0x001a0048, 1 }, { 0x00130048, 0 },
+	{ 0x001a004a, 1 }, { 0x0013004a, 0 }, { 0x001a004b, 1 }, { 0x0013004b, 0 }, { 0x001a004c, 1 },
+	{ 0x0013004c, 0 }, { 0x00120051, 0 }, { 0x00130051, 0 }, { 0x001e0054, 0 }, { 0x00130054, 0 },
+	{ 0x001e0053, 0 }, { 0x00130053, 0 }, { 0x00120055, 0 }, { 0x00130055, 0 }, { 0x00120050, 0 },
+	{ 0x00130050, 0 }, { 0x000a0009, 6 }, { 0x00010000, 0 },
+};
+static const SCRIPT_PROPERTIES* prop_ptrs[USC_COUNT];
+
+X95 HRESULT WINAPI x95_ScriptGetProperties(const SCRIPT_PROPERTIES*** ppSp, int* piNumScripts)
+{
+	int i;
+	if (!prop_ptrs[0])
+		for (i = 0; i < USC_COUNT; i++)
+			prop_ptrs[i] = (const SCRIPT_PROPERTIES*) props[i];
+	if (ppSp)
+		*ppSp = prop_ptrs;
+	if (piNumScripts)
+		*piNumScripts = USC_COUNT;
+	return S_OK;
+}
+
+/* Windows 98 has no digit substitution settings: an installed locale gets its language and no substitution,
+   another fails with English and context substitution */
+X95 HRESULT WINAPI x95_ScriptRecordDigitSubstitution(LCID Locale, SCRIPT_DIGITSUBSTITUTE* psds)
+{
+	if (!psds)
+		return E_POINTER;
+	if (Locale == LOCALE_USER_DEFAULT)
+		Locale = GetUserDefaultLCID();
+	else if (Locale == LOCALE_SYSTEM_DEFAULT)
+		Locale = GetSystemDefaultLCID();
+	memset(psds, 0, sizeof(*psds));
+	if (!IsValidLocale(Locale, LCID_INSTALLED) || PRIMARYLANGID(LANGIDFROMLCID(Locale)) == LANG_ARABIC ||
+			PRIMARYLANGID(LANGIDFROMLCID(Locale)) == LANG_HEBREW || PRIMARYLANGID(LANGIDFROMLCID(Locale)) == LANG_THAI)
+	{
+		psds->NationalDigitLanguage = LANG_ENGLISH;
+		psds->TraditionalDigitLanguage = LANG_ENGLISH;
+		psds->DigitSubstitute = SCRIPT_DIGITSUBSTITUTE_CONTEXT;
+		return E_INVALIDARG;
+	}
+	psds->NationalDigitLanguage = PRIMARYLANGID(LANGIDFROMLCID(Locale));
+	psds->TraditionalDigitLanguage = psds->NationalDigitLanguage;
+	psds->DigitSubstitute = SCRIPT_DIGITSUBSTITUTE_NONE;
+	return S_OK;
+}
+
+X95 HRESULT WINAPI x95_ScriptApplyDigitSubstitution(const SCRIPT_DIGITSUBSTITUTE* psds, SCRIPT_CONTROL* psc,
+		SCRIPT_STATE* pss)
+{
+	SCRIPT_DIGITSUBSTITUTE def;
+	if (!psds)
+	{
+		x95_ScriptRecordDigitSubstitution(LOCALE_USER_DEFAULT, &def);
+		psds = &def;
+	}
+	if (psc)
+		psc->uDefaultLanguage = psds->NationalDigitLanguage;
+	if (psds->DigitSubstitute == SCRIPT_DIGITSUBSTITUTE_CONTEXT)
+	{
+		if (psc)
+			psc->fContextDigits = 1;
+		if (pss)
+			pss->fDigitSubstitute = 1;
+	}
+	return S_OK;
+}
