@@ -76,6 +76,8 @@ bool Patch_kernel32::apply()
 		return false;
 	if (!mod_pdb_alloc())
 		return false;
+	if (KEX_IS_WIN95 && !tls_dynamic_dll())
+		return false;
 	if (!create_stubs())
 		return false;
 
@@ -328,6 +330,47 @@ bool Patch_kernel32::mod_pdb_alloc()
 	}
 	DBGPRINTF(("%s: pattern found @ 0x%08x", "mod_pdb_alloc", found_loc));
 	set_pattern(found_loc, KEX_IS_WIN95 ? after95 : after, length);
+	return true;
+}
+
+/* win95 port: static TLS in a DLL loaded at run time. Windows 98 SE never sets up TLS for such a DLL - its
+ * DLL-initialization routine has no TLS step, the index variable is not written, no TLS callback runs - and the load
+ * succeeds (probe verify/k98tls). Windows 95 calls a TLS helper before DllMain; it only works for modules whose TLS
+ * was set up at process start (MODREF flag 20h at +14h) and fails for any other, so the load fails with
+ * ERROR_DLL_INIT_FAILED (Firefox 8: xul.dll). Here the helper returns success without doing anything when that flag
+ * is clear, as 98 does; modules set up at process start keep Windows 95's own TLS handling. Not found: TLS DLLs keep
+ * failing to load as on a plain Windows 95, KernelEx still starts. */
+bool Patch_kernel32::tls_dynamic_dll()
+{
+	static const short pattern95[] = {
+		0x8B,0x44,0x24,0x04,0x56,0x57,0xF6,0x40,0x14,0x20,0x75,0x07,0x33,0xC0,
+		0xE9,0x8C,0x00,0x00,0x00,0x8B,0x44,0x24,0x14,0x85,0xC0,0x74,0x0C,0x83,
+		0xF8,0x02,0x74,0x4A,0x83,0xF8,0x03,0x74,0x5E,0xEB,0x73
+	};
+	/* flag clear: JE to the helper's "return 1" (pattern+9Ah), then three NOPs */
+	static const short after95[] = {
+		0x8B,0x44,0x24,0x04,0x56,0x57,0xF6,0x40,0x14,0x20,0x0F,0x84,0x8A,0x00,
+		0x00,0x00,0x90,0x90,0x90,0x8B,0x44,0x24,0x14,0x85,0xC0,0x74,0x0C,0x83,
+		0xF8,0x02,0x74,0x4A,0x83,0xF8,0x03,0x74,0x5E,0xEB,0x73
+	};
+
+	int length = sizeof(pattern95) / sizeof(short);
+	DWORD found_loc;
+	int found = find_pattern(code_seg_start, code_seg_size, pattern95, length, &found_loc);
+	if (found != 1)
+	{
+		DBGPRINTF(("%s: pattern %s - not applied", "tls_dynamic_dll", found ? "found more than once" : "not found"));
+		return true;
+	}
+	/* the "return 1" the new jump lands on: mov eax,1 / pop edi / pop esi / ret 10h */
+	static const BYTE ret1[] = { 0xB8,0x01,0x00,0x00,0x00,0x5F,0x5E,0xC2,0x10,0x00 };
+	if (memcmp((void*) (found_loc + 0x9A), ret1, sizeof(ret1)))
+	{
+		DBGPRINTF(("%s: unexpected code at the return - not applied", "tls_dynamic_dll"));
+		return true;
+	}
+	DBGPRINTF(("%s: pattern found @ 0x%08x", "tls_dynamic_dll", found_loc));
+	set_pattern(found_loc, after95, length);
 	return true;
 }
 

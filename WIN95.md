@@ -61,8 +61,10 @@ gives for a module (it used to stop at the first one).
 Other Windows 95 differences in the API libraries:
 
 * **Unicode windows.** CreateWindowExW & co. mark new windows Unicode from an `EVENT_OBJECT_CREATE` WinEvent.
-  Windows 95 has no WinEvents; a thread CBT hook records the windows created inside the call instead and they are
-  marked once the call returns.
+  Windows 95 has no WinEvents; a CBT hook records the windows created inside the call instead and they are
+  marked once the call returns. Each thread has one hook; a creation inside another (a dialog creating its
+  controls, a window procedure creating a child) only adds a nesting level, so the hook chain never calls itself
+  (Firefox 8's setup overflowed its stack with one hook per call).
 * **Internet Explorer level.** Windows 98 SE ships the IE 5 shell libraries. A Windows 95 without IE 5 lacks
   SHLWAPI's `SHQueueUserWorkItem` (QueueUserWorkItem then gives each work item its own thread) and
   `SHGetFolderPath` in SHELL32/SHFOLDER (the special-folder list, the Shell Folders key or the Windows
@@ -109,6 +111,14 @@ strings with them (Firefox 8's setup failed its version check). Measured with `v
 difference: `lstrcpyW` with a NULL source gives an empty string, where 98 copies whatever it finds. Still stubs on
 95 and real on 98: KERNEL32 `VirtualUnlock`, `DefineDosDeviceA`, ADVAPI32 `RegNotifyChangeKeyValue`, and (to be
 checked) SHELL32's icon helpers and `RealShellExecute*`.
+
+**Static TLS in a DLL loaded at run time.** Windows 98 SE ignores the TLS directory of a DLL loaded with LoadLibrary:
+its index variable is not written, no TLS callback runs, and the load succeeds (MSVC's `__declspec(thread)`; Firefox
+8's xul.dll has such a directory). Windows 95 sets up TLS only for the modules present at process start and fails
+any later load of a DLL with a TLS directory (ERROR_DLL_INIT_FAILED). `vxd/patch_kernel32.cpp` (`tls_dynamic_dll`,
+95 only) makes its TLS helper succeed without doing anything for such a module, as 98 does; the EXE and the DLLs
+loaded with it keep 95's own TLS. Measured with `verify/k98tls.c` and its test DLL `verify/k98tlsd.c`: Windows 95
+with KernelEx now writes 98's log line for line.
 
 Not possible on 95:
 - **fibers** - Windows 95 keeps the per-thread list of free LDT selectors for 16-bit thunks at TIB+10h, where

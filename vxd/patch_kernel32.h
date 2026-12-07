@@ -49,6 +49,7 @@ private:
 	bool mod_imte_alloc();
 	bool mod_mr_alloc();
 	bool mod_pdb_alloc();
+	bool tls_dynamic_dll();
 	bool find_ExportFromX();
 	bool find_IsKnownDLL();
 	bool find_FLoadTreeNotify1();
