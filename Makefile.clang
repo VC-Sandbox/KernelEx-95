@@ -5,7 +5,7 @@
 #
 # Rules kept from the original: no SSE (Windows 95 never enables it, and KernelEx must keep pre-SSE CPUs
 # working), KernelEx's own C runtime (kexcrt) instead of a compiler CRT, same .def files, bases and entry points.
-# Every linked binary is checked for SSE instructions (target sse-check).
+# Every linked binary is checked for SSE instructions (target sse-check). Everything the setup installs is built here.
 
 LLVM_MINGW ?= /home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64
 CC      = $(LLVM_MINGW)/bin/clang --target=i686-w64-mingw32
@@ -157,11 +157,148 @@ $(OUT)/kexbasen.dll: $(KEXBASEN_OBJ) $(OUT)/obj/apilibs/kexbasen/kexbasen.res.o 
 	  $(OUT)/libKernelEx.a $(OUT)/libkexcrt.a $(OUT)/libk32ord.a -lkernel32 -luser32 -lusp10 -lgdi32 -lwinspool $(OUT)/libcryptui.a \
 	  -lcomdlg32 -ladvapi32 -lshlwapi $(OUT)/libshell32ord.a -lshell32 -lrpcrt4 -lwinmm -lws2_32 -lkernel32 $(MINGWEX) $(LIBGCC)
 
+# ---------------------------------------------------------------- the other 4.5.2 release files
+# sheet.dll, kexCOM.dll, verify.exe, the auxiliary DLLs and KernelEx.sdb, built from their source like the rest.
+# Each one keeps the 4.5.2 release's exports (names and ordinals), imports, image base, entry point, section
+# names and flags and resources (see the notes at each rule for what differs and why it does not matter).
+comma := ,
+# The 4.5.2 release files have no COFF symbol table. lld keeps one whenever --strip-debug is given, even with -s,
+# so these links use -s without it.
+LDFLAGS_S = $(filter-out -Wl$(comma)--strip-debug,$(LDFLAGS)) -s
+
+# kexcrt with one section per function, linked with --gc-sections: VC6 built kexcrt.lib with /O2 (= /Gy) and
+# linked with /OPT:REF, so a program imports only what the kexcrt functions it calls need (no HeapReAlloc from
+# realloc). KernelEx.dll, kexbases and kexbasen keep libkexcrt.a.
+KEXCRT_GC_OBJ = $(patsubst %,$(OUT)/obj/kexcrt-gc/%.o,$(KEXCRT_SRC))
+$(OUT)/libkexcrt_gc.a: $(KEXCRT_GC_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+$(OUT)/obj/kexcrt-gc/kexcrt/%.c.o: kexcrt/%.c
+	@mkdir -p $(dir $@); $(CC) $(CFLAGS) $(KEXCRT_FLAGS) -ffunction-sections -fdata-sections -c $< -o $@
+$(OUT)/obj/kexcrt-gc/kexcrt/%.cpp.o: kexcrt/%.cpp
+	@mkdir -p $(dir $@); $(CXX) $(CXXFLAGS) $(filter-out -D__NO_ISOCEXT,$(KEXCRT_FLAGS)) -ffunction-sections -fdata-sections -c $< -o $@
+
+# The C++ COM servers (sheet, kexCOM):
+#  - common/vc6interlocked.h: InterlockedIncrement/Decrement imported from KERNEL32 as in the VC6 build (mingw's
+#    headers make them inline intrinsics; Windows 9x KERNEL32 returns other values than the intrinsics)
+#  - -fcheck-new: kexcrt's operator new is HeapAlloc and returns NULL when memory runs out; the sources check for
+#    that (E_OUTOFMEMORY), and without the flag clang deletes the checks
+#  - uuid.lib -> -luuid, with --gc-sections (otherwise every GUID in libuuid is linked)
+COMSRV_FLAGS = -fcheck-new -include common/vc6interlocked.h
+
+# ---- sheet.dll (sheet.dsp): the KernelEx tab in file Properties. Private DLL at the VC6 default base 0x10000000,
+# entry kexcrt's _DllMainCRTStartup. libc++'s vector length check calls __libcpp_verbose_abort, which only libc++.a
+# defines; VC6's vector had no such check. COMCTL32's InitCommonControls is imported by ordinal 17 like VC6's
+# comctl32.lib did (common/comctl32_gnu.def). libgcc's __udivdi3 stands in for libc.lib's _aulldiv.
+SHEET_SRC = sheet/factory.cpp sheet/KexLinkage.cpp sheet/server.cpp sheet/sheet.cpp
+SHEET_OBJ = $(patsubst %,$(OUT)/obj/%.o,$(SHEET_SRC))
+SHEET_FLAGS = -D_USRDLL -DSHEET_EXPORTS -iquote sheet $(COMSRV_FLAGS) '-D_LIBCPP_VERBOSE_ABORT(...)=__builtin_unreachable()'
+$(OUT)/obj/sheet/%.cpp.o: sheet/%.cpp
+	@mkdir -p $(dir $@); $(CXX) $(CXXFLAGS) $(SHEET_FLAGS) -c $< -o $@
+# llvm-rc -> .res -> tools/resfix.py (rc.exe's forms: dialog class atoms, empty "\0" version values) -> COFF
+$(OUT)/obj/sheet/sheet.res.o: sheet/sheet.rc sheet/resource.h tools/resfix.py
+	@mkdir -p $(dir $@); $(WINDRES) -I sheet -DNDEBUG -O res $< -o $(@:.o=) && python3 tools/resfix.py $(@:.o=) $(@:.o=.fix) \
+	  && $(WINDRES) -J res -O coff -i $(@:.o=.fix) -o $@
+$(OUT)/libcomctl32ord.a: common/comctl32_gnu.def
+	@mkdir -p $(OUT); $(DLLTOOL) -m i386 -k -d $< -l $@
+# server.def has no LIBRARY line: the export directory's DLL name is the output file name
+$(OUT)/sheet.def: sheet/server.def
+	@mkdir -p $(OUT); tr -d '\r' < $< > $@
+$(OUT)/sheet.dll: $(SHEET_OBJ) $(OUT)/obj/sheet/sheet.res.o $(OUT)/sheet.def $(OUT)/libkexcrt_gc.a $(OUT)/libcomctl32ord.a
+	$(CXX) $(LDFLAGS_S) -shared -o $@ $(SHEET_OBJ) $(OUT)/obj/sheet/sheet.res.o $(OUT)/sheet.def \
+	  -Wl,--image-base,0x10000000 -Wl,-e,__DllMainCRTStartup@12 -Wl,--gc-sections $(PE4_PRIVATE) \
+	  $(OUT)/libkexcrt_gc.a -lkernel32 -luser32 -lgdi32 $(OUT)/libcomctl32ord.a -ladvapi32 -lshell32 -lshlwapi -lole32 \
+	  -luuid -lkernel32 $(LIBGCC)
+
+# ---- kexCOM.dll (kexCOM.dsp): wraps SHELL32's ShellLink, adds IShellLinkW/IExtractIconW for shell32 < 5.0.
+# Private DLL at 0x10000000, entry DllMain@12 itself (no CRT startup, like the .dsp's /entry), no resources.
+# libgcc's __alloca/___chkstk stand in for libc.lib's _alloca_probe.
+KEXCOM_SRC = kexCOM/factory.cpp kexCOM/server.cpp kexCOM/shelllink.cpp
+KEXCOM_OBJ = $(patsubst %,$(OUT)/obj/%.o,$(KEXCOM_SRC))
+$(OUT)/obj/kexCOM/%.cpp.o: kexCOM/%.cpp
+	@mkdir -p $(dir $@); $(CXX) $(CXXFLAGS) -D_USRDLL -DKEXCOM_EXPORTS -iquote kexCOM $(COMSRV_FLAGS) -c $< -o $@
+$(OUT)/kexCOM.def: kexCOM/server.def
+	@mkdir -p $(OUT); tr -d '\r' < $< > $@
+$(OUT)/kexCOM.dll: $(KEXCOM_OBJ) $(OUT)/kexCOM.def $(OUT)/libkexcrt_gc.a
+	$(CXX) $(LDFLAGS_S) -shared -o $@ $(KEXCOM_OBJ) $(OUT)/kexCOM.def -Wl,--image-base,0x10000000 -Wl,-e,_DllMain@12 \
+	  -Wl,--gc-sections $(PE4_PRIVATE) $(OUT)/libkexcrt_gc.a -luuid -lkernel32 -luser32 -ladvapi32 -lkernel32 $(LIBGCC)
+
+# ---- verify.exe (verify.dsp: main.c + verify.rc; the other verify/*.c are separate test programs)
+# VC6: kexcrt.lib libc.lib /nodefaultlib /entry:entrypoint /subsystem:windows. Like the release: base 400000, no
+# .reloc (RELOCS_STRIPPED, VC6's default for an EXE), no TERMINAL_SERVER_AWARE, four sections.
+VERIFY_OBJ = $(OUT)/obj/verify/main.c.o
+$(OUT)/obj/verify/main.c.o: verify/main.c verify/resource.h
+	@mkdir -p $(dir $@); $(CC) $(CFLAGS) -c $< -o $@
+$(OUT)/obj/verify/verify.res.o: verify/verify.rc verify/resource.h
+	@mkdir -p $(dir $@); $(WINDRES) -I verify -DNDEBUG $< -o $@
+$(OUT)/verify.exe: $(VERIFY_OBJ) $(OUT)/obj/verify/verify.res.o $(OUT)/libkexcrt_gc.a
+	$(CC) $(LDFLAGS_S) -o $@ $(VERIFY_OBJ) $(OUT)/obj/verify/verify.res.o -Wl,--subsystem,windows -Wl,-e,_entrypoint \
+	  -Wl,--image-base,0x400000 -Wl,--gc-sections $(PE4) -Wl,--disable-reloc-section -Wl,--disable-tsaware \
+	  -Wl,--Xlink=/merge:.eh_frame=.rdata $(OUT)/libkexcrt_gc.a -lkernel32 -luser32 -ladvapi32 -lcomctl32 -lshell32 $(LIBGCC)
+
+# ---- auxiliary DLLs (auxiliary/*; file lists from each makefile.msv - the gcc makefiles miss files)
+# Plain private DLLs like the VC6 build: entry DllMain@12, no C runtime (-nodefaultlib), the bases from the .def
+# files, the .def ordinals. pdh imports KERNEL32 ordinal 17 (CommonUnimpStub) through auxiliary/pdh/kord.def.
+AUXILIARY = msimg32 pdh psapi uxtheme wtsapi32 userenv
+AUX_DLLS = $(patsubst %,$(OUT)/auxiliary/%.dll,$(AUXILIARY))
+AUX_SRC_msimg32  = msimg32.c
+AUX_SRC_pdh      = pdh.c
+AUX_SRC_psapi    = psapi.c
+AUX_SRC_uxtheme  = uxtheme.c metric.c
+AUX_SRC_wtsapi32 = wtsapi32.c
+AUX_SRC_userenv  = userenv.c
+AUX_RES_msimg32  = $(OUT)/obj/auxiliary/msimg32/msimgme.res.o
+AUX_BASE_msimg32  = 0x79790000
+AUX_BASE_pdh      = 0x7D050000
+AUX_BASE_psapi    = 0x7D020000
+AUX_BASE_uxtheme  = 0x7D030000
+AUX_BASE_wtsapi32 = 0x7D040000
+AUX_BASE_userenv  = 0x7D0A0000
+AUX_LIBS_msimg32  = -lkernel32 -lgdi32
+AUX_LIBS_pdh      = $(OUT)/auxiliary/libkord.a -lkernel32
+AUX_LIBS_psapi    = $(OUT)/libKernelEx.a -lkernel32
+AUX_LIBS_uxtheme  = -lkernel32 -lgdi32 -luser32
+AUX_LIBS_wtsapi32 = -lkernel32
+AUX_LIBS_userenv  = -lkernel32 -lshell32 -lshlwapi
+AUX_DEPS_pdh      = $(OUT)/auxiliary/libkord.a
+AUX_DEPS_psapi    = $(OUT)/KernelEx.dll
+AUX_OBJ = $(foreach d,$(AUXILIARY),$(patsubst %,$(OUT)/obj/auxiliary/$(d)/%.o,$(AUX_SRC_$(d))))
+
+$(OUT)/obj/auxiliary/%.c.o: auxiliary/%.c
+	@mkdir -p $(dir $@); $(CC) $(CFLAGS) -c $< -o $@
+$(OUT)/obj/auxiliary/msimg32/msimgme.res.o: auxiliary/msimg32/msimgme.rc
+	@mkdir -p $(dir $@); $(WINDRES) -DNDEBUG $< -o $@
+$(OUT)/auxiliary/libkord.a: auxiliary/pdh/kord.def
+	@mkdir -p $(dir $@); $(DLLTOOL) -m i386 -k -d $< -l $@
+define AUX_RULE
+$(OUT)/auxiliary/$(1).def: auxiliary/$(1)/$(1).def
+	@mkdir -p $$(dir $$@); tr -d '\r' < $$< | $$(DEFCLEAN) > $$@
+$(OUT)/auxiliary/$(1).dll: $(patsubst %,$(OUT)/obj/auxiliary/$(1)/%.o,$(AUX_SRC_$(1))) $(AUX_RES_$(1)) $(OUT)/auxiliary/$(1).def $(AUX_DEPS_$(1))
+	$$(CC) $$(LDFLAGS_S) -shared -o $$@ $$(filter %.o,$$^) $(OUT)/auxiliary/$(1).def -Wl,--image-base,$(AUX_BASE_$(1)) \
+	  -Wl,-e,_DllMain@12 $$(PE4_PRIVATE) $(AUX_LIBS_$(1))
+endef
+$(foreach d,$(AUXILIARY),$(eval $(call AUX_RULE,$(d))))
+auxiliary: $(AUX_DLLS)
+.PHONY: auxiliary
+
+# ---- KernelEx.sdb + kexsdb.i.reg/kexsdb.u.reg (util/sdbcreate): the MSI transforms of the compatibility database.
+# util/sdbcreate/sdbcreate.exe needs Microsoft's APPHELP.DLL (Windows NT 6.0+); tools/sdbgen.py writes the same
+# database from the same kexsdb.ini and .mst files. sdb-check compares the result with the 4.5.2 files kept in
+# util/sdbcreate/sdbdb.
+SDBDB = util/sdbcreate/sdbdb
+SDB_OUT = $(OUT)/sdb/KernelEx.sdb $(OUT)/sdb/kexsdb.i.reg $(OUT)/sdb/kexsdb.u.reg
+$(SDB_OUT) &: tools/sdbgen.py $(SDBDB)/kexsdb.ini $(wildcard $(SDBDB)/*.mst)
+	@mkdir -p $(OUT)/sdb; python3 -I tools/sdbgen.py $(SDBDB)/kexsdb.ini $(OUT)/sdb/KernelEx.sdb $(OUT)/sdb/kexsdb.reg
+sdb: $(SDB_OUT)
+sdb-check: $(SDB_OUT)
+	@for f in KernelEx.sdb kexsdb.i.reg kexsdb.u.reg; do cmp $(OUT)/sdb/$$f $(SDBDB)/$$f || exit 1; done; \
+	  echo "sdb-check: KernelEx.sdb, kexsdb.i.reg, kexsdb.u.reg identical to 4.5.2"
+.PHONY: sdb sdb-check
+
 # ---------------------------------------------------------------- checks
 # (one exception: kexbases' IsProcessorFeaturePresent probe "orps %xmm0, %xmm0" under __try, run only when CPUID
 # reports SSE - it tells whether the system has enabled SSE)
-sse-check: $(DLLS) aux95
-	@for f in $(OUT)/*.dll $(OUT)/aux95/*.dll; do d=$$($(OBJDUMP) -d $$f) || exit 1; \
+sse-check: $(DLLS) aux95 auxiliary $(OUT)/verify.exe
+	@for f in $(OUT)/*.dll $(OUT)/aux95/*.dll $(OUT)/auxiliary/*.dll $(OUT)/verify.exe; do d=$$($(OBJDUMP) -d $$f) || exit 1; \
 	  n=$$(echo "$$d" | grep -E '%xmm|mxcsr' | grep -cvE 'orps[[:space:]]+%xmm0, %xmm0'); \
 	  p=$$(echo "$$d" | grep -cE 'orps[[:space:]]+%xmm0, %xmm0'); \
 	  echo "$$f: $$n SSE instructions"; [ $$n = 0 ] || exit 1; \
@@ -177,9 +314,10 @@ sse-check: $(DLLS) aux95
 CPU_ALLOW = --allow kexbases.dll:__Z11get_cpuinfov:cpuid --allow kexbases.dll:__ZL11sse_enabledv:sse \
   --allow sse95.obj:cpu_ok:cpuid --allow sse95.obj:_critical_init:cr4 --allow sse95.obj:_device_init:cr4 \
   --allow sse95.obj:_device_init:sse --allow sse95.obj:on_switch:cr4 --allow sse95.obj:on_switch:sse
-cpu-check: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95
+cpu-check: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95 auxiliary $(OUT)/verify.exe
 	@OBJDUMP=$(OBJDUMP) WDIS=$(WATCOM)/binl64/wdis WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH \
-	  python3 tools/cpu486check.py $(CPU_ALLOW) $(OUT)/*.dll $(OUT)/aux95/*.dll $(VXD_OBJ) $(OUT)/sse95/sse95.obj
+	  python3 tools/cpu486check.py $(CPU_ALLOW) $(OUT)/*.dll $(OUT)/aux95/*.dll $(OUT)/auxiliary/*.dll $(OUT)/verify.exe \
+	  $(VXD_OBJ) $(OUT)/sse95/sse95.obj
 .PHONY: cpu-check
 
 # clang port check: no __asm block may reach an imported function through a register (see common/asmimp.h)
@@ -196,9 +334,9 @@ seh-check:
 	@bad=$$(grep -lE '\b__try\b' $(ASM_SRC) | xargs -r grep -L 'kexseh\.h'); \
 	  if [ -n "$$bad" ]; then echo "seh-check: __try without kexseh.h in: $$bad"; exit 1; fi; echo "seh-check: OK"
 
-DLLS = $(OUT)/KernelEx.dll $(OUT)/kexbases.dll $(OUT)/kexbasen.dll
-pe-check: $(DLLS)
-	@python3 tools/pecheck.py $(DLLS)
+DLLS = $(OUT)/KernelEx.dll $(OUT)/kexbases.dll $(OUT)/kexbasen.dll $(OUT)/sheet.dll $(OUT)/kexCOM.dll
+pe-check: $(DLLS) $(AUX_DLLS) $(OUT)/verify.exe
+	@python3 tools/pecheck.py $(DLLS) $(AUX_DLLS) $(OUT)/verify.exe
 .PHONY: pe-check
 
 # win95 port: DLLs Windows 98 SE has and Windows 95 lacks (aux95/, see aux95/aux95.h); each one's .def and
@@ -223,7 +361,8 @@ $(OUT)/aux95/oleacc.dll: $(OUT)/obj/aux95/oleacc/oleacc.res.o
 aux95: $(AUX95_DLLS)
 .PHONY: aux95
 
-all: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95 sse-check cpu-check seh-check vxd-check pe-check
+all: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95 auxiliary $(OUT)/verify.exe $(SDB_OUT) sse-check cpu-check \
+  seh-check vxd-check pe-check sdb-check
 clean:
 	rm -rf $(OUT)
 .PHONY: all clean sse-check asm-import-check seh-check
@@ -292,23 +431,19 @@ FLAGS_NOW = $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(WFLAGS) | $(LIBGCC)
 $(OUT)/flags.stamp: FORCE
 	@mkdir -p $(OUT); printf '%s\n' '$(FLAGS_NOW)' | cmp -s - $@ || printf '%s\n' '$(FLAGS_NOW)' > $@
 $(KEXCRT_OBJ) $(CORE_OBJ) $(KEXBASES_OBJ) $(KEXBASEN_OBJ) $(AUX95_OBJ) $(VXD_OBJ) $(OUT)/sse95/sse95.obj: $(OUT)/flags.stamp
+$(KEXCRT_GC_OBJ) $(SHEET_OBJ) $(KEXCOM_OBJ) $(VERIFY_OBJ) $(AUX_OBJ): $(OUT)/flags.stamp
 FORCE:
 .PHONY: FORCE
 
 # ---------------------------------------------------------------- installer (KernelEx.nsi, NSIS 2)
-# make -f Makefile.clang installer REL452=<folder> MAKENSIS=<makensis> -> $(OUT)/KernelEx-4.5.2-setup.exe
+# make -f Makefile.clang installer MAKENSIS=<makensis> -> $(OUT)/KernelEx-4.5.2-setup.exe
 # NSIS 2 like the 4.5.2 release (it used 2.44): NSIS 2.51's official Windows stubs and plug-ins, with makensis built
 # on the build machine from NSIS's source by tools/build-makensis251.sh (MAKENSIS=<its output>/nsis-2.51/makensis).
-# The files are staged under the paths KernelEx.nsi names. The clang build gives KernelEx.dll, kexbases,
-# kexbasen, VKrnlEx.vxd and the Windows 95 parts; sheet.dll, kexCOM.dll, verify.exe and the auxiliary DLLs are
-# not built here and come from the KernelEx 4.5.2 release (REL452: e.g. an installed KernelEx folder).
+# Every file the setup installs is built here; they are staged under the paths KernelEx.nsi names.
 MAKENSIS ?= makensis
-REL452   ?=
-REL452_FILES = sheet.dll kexCOM.dll verify.exe msimg32.dll pdh.dll psapi.dll uxtheme.dll wtsapi32.dll userenv.dll
 NSIS_DIR = $(OUT)/nsis
-installer: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95 sse-check cpu-check
-	@[ -n "$(REL452)" ] || { echo "installer: set REL452 to a KernelEx 4.5.2 release folder ($(REL452_FILES))"; exit 1; }
-	@for f in $(REL452_FILES); do [ -f "$(REL452)/$$f" ] || { echo "installer: $(REL452)/$$f missing"; exit 1; }; done
+installer: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95 auxiliary $(OUT)/verify.exe $(SDB_OUT) sse-check cpu-check \
+  pe-check sdb-check
 	rm -rf $(NSIS_DIR) && mkdir -p $(NSIS_DIR)/Core/Release $(NSIS_DIR)/apilibs/kexbases/Release \
 	  $(NSIS_DIR)/apilibs/kexbasen/Release $(NSIS_DIR)/sheet/Release $(NSIS_DIR)/kexCOM/Release \
 	  $(NSIS_DIR)/vxd/Release $(NSIS_DIR)/verify/Release $(NSIS_DIR)/auxiliary $(NSIS_DIR)/aux95 $(NSIS_DIR)/sse95 \
@@ -317,14 +452,13 @@ installer: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95 sse-check cpu-check
 	cp -p $(OUT)/kexbases.dll $(NSIS_DIR)/apilibs/kexbases/Release/kexbases.dll
 	cp -p $(OUT)/kexbasen.dll $(NSIS_DIR)/apilibs/kexbasen/Release/kexbasen.dll
 	cp -p $(OUT)/VKrnlEx.vxd $(NSIS_DIR)/vxd/Release/VKrnlEx.vxd
-	cp -p $(REL452)/sheet.dll $(NSIS_DIR)/sheet/Release/sheet.dll
-	cp -p $(REL452)/kexCOM.dll $(NSIS_DIR)/kexCOM/Release/kexCOM.dll
-	cp -p $(REL452)/verify.exe $(NSIS_DIR)/verify/Release/verify.exe
-	for f in msimg32 pdh psapi uxtheme wtsapi32 userenv; do cp -p $(REL452)/$$f.dll $(NSIS_DIR)/auxiliary/$$f.dll; done
+	cp -p $(OUT)/sheet.dll $(NSIS_DIR)/sheet/Release/sheet.dll
+	cp -p $(OUT)/kexCOM.dll $(NSIS_DIR)/kexCOM/Release/kexCOM.dll
+	cp -p $(OUT)/verify.exe $(NSIS_DIR)/verify/Release/verify.exe
+	cp -p $(AUX_DLLS) $(NSIS_DIR)/auxiliary/
 	cp -p $(OUT)/aux95/*.dll $(NSIS_DIR)/aux95/ && cp -p $(OUT)/SSE95.vxd $(NSIS_DIR)/sse95/SSE95.vxd
 	cp -p apilibs/CORE.INI $(NSIS_DIR)/apilibs/core.ini && cp -p apilibs/settings.reg $(NSIS_DIR)/apilibs/settings.reg
-	cp -p util/sdbcreate/sdbdb/KernelEx.sdb util/sdbcreate/sdbdb/kexsdb.i.reg util/sdbcreate/sdbdb/kexsdb.u.reg \
-	  $(NSIS_DIR)/util/sdbcreate/sdbdb/
+	cp -p $(SDB_OUT) $(NSIS_DIR)/util/sdbcreate/sdbdb/
 	cp -p License.txt $(NSIS_DIR)/License.txt && cp -p License.txt $(NSIS_DIR)/license.txt
 	cp -p "Release Notes.txt" KernelEx.nsi UpdateDLL.nsh $(NSIS_DIR)/
 	cd $(NSIS_DIR) && NSISDIR=$(abspath $(dir $(MAKENSIS))) $(MAKENSIS) -V2 KernelEx.nsi

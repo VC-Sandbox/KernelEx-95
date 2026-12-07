@@ -59,12 +59,19 @@ On Linux with llvm-mingw (i686, msvcrt), Debian's `i686-w64-mingw32-gcc` (for it
 make -f Makefile.clang LLVM_MINGW=/path/to/llvm-mingw WATCOM=/path/to/openwatcom
 ```
 
+Everything the setup installs is built from this source: KernelEx.dll, kexbases.dll, kexbasen.dll, sheet.dll
+(the KernelEx tab in file Properties), kexCOM.dll, verify.exe, the auxiliary DLLs (MSIMG32, PDH, PSAPI, UXTHEME,
+WTSAPI32, USERENV), VKRNLEX.VXD, the Windows 95 parts and the compatibility database KernelEx.sdb. Each binary keeps
+the 4.5.2 release's exports and ordinals, imports, image base, entry point, sections and resources.
+`util/sdbcreate/sdbcreate.exe` needs Microsoft's APPHELP.DLL (Windows Vista and later), so `tools/sdbgen.py` writes
+KernelEx.sdb and its .reg files from the same `kexsdb.ini` and transforms instead; `sdb-check` confirms they are
+byte-identical to the 4.5.2 files.
+
 The setup (`KernelEx.nsi`) needs NSIS 2.51. `tools/build-makensis251.sh` builds makensis for Linux from the
-NSIS 2.51 source and the official zip. Its output is byte-identical to the official makensis.exe. sheet.dll,
-kexCOM.dll, verify.exe and the auxiliary DLLs are not built here yet; they come from the KernelEx 4.5.2 release:
+NSIS 2.51 source and the official zip. Its output is byte-identical to the official makensis.exe.
 
 ```bash
-make -f Makefile.clang installer REL452=/path/to/KernelEx-4.5.2-files MAKENSIS=/path/to/nsis-2.51/makensis
+make -f Makefile.clang installer MAKENSIS=/path/to/nsis-2.51/makensis
 ```
 
 `COMPILE.TXT` is the original build note (Visual C++ 6.0 and the Windows 98 DDK); this tree builds with

@@ -22,6 +22,7 @@
 #include <objbase.h>
 #include <shlguid.h>
 #include <shlwapi.h>
+#include <shlobj.h> /* clang port: mingw-w64 declares CLSID_ShellLink in shobjidl.h (the VC6 SDK in shlguid.h) */
 #include "server.h"
 #include "factory.h"
 

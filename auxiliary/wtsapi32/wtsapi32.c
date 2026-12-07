@@ -26,7 +26,13 @@
 //#include "wine/debug.h"
 #include <stdio.h>
 
-#ifdef _MSC_VER
+#if defined(__clang__)
+
+/* clang port: no debug output, like the VC6 build (clang rejects arguments to TRACE()) */
+#define TRACE(...)
+#define FIXME(...)
+
+#elif defined(_MSC_VER)
 
 #pragma warning(disable:4002)
 #define TRACE()

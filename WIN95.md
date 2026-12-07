@@ -232,7 +232,7 @@ KernelEx runs on every CPU Windows 9x runs on, the 486 included, with or without
 for the 486 (`-march=i486 -mtune=generic -mno-mmx -mno-sse`), the VxDs with Watcom's 486 setting (`-4s`; SSE95.VXD
 uses `-6s` only because Watcom's inline assembler takes SSE instructions with it). The compiler setting alone is
 not trusted: `make -f Makefile.clang` ends with `sse-check` and `cpu-check`. `tools/cpu486check.py` disassembles
-every DLL (llvm-objdump) and every VxD object (wdis - llvm-objdump cannot read LE files, and VxDs link no
+every DLL and verify.exe (llvm-objdump) and every VxD object (wdis - llvm-objdump cannot read LE files, and VxDs link no
 libraries, so the objects are all their code) and fails on any instruction a 486 lacks: Pentium (CPUID,
 CMPXCHG8B, RDTSC, RDMSR/WRMSR, CR4), Pentium Pro and later (CMOV, FCMOV, FCOMI, UD2, multi-byte NOPs,
 SYSENTER, RDPMC), MMX/3DNow, SSE and later. Only code that runs after a CPUID check is allowed, per function:

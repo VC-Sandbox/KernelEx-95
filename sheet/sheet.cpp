@@ -292,7 +292,9 @@ STDMETHODIMP KexShlExt::AddPages(LPFNADDPROPSHEETPAGE lpfnAddPageProc, LPARAM lP
 	HPROPSHEETPAGE hPage;
 
 	memset(&psp, 0, sizeof(psp));
-	psp.dwSize = sizeof(psp);
+	/* clang port: mingw-w64 always defines PROPSHEETPAGE V3 (52 bytes); VC6 + PSDK 2003 built V2 (48), and
+	   COMCTL32 before 6.0 rejects the V3 size */
+	psp.dwSize = CCSIZEOF_STRUCT(PROPSHEETPAGE, pszHeaderSubTitle);
 	psp.dwFlags = PSP_USEREFPARENT | PSP_USECALLBACK;
 	psp.hInstance = g_hModule;
 	psp.pszTemplate = MAKEINTRESOURCE(IDD_PROPPAGE);
@@ -570,7 +572,9 @@ bool KexShlExt::CreateTooltip(HWND hwndTip, HWND hDlg, int toolID, char* pText)
 
 	// Associate the tooltip with the tool.
 	TOOLINFO toolInfo;
-	toolInfo.cbSize = sizeof(toolInfo);
+	/* clang port: mingw-w64 always gives TOOLINFO lpReserved (48 bytes); VC6 + PSDK 2003 built 44, and COMCTL32
+	   5.x refuses TTM_ADDTOOL with 48 */
+	toolInfo.cbSize = CCSIZEOF_STRUCT(TOOLINFO, lParam);
 	toolInfo.hwnd = hDlg;
 	toolInfo.uFlags = TTF_IDISHWND | TTF_SUBCLASS;
 	toolInfo.uId = (UINT_PTR) hwndTool;

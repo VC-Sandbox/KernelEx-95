@@ -19,12 +19,18 @@
  */
 
 #include <windows.h>
-#include <Shlobj.h>
-#include <Shlwapi.h>
+#include <shlobj.h> /* clang port: lowercase names (case-sensitive build hosts) */
+#include <shlwapi.h>
 #include <profinfo.h>
 
 
-#ifdef _MSC_VER
+#if defined(__clang__)
+
+/* clang port: no debug output, like the VC6 build (clang rejects arguments to TRACE()) */
+#define TRACE(...)
+#define FIXME(...)
+
+#elif defined(_MSC_VER)
 
 #pragma warning(disable:4002)
 #define TRACE()

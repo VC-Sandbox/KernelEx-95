@@ -1,0 +1,7 @@
+; comctl32_gnu.def - clang port: COMCTL32 imports as VC6's comctl32.lib made them for sheet.dll.
+; InitCommonControls = ordinal 17 (imported by ordinal, as in the 4.5.2 release). Built with llvm-dlltool -k.
+LIBRARY COMCTL32.dll
+EXPORTS
+    CreatePropertySheetPageA@4
+    DestroyPropertySheetPage@4
+    InitCommonControls@0 @17 NONAME
