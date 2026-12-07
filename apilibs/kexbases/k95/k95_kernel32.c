@@ -519,3 +519,19 @@ K95API("KERNEL32", BOOL, GetCPInfo, 8, (UINT CodePage, LPCPINFO lpCPInfo))
 	k95utf_cpinfo(CodePage, (unsigned*) &lpCPInfo->MaxCharSize, lpCPInfo->DefaultChar, lpCPInfo->LeadByte);
 	return TRUE;
 }
+
+/* ---- lstrcpyW / lstrcatW: 95 exports them as "not implemented" stubs, 98 implements them (Unicode NSIS installers
+ * such as Firefox 8's build strings with them). The implementation is in common/k95imp.c (also used for KernelEx's
+ * own calls); measured against 98 SE with verify/k98lstr.c. ---- */
+extern "C" LPWSTR WINAPI k95_lstrcpyW_impl(LPWSTR dst, LPCWSTR src);
+extern "C" LPWSTR WINAPI k95_lstrcatW_impl(LPWSTR dst, LPCWSTR src);
+
+K95API("KERNEL32", LPWSTR, lstrcpyW, 8, (LPWSTR lpString1, LPCWSTR lpString2))
+{
+	return k95_lstrcpyW_impl(lpString1, lpString2);
+}
+
+K95API("KERNEL32", LPWSTR, lstrcatW, 8, (LPWSTR lpString1, LPCWSTR lpString2))
+{
+	return k95_lstrcatW_impl(lpString1, lpString2);
+}

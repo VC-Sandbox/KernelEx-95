@@ -102,6 +102,14 @@ on the build machine - three seeds, 60000 cases, all equal - and the same progra
 98's log line for line. One difference left: 98's GetCPInfoExA names code pages from its own resources ("1252
 (ANSI - Latin I)"); Windows 95 has no such strings, so the name is the number.
 
+**Functions Windows 95 exports only as stubs.** The 95 tables add what 95 does not export; a few functions 95 exports
+as "not implemented" stubs (error 120) are real on 98. `lstrcpyW` and `lstrcatW` are now implemented for 95 (and
+used for KernelEx's own calls - CommandLineToArgvW, SysLink, LookupAccountSidW): Unicode NSIS installers build
+strings with them (Firefox 8's setup failed its version check). Measured with `verify/k98lstr.c`; one deliberate
+difference: `lstrcpyW` with a NULL source gives an empty string, where 98 copies whatever it finds. Still stubs on
+95 and real on 98: KERNEL32 `VirtualUnlock`, `DefineDosDeviceA`, ADVAPI32 `RegNotifyChangeKeyValue`, and (to be
+checked) SHELL32's icon helpers and `RealShellExecute*`.
+
 Not possible on 95:
 - **fibers** - Windows 95 keeps the per-thread list of free LDT selectors for 16-bit thunks at TIB+10h, where
   programs read the current fiber (17 places in 95's KERNEL32 use it; 98 moved the list to TIB+34h). The 95 TIB

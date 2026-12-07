@@ -535,6 +535,84 @@ K95IMP("KERNEL32", BOOL, GetCPInfoExA, 12, (UINT CodePage, DWORD dwFlags, LPCPIN
 	return TRUE;
 }
 
+/* ---- lstrcpyW / lstrcatW: Windows 98 implements both; Windows 95 exports them as "not implemented" stubs (they
+ * return NULL with error 120 and copy nothing). Measured on 98 SE (verify/k98lstr.c): the destination is returned; a
+ * fault (unmapped pointer) gives NULL with error 87 and the destination untouched; a NULL destination gives NULL and
+ * leaves the last error alone; lstrcatW with a NULL source returns the destination unchanged. lstrcpyW with a NULL
+ * source returns the destination on 98 with whatever 98 read from there in it - here it is an empty string.
+ * k95_lstrcpyW_impl/k95_lstrcatW_impl do that;
+ * kexbases' K95API entries hand them to programs on 95, and the definitions below replace the imports of KernelEx's
+ * own code (CommandLineToArgvW, SysLink, ...): Windows 98's own functions are used on 98, these on 95. ---- */
+#include "kexseh.h"
+
+extern "C" LPWSTR WINAPI k95_lstrcpyW_impl(LPWSTR dst, LPCWSTR src)
+{
+	LPWSTR d = dst;
+	if (!dst)
+		return NULL;
+	__try
+	{
+		if (!src)
+			*d = 0;
+		else
+			while ((*d++ = *src++) != 0)
+				;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return NULL;
+	}
+	return dst;
+}
+
+extern "C" LPWSTR WINAPI k95_lstrcatW_impl(LPWSTR dst, LPCWSTR src)
+{
+	LPWSTR d = dst;
+	if (!dst)
+		return NULL;
+	if (!src)
+		return dst;
+	__try
+	{
+		while (*d)
+			d++;
+		while ((*d++ = *src++) != 0)
+			;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return NULL;
+	}
+	return dst;
+}
+
+static BOOL k95_on_95(void)
+{
+	return (GetVersion() & 0x8000ffff) == 0x80000004;
+}
+
+#define K95STR(name) \
+	LPWSTR WINAPI k95_##name(LPWSTR dst, LPCWSTR src) __asm__("_" #name "@8"); \
+	void* k95_imp_##name __asm__("__imp__" #name "@8") = (void*) k95_##name; \
+	LPWSTR WINAPI k95_##name(LPWSTR dst, LPCWSTR src) \
+	{ \
+		static LPWSTR (WINAPI* real)(LPWSTR, LPCWSTR); \
+		static BOOL tried; \
+		if (!tried) \
+		{ \
+			DWORD e_ = GetLastError(); \
+			if (!k95_on_95()) \
+				real = (LPWSTR (WINAPI*)(LPWSTR, LPCWSTR)) k95_bind("KERNEL32", #name); \
+			tried = TRUE; \
+			SetLastError(e_); \
+		} \
+		return real ? real(dst, src) : k95_##name##_impl(dst, src); \
+	}
+K95STR(lstrcpyW)
+K95STR(lstrcatW)
+
 /********************************* USER32 *********************************/
 /* ---- monitors: Windows 95 has one display; the same answers multimon.h gives programs on such a system ---- */
 #define K95_PRIMARY_MONITOR ((HMONITOR) 0x12340042)

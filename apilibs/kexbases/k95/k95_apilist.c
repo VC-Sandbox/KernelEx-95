@@ -48,6 +48,8 @@ UNIMPL_FUNC(KERNEL32_SwitchToThread, 0x00); /* as on Windows 98 */
 extern "C" void k95sym_VirtualAlloc(void) __asm__("_k95_VirtualAlloc@16");
 extern "C" void k95sym_VirtualFree(void) __asm__("_k95_VirtualFree@12");
 UNIMPL_FUNC(KERNEL32_WriteFileGather, 0x05); /* as on Windows 98 */
+extern "C" void k95sym_lstrcatW(void) __asm__("_k95_lstrcatW@8");
+extern "C" void k95sym_lstrcpyW(void) __asm__("_k95_lstrcpyW@8");
 
 static const apilib_named_api k95_kernel32_named_apis[] =
 {
@@ -96,6 +98,8 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("VirtualAlloc", k95sym_VirtualAlloc),
 	DECL_API("VirtualFree", k95sym_VirtualFree),
 	DECL_API("WriteFileGather", KERNEL32_WriteFileGather_stub),
+	DECL_API("lstrcatW", k95sym_lstrcatW),
+	DECL_API("lstrcpyW", k95sym_lstrcpyW),
 };
 
 UNIMPL_FUNC(USER32_AlignRects, 4); /* real on Windows 98 - not implemented on 95 */
@@ -859,6 +863,8 @@ extern "C" const apilib_api_table k95_api_tables[] =
  *   KERNEL32.SwitchToFiber: not implemented on 95
  *   KERNEL32.VirtualAlloc: k95/*.c
  *   KERNEL32.VirtualFree: k95/*.c
+ *   KERNEL32.lstrcatW: k95/*.c
+ *   KERNEL32.lstrcpyW: k95/*.c
  *   USER32.AlignRects: not implemented on 95
  *   USER32.AnimateWindow: k95imp.c
  *   USER32.BlockInput: k95/*.c
