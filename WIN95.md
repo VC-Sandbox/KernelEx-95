@@ -1,6 +1,6 @@
 # KernelEx 4.5.2 on Windows 95
 
-This folder builds KernelEx 4.5.2 (clang/lld for the DLLs, Open Watcom for the VxD, see `Makefile.clang`). On
+This repository builds KernelEx 4.5.2 (clang/lld for the DLLs, Open Watcom for the VxD, see `Makefile.clang`). On
 Windows 98/ME the result behaves like the stock release. This page describes what makes the same build run on
 Windows 95 (tested: Windows 95 OSR 2.5, KERNEL32 4.00.1111, in QEMU/KVM) and what is still missing there.
 
