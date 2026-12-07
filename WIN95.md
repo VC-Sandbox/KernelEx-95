@@ -241,3 +241,12 @@ switching. Library code the toolchain links in is checked too - kexbasen's getad
 KernelEx's own code for that reason (`verify/kaddr.c`: the same answers as the 4.5.2 release on Windows 98).
 A CPU without CPUID reports no optional features to IsProcessorFeaturePresent, only a missing FPU (from the EM
 bit).
+
+Tested on emulated CPUs (QEMU TCG): Windows 95 OSR 2.5 with `-cpu 486` and `-cpu pentium`, Windows 98 SE with
+`-cpu 486` (the setup ran there too). The test programs, rebuilt for the 486 with an i486 MinGW start-up code (the
+usual MinGW CRTs contain CMOV), give the same results as on a modern CPU: k452test 47/2 and k98api 52/1 on both
+systems, every other 95 test log unchanged. Lines that differ: handles, process ids, addresses, timings, and a
+few test lines that print a value next to the call that changes it - clang evaluates those arguments left to
+right, GCC (the reference builds) right to left. IsProcessorFeaturePresent gave the right answers (486: no
+CMPXCHG8B/MMX/RDTSC; Pentium MMX: all three). QEMU's 486 model has CPUID (a DX4), so the path for CPUs without
+CPUID was only checked by reading the code, not run.

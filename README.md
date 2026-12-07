@@ -47,7 +47,8 @@ file associations, window handles). Windows 98 SE with this build gives the same
 - Windows 95 OSR 2 or later (95 B/C, KERNEL32 4.00.1111+), Windows 98, 98 SE or ME. Windows 95 retail and
   OSR 1 are not supported.
 - Microsoft Layer for Unicode (unicows.dll) in SYSTEM, as for KernelEx 4.5.2.
-- Any x86 CPU Windows 9x runs on, 486 included. The build is checked for SSE and for instructions a 486 lacks.
+- Any x86 CPU Windows 9x runs on, 486 included: built for the 486 and checked for any instruction a 486 lacks;
+  tested on Windows 95 and 98 with an emulated 486 and Pentium.
 
 ## Building
 
