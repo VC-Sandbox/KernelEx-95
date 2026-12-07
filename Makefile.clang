@@ -63,7 +63,7 @@ $(OUT)/obj/core/%.cpp.o: core/%.cpp
 	@mkdir -p $(dir $@); $(CXX) $(CXXFLAGS) $(CORE_FLAGS) -c $< -o $@
 $(OUT)/obj/common/%.cpp.o: common/%.cpp
 	@mkdir -p $(dir $@); $(CXX) $(CXXFLAGS) $(CORE_FLAGS) -c $< -o $@
-$(OUT)/obj/core/Core.res.o: core/Core.rc
+$(OUT)/obj/core/Core.res.o: core/Core.rc core/resource.h common/version.h
 	@mkdir -p $(dir $@); $(WINDRES) -I common -I core -DNDEBUG $< -o $@
 
 # lld reads neither "BASE=" nor a SECTIONS block in a .def file: strip them (DEFCLEAN) and give the base with
@@ -119,7 +119,7 @@ $(OUT)/obj/common/%.c.o: common/%.c
 apilib-objs: $(KEXBASES_OBJ) $(KEXBASEN_OBJ)
 .PHONY: apilib-objs
 
-$(OUT)/obj/apilibs/kexbases/kexbases.res.o: apilibs/kexbases/kexbases.rc
+$(OUT)/obj/apilibs/kexbases/kexbases.res.o: apilibs/kexbases/kexbases.rc apilibs/kexbases/resource.h common/version.h
 	@mkdir -p $(dir $@); $(WINDRES) -I common -I apilibs/kexbases -DNDEBUG $< -o $@
 $(OUT)/kexbases.def: apilibs/kexbases/kexbases.def
 	@mkdir -p $(OUT); tr -d '\r' < $< | $(DEFCLEAN) > $@
@@ -140,7 +140,7 @@ KEXBASEN_DELAY = shell32.dll rpcrt4.dll usp10.dll comdlg32.dll winspool.drv shlw
 PE4_PRIVATE = $(PE4) -Wl,--Xlink=/merge:.CRT=.rdata -Wl,--Xlink=/merge:.tls=.data -Wl,--Xlink=/merge:.eh_frame=.rdata \
   -Wl,--Xlink=/merge:.buildid=.rdata
 
-$(OUT)/obj/apilibs/kexbasen/kexbasen.res.o: apilibs/kexbasen/kexbasen.rc
+$(OUT)/obj/apilibs/kexbasen/kexbasen.res.o: apilibs/kexbasen/kexbasen.rc apilibs/kexbasen/resource.h common/version.h
 	@mkdir -p $(dir $@); $(WINDRES) -I common -I apilibs/kexbasen -DNDEBUG $< -o $@
 $(OUT)/kexbasen.def: apilibs/kexbasen/kexbasen.def
 	@mkdir -p $(OUT); tr -d '\r' < $< | $(DEFCLEAN) > $@
@@ -168,22 +168,18 @@ sse-check: $(DLLS) aux95
 	  case $$f in */kexbases.dll) [ $$p = 1 ] || { echo "$$f: $$p SSE probes, expected 1"; exit 1; } ;; \
 	  *) [ $$p = 0 ] || { echo "$$f: unexpected SSE probe"; exit 1; } ;; esac; done
 
-# KernelEx runs on every CPU Windows 9x runs on: nothing a 486 lacks (Pentium Pro CMOV/FCOMI/FUCOMI, Pentium
-# CMPXCHG8B/RDTSC, SYSENTER) may be in any binary - library code linked in from the toolchain included
-# (kexbasen's getaddrinfo once came from an import library built for i686)
-CPU_CHECK_RE = [[:space:]](cmov[a-z]+|fcomip?|fucomip?|cmpxchg8b|rdtsc|rdpmc|sysenter|sysexit)[[:space:]]
-# (the VxDs are LE files llvm-objdump cannot read: their Watcom objects are disassembled with wdis instead - they
-# are linked with no libraries, so the objects are all their code; SSE95's SSE instructions are intended)
-WDIS = PATH=$(WATCOM)/binl64:$$PATH WATCOM=$(WATCOM) $(WATCOM)/binl64/wdis
+# KernelEx runs on every CPU Windows 9x runs on, the 486 included (with or without CPUID): tools/cpu486check.py
+# disassembles every DLL (llvm-objdump) and every VxD object (wdis - llvm-objdump cannot read LE files; VxDs link no
+# libraries, so their objects are all their code) and fails on any instruction a 486 lacks (P5/P6, MMX, SSE+,
+# multi-byte NOPs, ...) - library code linked in from the toolchain included (kexbasen's getaddrinfo once came from
+# an import library built for i686). Allowed: code that runs only after CPUID - kexbases' get_cpuinfo (after the
+# EFLAGS.ID test) and SSE probe, SSE95.VXD's CPU test, CR4 and register switching (after cpu_ok at init).
+CPU_ALLOW = --allow kexbases.dll:__Z11get_cpuinfov:cpuid --allow kexbases.dll:__ZL11sse_enabledv:sse \
+  --allow sse95.obj:cpu_ok:cpuid --allow sse95.obj:_critical_init:cr4 --allow sse95.obj:_device_init:cr4 \
+  --allow sse95.obj:_device_init:sse --allow sse95.obj:on_switch:cr4 --allow sse95.obj:on_switch:sse
 cpu-check: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95
-	@for f in $(OUT)/*.dll $(OUT)/aux95/*.dll; do \
-	  d=$$($(OBJDUMP) -d $$f) || { echo "$$f: cannot disassemble"; exit 1; }; \
-	  n=$$(echo "$$d" | grep -cE '$(CPU_CHECK_RE)'); echo "$$f: $$n non-486 instructions"; \
-	  [ $$n = 0 ] || { echo "$$d" | grep -E '$(CPU_CHECK_RE)' | head -5; exit 1; }; done
-	@for f in $(VXD_OBJ) $(OUT)/sse95/sse95.obj; do \
-	  d=$$($(WDIS) $$f) || { echo "$$f: cannot disassemble"; exit 1; }; \
-	  n=$$(echo "$$d" | grep -ciE '$(CPU_CHECK_RE)'); echo "$$f: $$n non-486 instructions"; \
-	  [ $$n = 0 ] || { echo "$$d" | grep -iE '$(CPU_CHECK_RE)' | head -5; exit 1; }; done
+	@OBJDUMP=$(OBJDUMP) WDIS=$(WATCOM)/binl64/wdis WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH \
+	  python3 tools/cpu486check.py $(CPU_ALLOW) $(OUT)/*.dll $(OUT)/aux95/*.dll $(VXD_OBJ) $(OUT)/sse95/sse95.obj
 .PHONY: cpu-check
 
 # clang port check: no __asm block may reach an imported function through a register (see common/asmimp.h)
@@ -280,7 +276,7 @@ vxd: $(OUT)/VKrnlEx.vxd
 # SSE95.VXD (Windows 95 only, optional): SSE for programs - CR4.OSFXSR and each thread's XMM registers (sse95/).
 # -6s: Watcom's inline assembler takes SSE instructions only with the P6 setting; cpu-check verifies that the C
 # code still has nothing a 486/Pentium lacks.
-$(OUT)/sse95/sse95.obj: sse95/sse95.c vxd/watcom/vmm.h
+$(OUT)/sse95/sse95.obj: sse95/sse95.c vxd/watcom/vmm.h vxd/watcom/winhack.h
 	@mkdir -p $(dir $@); cd sse95 && $(WCC) -q -zq -s -zls -mf -6s -oatxhn -DNDEBUG -i=../vxd/watcom \
 	  -fo=$(abspath $@) sse95.c
 $(OUT)/SSE95.vxd: $(OUT)/sse95/sse95.obj sse95/sse95.lnk $(FIXLINK)
@@ -288,6 +284,16 @@ $(OUT)/SSE95.vxd: $(OUT)/sse95/sse95.obj sse95/sse95.lnk $(FIXLINK)
 	$(FIXLINK) -vxd32 $(OUT)/sse95/SSE95.vxd && cp $(OUT)/sse95/SSE95.vxd $@
 sse95: $(OUT)/SSE95.vxd
 .PHONY: sse95
+
+# Objects depend on the flags they were compiled with: a changed ARCH, CFLAGS, LDFLAGS or WFLAGS (e.g. on the make
+# command line) rebuilds everything; $(OUT)/flags.stamp is rewritten only when the flags differ.
+AUX95_OBJ = $(patsubst %,$(OUT)/obj/%.o,$(wildcard aux95/*/*.c))
+FLAGS_NOW = $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(WFLAGS) | $(LIBGCC)
+$(OUT)/flags.stamp: FORCE
+	@mkdir -p $(OUT); printf '%s\n' '$(FLAGS_NOW)' | cmp -s - $@ || printf '%s\n' '$(FLAGS_NOW)' > $@
+$(KEXCRT_OBJ) $(CORE_OBJ) $(KEXBASES_OBJ) $(KEXBASEN_OBJ) $(AUX95_OBJ) $(VXD_OBJ) $(OUT)/sse95/sse95.obj: $(OUT)/flags.stamp
+FORCE:
+.PHONY: FORCE
 
 # ---------------------------------------------------------------- installer (KernelEx.nsi, NSIS 2)
 # make -f Makefile.clang installer REL452=<folder> MAKENSIS=<makensis> -> $(OUT)/KernelEx-4.5.2-setup.exe
