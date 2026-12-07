@@ -27,6 +27,7 @@
 #include "ModInit.h"
 #include "ProcessStorage.h"
 #include "debug.h"
+#include "kexseh.h" /* clang port: real SEH frames for __try/__except */
 
 extern "C" int snprintf(char*, size_t, const char*, ...);
 

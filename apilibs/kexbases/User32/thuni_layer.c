@@ -392,51 +392,68 @@ static void CALLBACK UnicodeEvent( HWINEVENTHOOK hWinEventHook, DWORD event, HWN
 /* win95 port: Windows 95 has no WinEvents (SetWinEventHook fails there, see common/k95imp.c). There a thread CBT
  * hook records the windows created inside the call (HCBT_CREATEWND) and UnicodeEvent runs for each of them once
  * the A function has returned - the same marking EVENT_OBJECT_CREATE gives on 98/ME, which keep the WinEvent.
- * This DLL's data is shared by all processes, hence the table keyed by thread id. */
+ * One hook per thread: calls nest (a modal DialogBoxParamW whose page creates more windows, as NSIS's
+ * InstallOptions does), and two hooks of this kind in one thread's chain each forwarded to the newest one - an
+ * endless recursion (stack fault in Firefox 8's setup). A nested call notes where its windows start in the
+ * thread's list and handles only those. This DLL's data is shared by all processes, hence the table keyed by
+ * thread id. */
 #define UNI_SLOTS 32
 #define UNI_MAX_WINDOWS 32
 static struct
 {
 	volatile LONG tid;      /* owner thread, 0 = free */
 	HHOOK hook;
+	int nest;               /* UniCreateBegin calls without their UniCreateEnd */
 	int count;
 	HWND hwnd[UNI_MAX_WINDOWS];
 } uni_slot[UNI_SLOTS];
 
+static int UniSlot(DWORD tid)
+{
+	for (int i = 0 ; i < UNI_SLOTS ; i++)
+		if ((DWORD) uni_slot[i].tid == tid)
+			return i;
+	return -1;
+}
+
 static LRESULT CALLBACK UniCreateCBT(int code, WPARAM wParam, LPARAM lParam)
 {
-	DWORD tid = GetCurrentThreadId();
-	HHOOK next = NULL;
-	for (int i = UNI_SLOTS - 1 ; i >= 0 ; i--) /* the newest slot of this thread (nested creation) */
-	{
-		if ((DWORD) uni_slot[i].tid == tid)
-		{
-			if (code == HCBT_CREATEWND && uni_slot[i].count < UNI_MAX_WINDOWS)
-				uni_slot[i].hwnd[uni_slot[i].count++] = (HWND) wParam;
-			next = uni_slot[i].hook;
-			break;
-		}
-	}
-	return CallNextHookEx(next, code, wParam, lParam);
+	int i = UniSlot(GetCurrentThreadId());
+	if (i < 0)
+		return CallNextHookEx(NULL, code, wParam, lParam);
+	if (code == HCBT_CREATEWND && uni_slot[i].count < UNI_MAX_WINDOWS)
+		uni_slot[i].hwnd[uni_slot[i].count++] = (HWND) wParam;
+	return CallNextHookEx(uni_slot[i].hook, code, wParam, lParam);
 }
+
+/* handle of a CBT slot: 0xCB70 | slot (5 bits) | first window of this call (6 bits) */
+#define UNI_HANDLE(i, start) ((HWINEVENTHOOK) (0xCB700000 | ((i) << 6) | (start)))
 
 static HWINEVENTHOOK UniCreateBegin()
 {
 	HWINEVENTHOOK h = SetWinCreateEvent(UnicodeEvent);
 	if (h)
 		return h;
-	for (int i = 0 ; i < UNI_SLOTS ; i++)
+	DWORD tid = GetCurrentThreadId();
+	int i = UniSlot(tid);
+	if (i >= 0)
 	{
-		if (InterlockedCompareExchange(&uni_slot[i].tid, (LONG) GetCurrentThreadId(), 0) == 0)
+		uni_slot[i].nest++;
+		return UNI_HANDLE(i, uni_slot[i].count);
+	}
+	for (i = 0 ; i < UNI_SLOTS ; i++)
+	{
+		if (InterlockedCompareExchange(&uni_slot[i].tid, (LONG) tid, 0) == 0)
 		{
 			uni_slot[i].count = 0;
-			uni_slot[i].hook = SetWindowsHookExA(WH_CBT, UniCreateCBT, NULL, GetCurrentThreadId());
+			uni_slot[i].nest = 1;
+			uni_slot[i].hook = SetWindowsHookExA(WH_CBT, UniCreateCBT, NULL, tid);
 			if (!uni_slot[i].hook)
 			{
 				uni_slot[i].tid = 0;
 				return NULL;
 			}
-			return (HWINEVENTHOOK) (0xCB700000 | i); /* marks a CBT slot */
+			return UNI_HANDLE(i, 0);
 		}
 	}
 	return NULL;
@@ -450,12 +467,16 @@ static void UniCreateEnd(HWINEVENTHOOK h)
 			UnhookWinEvent(h);
 		return;
 	}
-	int i = (DWORD) h & 0xFFFF;
-	UnhookWindowsHookEx(uni_slot[i].hook);
-	for (int w = 0 ; w < uni_slot[i].count ; w++)
+	int i = ((DWORD) h >> 6) & 0x1F;
+	int start = (DWORD) h & 0x3F;
+	for (int w = start ; w < uni_slot[i].count ; w++)
 		UnicodeEvent(NULL, EVENT_OBJECT_CREATE, uni_slot[i].hwnd[w], OBJID_WINDOW, 0, GetCurrentThreadId(), 0);
-	uni_slot[i].count = 0;
-	InterlockedExchange(&uni_slot[i].tid, 0);
+	uni_slot[i].count = start;
+	if (--uni_slot[i].nest == 0)
+	{
+		UnhookWindowsHookEx(uni_slot[i].hook);
+		InterlockedExchange(&uni_slot[i].tid, 0);
+	}
 }
 
 

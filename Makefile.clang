@@ -427,9 +427,11 @@ sse95: $(OUT)/SSE95.vxd
 # Objects depend on the flags they were compiled with: a changed ARCH, CFLAGS, LDFLAGS or WFLAGS (e.g. on the make
 # command line) rebuilds everything; $(OUT)/flags.stamp is rewritten only when the flags differ.
 AUX95_OBJ = $(patsubst %,$(OUT)/obj/%.o,$(wildcard aux95/*/*.c))
-FLAGS_NOW = $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(WFLAGS) | $(LIBGCC)
+FLAGS_NOW = $(CFLAGS) | $(CXXFLAGS) | $(CORE_FLAGS) | $(APILIB_FLAGS) | $(LDFLAGS) | $(WFLAGS) | $(LIBGCC)
+# FLAGS_Q: quoted for the shell (APILIB_FLAGS has ')
+FLAGS_Q = $(subst ','\'',$(FLAGS_NOW))
 $(OUT)/flags.stamp: FORCE
-	@mkdir -p $(OUT); printf '%s\n' '$(FLAGS_NOW)' | cmp -s - $@ || printf '%s\n' '$(FLAGS_NOW)' > $@
+	@mkdir -p $(OUT); printf '%s\n' '$(FLAGS_Q)' | cmp -s - $@ || printf '%s\n' '$(FLAGS_Q)' > $@
 $(KEXCRT_OBJ) $(CORE_OBJ) $(KEXBASES_OBJ) $(KEXBASEN_OBJ) $(AUX95_OBJ) $(VXD_OBJ) $(OUT)/sse95/sse95.obj: $(OUT)/flags.stamp
 $(KEXCRT_GC_OBJ) $(SHEET_OBJ) $(KEXCOM_OBJ) $(VERIFY_OBJ) $(AUX_OBJ): $(OUT)/flags.stamp
 FORCE:
