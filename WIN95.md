@@ -228,11 +228,16 @@ boot failure was found.
 
 ## CPUs
 
-KernelEx runs on every CPU Windows 9x runs on, 486 included. `make -f Makefile.clang` ends with `sse-check` and
-`cpu-check`: no binary may contain SSE (except SSE95.VXD's switching code and kexbases' one probe, run only when
-CPUID reports SSE) or any instruction a 486 lacks (CMOV, FCOMI, CMPXCHG8B, RDTSC, SYSENTER) - the VxDs are checked
-through their Watcom objects with wdis, since llvm-objdump cannot read LE files -
-including library code the toolchain links in - kexbasen's getaddrinfo/getnameinfo fallback is KernelEx's own
-code for that reason (`verify/kaddr.c`: the same answers as the 4.5.2 release on Windows 98). kexbases checks the
-EFLAGS ID bit before using CPUID; a CPU without CPUID reports no optional features to IsProcessorFeaturePresent,
-only a missing FPU (from the EM bit).
+KernelEx runs on every CPU Windows 9x runs on, the 486 included, with or without CPUID. The DLLs are compiled
+for the 486 (`-march=i486 -mtune=generic -mno-mmx -mno-sse`), the VxDs with Watcom's 486 setting (`-4s`; SSE95.VXD
+uses `-6s` only because Watcom's inline assembler takes SSE instructions with it). The compiler setting alone is
+not trusted: `make -f Makefile.clang` ends with `sse-check` and `cpu-check`. `tools/cpu486check.py` disassembles
+every DLL (llvm-objdump) and every VxD object (wdis - llvm-objdump cannot read LE files, and VxDs link no
+libraries, so the objects are all their code) and fails on any instruction a 486 lacks: Pentium (CPUID,
+CMPXCHG8B, RDTSC, RDMSR/WRMSR, CR4), Pentium Pro and later (CMOV, FCMOV, FCOMI, UD2, multi-byte NOPs,
+SYSENTER, RDPMC), MMX/3DNow, SSE and later. Only code that runs after a CPUID check is allowed, per function:
+kexbases' `get_cpuinfo` (after the EFLAGS ID test) and its SSE probe, and SSE95.VXD's CPU test, CR4 and register
+switching. Library code the toolchain links in is checked too - kexbasen's getaddrinfo/getnameinfo fallback is
+KernelEx's own code for that reason (`verify/kaddr.c`: the same answers as the 4.5.2 release on Windows 98).
+A CPU without CPUID reports no optional features to IsProcessorFeaturePresent, only a missing FPU (from the EM
+bit).

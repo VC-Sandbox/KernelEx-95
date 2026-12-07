@@ -19,7 +19,7 @@ DLLTOOL = $(LLVM_MINGW)/bin/llvm-dlltool
 # (llvm-mingw's own compiler-rt is built for SSE2)
 LIBGCC ?= $(shell i686-w64-mingw32-gcc -print-libgcc-file-name)
 
-ARCH    = -march=i586 -mno-sse -mno-mmx
+ARCH    = -march=i486 -mtune=generic -mno-sse -mno-mmx
 MSFLAGS = -fms-extensions -fasm-blocks -fno-auto-import
 CFLAGS  = $(ARCH) $(MSFLAGS) $(DEPFLAGS) -O2 -fno-strict-aliasing -fno-exceptions -Wno-everything \
           -DWIN32 -DNDEBUG -D_WINDOWS -D_MBCS -D__USE_MINGW_ANSI_STDIO=0 -D_CRTIMP= -include common/msvc_quirks.h -idirafter common
@@ -241,7 +241,7 @@ WPP     = PATH=$(WATCOM)/binl64:$$PATH WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h:$(WA
 WCC     = PATH=$(WATCOM)/binl64:$$PATH WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h:$(WATCOM)/h/nt $(WATCOM)/binl64/wcc386
 # NO -oe (KEXALIAS uses it): Watcom would inline the naked VMM jump wrappers of vxdwraps.h into their callers -
 # no arguments pushed, and the VMM service returning to the caller's caller. vxd-check guards this.
-WFLAGS  = -q -zq -s -zls -mf -5s -oatxhn -DNDEBUG -i=watcom -i=.
+WFLAGS  = -q -zq -s -zls -mf -4s -oatxhn -DNDEBUG -i=watcom -i=.
 VXD_CPP = vxdmain patch patch_kernel32 patch_ifsmgr pemanip
 VXD_OBJ = $(addprefix $(OUT)/vxd/,$(addsuffix .obj,$(VXD_CPP)) vxdwraps.obj kexseh_w.obj vxdrt.obj)
 # diagnostic VxD (never released): make -f Makefile.clang OUT=out_e9 E9DEBUG=1 vxd - DBGPRINTF/ShowError text goes
