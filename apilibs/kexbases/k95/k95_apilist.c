@@ -808,6 +808,205 @@ static const apilib_named_api k95_ntdll_named_apis[] =
 	DECL_API("RtlNtStatusToDosError", k95sym_RtlNtStatusToDosError),
 };
 
+UNIMPL_FUNC(WININET_CreateUrlCacheContainerA, 8); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_CreateUrlCacheContainerW, 8); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_CreateUrlCacheGroup, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_DeleteIE3Cache, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_DeleteUrlCacheContainerA, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_DeleteUrlCacheContainerW, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_DeleteUrlCacheEntryA, 1); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_DeleteUrlCacheEntryW, 1); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_DeleteUrlCacheGroup, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_DetectAutoProxyUrl, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindFirstUrlCacheContainerA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindFirstUrlCacheContainerW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindFirstUrlCacheEntryExA, 10); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindFirstUrlCacheEntryExW, 10); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindFirstUrlCacheGroup, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindNextUrlCacheContainerA, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindNextUrlCacheContainerW, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindNextUrlCacheEntryExA, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindNextUrlCacheEntryExW, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FindNextUrlCacheGroup, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FtpCommandA, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FtpCommandW, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FtpGetFileEx, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FtpGetFileSize, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_FtpPutFileEx, 5); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_GetUrlCacheEntryInfoExA, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_GetUrlCacheEntryInfoExW, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_GetUrlCacheGroupAttributeA, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_GetUrlCacheGroupAttributeW, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_GetUrlCacheHeaderData, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_HttpCheckDavCompliance, 5); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_HttpEndRequestA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_HttpEndRequestW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_HttpSendRequestExA, 5); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_HttpSendRequestExW, 5); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_IncrementUrlCacheHeaderData, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetAlgIdToStringA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetAlgIdToStringW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetAutodial, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetAutodialCallback, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetAutodialHangup, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_InternetCheckConnectionA(void) __asm__("_k95_InternetCheckConnectionA@12");
+extern "C" void k95sym_InternetCheckConnectionW(void) __asm__("_k95_InternetCheckConnectionW@12");
+UNIMPL_FUNC(WININET_InternetConfirmZoneCrossingA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetConfirmZoneCrossingW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetDial, 5); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetDialA, 5); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetDialW, 5); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetFortezzaCommand, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetGetCertByURLA, 3); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_InternetGetConnectedState(void) __asm__("_k95_InternetGetConnectedState@8");
+extern "C" void k95sym_InternetGetConnectedStateEx(void) __asm__("_k95_InternetGetConnectedStateEx@16");
+extern "C" void k95sym_InternetGetConnectedStateExA(void) __asm__("_k95_InternetGetConnectedStateExA@16");
+extern "C" void k95sym_InternetGetConnectedStateExW(void) __asm__("_k95_InternetGetConnectedStateExW@16");
+UNIMPL_FUNC(WININET_InternetGoOnline, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetGoOnlineA, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetGoOnlineW, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetHangUp, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetInitializeAutoProxyDll, 1); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetLockRequestFile, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetQueryFortezzaStatus, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetReadFileExA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetReadFileExW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetSecurityProtocolToStringA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetSecurityProtocolToStringW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetSetDialState, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetSetDialStateA, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetSetDialStateW, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetSetStatusCallbackA, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetSetStatusCallbackW, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetShowSecurityInfoByURL, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetShowSecurityInfoByURLA, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetShowSecurityInfoByURLW, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetTimeFromSystemTimeA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetTimeFromSystemTimeW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetTimeToSystemTimeA, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetTimeToSystemTimeW, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetUnlockRequestFile, 1); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetWriteFileExA, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetWriteFileExW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_IsHostInProxyBypassList, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_IsUrlCacheEntryExpiredA, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_IsUrlCacheEntryExpiredW, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_LoadUrlCacheContent, 0); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_RegisterUrlCacheNotification, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_ResumeSuspendedDownload, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_SetUrlCacheEntryGroup, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_SetUrlCacheEntryGroupA, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_SetUrlCacheEntryGroupW, 7); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_SetUrlCacheGroupAttributeA, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_SetUrlCacheGroupAttributeW, 6); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_SetUrlCacheHeaderData, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_ShowSecurityInfo, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_UnlockUrlCacheEntryFileA, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_UnlockUrlCacheEntryFileW, 2); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_UpdateUrlCacheContentPath, 1); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_UrlZonesDetach, 0); /* real on Windows 98 - not implemented on 95 */
+
+static const apilib_named_api k95_wininet_named_apis[] =
+{
+	DECL_API("CreateUrlCacheContainerA", WININET_CreateUrlCacheContainerA_stub),
+	DECL_API("CreateUrlCacheContainerW", WININET_CreateUrlCacheContainerW_stub),
+	DECL_API("CreateUrlCacheGroup", WININET_CreateUrlCacheGroup_stub),
+	DECL_API("DeleteIE3Cache", WININET_DeleteIE3Cache_stub),
+	DECL_API("DeleteUrlCacheContainerA", WININET_DeleteUrlCacheContainerA_stub),
+	DECL_API("DeleteUrlCacheContainerW", WININET_DeleteUrlCacheContainerW_stub),
+	DECL_API("DeleteUrlCacheEntryA", WININET_DeleteUrlCacheEntryA_stub),
+	DECL_API("DeleteUrlCacheEntryW", WININET_DeleteUrlCacheEntryW_stub),
+	DECL_API("DeleteUrlCacheGroup", WININET_DeleteUrlCacheGroup_stub),
+	DECL_API("DetectAutoProxyUrl", WININET_DetectAutoProxyUrl_stub),
+	DECL_API("FindFirstUrlCacheContainerA", WININET_FindFirstUrlCacheContainerA_stub),
+	DECL_API("FindFirstUrlCacheContainerW", WININET_FindFirstUrlCacheContainerW_stub),
+	DECL_API("FindFirstUrlCacheEntryExA", WININET_FindFirstUrlCacheEntryExA_stub),
+	DECL_API("FindFirstUrlCacheEntryExW", WININET_FindFirstUrlCacheEntryExW_stub),
+	DECL_API("FindFirstUrlCacheGroup", WININET_FindFirstUrlCacheGroup_stub),
+	DECL_API("FindNextUrlCacheContainerA", WININET_FindNextUrlCacheContainerA_stub),
+	DECL_API("FindNextUrlCacheContainerW", WININET_FindNextUrlCacheContainerW_stub),
+	DECL_API("FindNextUrlCacheEntryExA", WININET_FindNextUrlCacheEntryExA_stub),
+	DECL_API("FindNextUrlCacheEntryExW", WININET_FindNextUrlCacheEntryExW_stub),
+	DECL_API("FindNextUrlCacheGroup", WININET_FindNextUrlCacheGroup_stub),
+	DECL_API("FtpCommandA", WININET_FtpCommandA_stub),
+	DECL_API("FtpCommandW", WININET_FtpCommandW_stub),
+	DECL_API("FtpGetFileEx", WININET_FtpGetFileEx_stub),
+	DECL_API("FtpGetFileSize", WININET_FtpGetFileSize_stub),
+	DECL_API("FtpPutFileEx", WININET_FtpPutFileEx_stub),
+	DECL_API("GetUrlCacheEntryInfoExA", WININET_GetUrlCacheEntryInfoExA_stub),
+	DECL_API("GetUrlCacheEntryInfoExW", WININET_GetUrlCacheEntryInfoExW_stub),
+	DECL_API("GetUrlCacheGroupAttributeA", WININET_GetUrlCacheGroupAttributeA_stub),
+	DECL_API("GetUrlCacheGroupAttributeW", WININET_GetUrlCacheGroupAttributeW_stub),
+	DECL_API("GetUrlCacheHeaderData", WININET_GetUrlCacheHeaderData_stub),
+	DECL_API("HttpCheckDavCompliance", WININET_HttpCheckDavCompliance_stub),
+	DECL_API("HttpEndRequestA", WININET_HttpEndRequestA_stub),
+	DECL_API("HttpEndRequestW", WININET_HttpEndRequestW_stub),
+	DECL_API("HttpSendRequestExA", WININET_HttpSendRequestExA_stub),
+	DECL_API("HttpSendRequestExW", WININET_HttpSendRequestExW_stub),
+	DECL_API("IncrementUrlCacheHeaderData", WININET_IncrementUrlCacheHeaderData_stub),
+	DECL_API("InternetAlgIdToStringA", WININET_InternetAlgIdToStringA_stub),
+	DECL_API("InternetAlgIdToStringW", WININET_InternetAlgIdToStringW_stub),
+	DECL_API("InternetAutodial", WININET_InternetAutodial_stub),
+	DECL_API("InternetAutodialCallback", WININET_InternetAutodialCallback_stub),
+	DECL_API("InternetAutodialHangup", WININET_InternetAutodialHangup_stub),
+	DECL_API("InternetCheckConnectionA", k95sym_InternetCheckConnectionA),
+	DECL_API("InternetCheckConnectionW", k95sym_InternetCheckConnectionW),
+	DECL_API("InternetConfirmZoneCrossingA", WININET_InternetConfirmZoneCrossingA_stub),
+	DECL_API("InternetConfirmZoneCrossingW", WININET_InternetConfirmZoneCrossingW_stub),
+	DECL_API("InternetDial", WININET_InternetDial_stub),
+	DECL_API("InternetDialA", WININET_InternetDialA_stub),
+	DECL_API("InternetDialW", WININET_InternetDialW_stub),
+	DECL_API("InternetFortezzaCommand", WININET_InternetFortezzaCommand_stub),
+	DECL_API("InternetGetCertByURLA", WININET_InternetGetCertByURLA_stub),
+	DECL_API("InternetGetConnectedState", k95sym_InternetGetConnectedState),
+	DECL_API("InternetGetConnectedStateEx", k95sym_InternetGetConnectedStateEx),
+	DECL_API("InternetGetConnectedStateExA", k95sym_InternetGetConnectedStateExA),
+	DECL_API("InternetGetConnectedStateExW", k95sym_InternetGetConnectedStateExW),
+	DECL_API("InternetGoOnline", WININET_InternetGoOnline_stub),
+	DECL_API("InternetGoOnlineA", WININET_InternetGoOnlineA_stub),
+	DECL_API("InternetGoOnlineW", WININET_InternetGoOnlineW_stub),
+	DECL_API("InternetHangUp", WININET_InternetHangUp_stub),
+	DECL_API("InternetInitializeAutoProxyDll", WININET_InternetInitializeAutoProxyDll_stub),
+	DECL_API("InternetLockRequestFile", WININET_InternetLockRequestFile_stub),
+	DECL_API("InternetQueryFortezzaStatus", WININET_InternetQueryFortezzaStatus_stub),
+	DECL_API("InternetReadFileExA", WININET_InternetReadFileExA_stub),
+	DECL_API("InternetReadFileExW", WININET_InternetReadFileExW_stub),
+	DECL_API("InternetSecurityProtocolToStringA", WININET_InternetSecurityProtocolToStringA_stub),
+	DECL_API("InternetSecurityProtocolToStringW", WININET_InternetSecurityProtocolToStringW_stub),
+	DECL_API("InternetSetDialState", WININET_InternetSetDialState_stub),
+	DECL_API("InternetSetDialStateA", WININET_InternetSetDialStateA_stub),
+	DECL_API("InternetSetDialStateW", WININET_InternetSetDialStateW_stub),
+	DECL_API("InternetSetStatusCallbackA", WININET_InternetSetStatusCallbackA_stub),
+	DECL_API("InternetSetStatusCallbackW", WININET_InternetSetStatusCallbackW_stub),
+	DECL_API("InternetShowSecurityInfoByURL", WININET_InternetShowSecurityInfoByURL_stub),
+	DECL_API("InternetShowSecurityInfoByURLA", WININET_InternetShowSecurityInfoByURLA_stub),
+	DECL_API("InternetShowSecurityInfoByURLW", WININET_InternetShowSecurityInfoByURLW_stub),
+	DECL_API("InternetTimeFromSystemTimeA", WININET_InternetTimeFromSystemTimeA_stub),
+	DECL_API("InternetTimeFromSystemTimeW", WININET_InternetTimeFromSystemTimeW_stub),
+	DECL_API("InternetTimeToSystemTimeA", WININET_InternetTimeToSystemTimeA_stub),
+	DECL_API("InternetTimeToSystemTimeW", WININET_InternetTimeToSystemTimeW_stub),
+	DECL_API("InternetUnlockRequestFile", WININET_InternetUnlockRequestFile_stub),
+	DECL_API("InternetWriteFileExA", WININET_InternetWriteFileExA_stub),
+	DECL_API("InternetWriteFileExW", WININET_InternetWriteFileExW_stub),
+	DECL_API("IsHostInProxyBypassList", WININET_IsHostInProxyBypassList_stub),
+	DECL_API("IsUrlCacheEntryExpiredA", WININET_IsUrlCacheEntryExpiredA_stub),
+	DECL_API("IsUrlCacheEntryExpiredW", WININET_IsUrlCacheEntryExpiredW_stub),
+	DECL_API("LoadUrlCacheContent", WININET_LoadUrlCacheContent_stub),
+	DECL_API("RegisterUrlCacheNotification", WININET_RegisterUrlCacheNotification_stub),
+	DECL_API("ResumeSuspendedDownload", WININET_ResumeSuspendedDownload_stub),
+	DECL_API("SetUrlCacheEntryGroup", WININET_SetUrlCacheEntryGroup_stub),
+	DECL_API("SetUrlCacheEntryGroupA", WININET_SetUrlCacheEntryGroupA_stub),
+	DECL_API("SetUrlCacheEntryGroupW", WININET_SetUrlCacheEntryGroupW_stub),
+	DECL_API("SetUrlCacheGroupAttributeA", WININET_SetUrlCacheGroupAttributeA_stub),
+	DECL_API("SetUrlCacheGroupAttributeW", WININET_SetUrlCacheGroupAttributeW_stub),
+	DECL_API("SetUrlCacheHeaderData", WININET_SetUrlCacheHeaderData_stub),
+	DECL_API("ShowSecurityInfo", WININET_ShowSecurityInfo_stub),
+	DECL_API("UnlockUrlCacheEntryFileA", WININET_UnlockUrlCacheEntryFileA_stub),
+	DECL_API("UnlockUrlCacheEntryFileW", WININET_UnlockUrlCacheEntryFileW_stub),
+	DECL_API("UpdateUrlCacheContentPath", WININET_UpdateUrlCacheContentPath_stub),
+	DECL_API("UrlZonesDetach", WININET_UrlZonesDetach_stub),
+};
+
 static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };
 
 /* the tables, terminated by an empty entry; fill_apitable() appends them on Windows 95 */
@@ -824,6 +1023,7 @@ extern "C" const apilib_api_table k95_api_tables[] =
 	{ "RASAPI32.DLL", k95_rasapi32_named_apis, sizeof(k95_rasapi32_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "SHLWAPI.DLL", k95_shlwapi_named_apis, sizeof(k95_shlwapi_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "NTDLL.DLL", k95_ntdll_named_apis, sizeof(k95_ntdll_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
+	{ "WININET.DLL", k95_wininet_named_apis, sizeof(k95_wininet_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ NULL, NULL, 0, NULL, 0 }
 };
 
@@ -1128,4 +1328,102 @@ extern "C" const apilib_api_table k95_api_tables[] =
  *   NTDLL.NtRequestWakeupLatency: k95/*.c
  *   NTDLL.NtSetSystemPowerState: k95/*.c
  *   NTDLL.RtlNtStatusToDosError: k95/*.c
+ *   WININET.CreateUrlCacheContainerA: not implemented on 95
+ *   WININET.CreateUrlCacheContainerW: not implemented on 95
+ *   WININET.CreateUrlCacheGroup: not implemented on 95
+ *   WININET.DeleteIE3Cache: not implemented on 95
+ *   WININET.DeleteUrlCacheContainerA: not implemented on 95
+ *   WININET.DeleteUrlCacheContainerW: not implemented on 95
+ *   WININET.DeleteUrlCacheEntryA: not implemented on 95
+ *   WININET.DeleteUrlCacheEntryW: not implemented on 95
+ *   WININET.DeleteUrlCacheGroup: not implemented on 95
+ *   WININET.DetectAutoProxyUrl: not implemented on 95
+ *   WININET.DllInstall: left out (no argument count)
+ *   WININET.FindFirstUrlCacheContainerA: not implemented on 95
+ *   WININET.FindFirstUrlCacheContainerW: not implemented on 95
+ *   WININET.FindFirstUrlCacheEntryExA: not implemented on 95
+ *   WININET.FindFirstUrlCacheEntryExW: not implemented on 95
+ *   WININET.FindFirstUrlCacheGroup: not implemented on 95
+ *   WININET.FindNextUrlCacheContainerA: not implemented on 95
+ *   WININET.FindNextUrlCacheContainerW: not implemented on 95
+ *   WININET.FindNextUrlCacheEntryExA: not implemented on 95
+ *   WININET.FindNextUrlCacheEntryExW: not implemented on 95
+ *   WININET.FindNextUrlCacheGroup: not implemented on 95
+ *   WININET.FtpCommandA: not implemented on 95
+ *   WININET.FtpCommandW: not implemented on 95
+ *   WININET.FtpGetFileEx: not implemented on 95
+ *   WININET.FtpGetFileSize: not implemented on 95
+ *   WININET.FtpPutFileEx: not implemented on 95
+ *   WININET.GetUrlCacheEntryInfoExA: not implemented on 95
+ *   WININET.GetUrlCacheEntryInfoExW: not implemented on 95
+ *   WININET.GetUrlCacheGroupAttributeA: not implemented on 95
+ *   WININET.GetUrlCacheGroupAttributeW: not implemented on 95
+ *   WININET.GetUrlCacheHeaderData: not implemented on 95
+ *   WININET.HttpCheckDavCompliance: not implemented on 95
+ *   WININET.HttpEndRequestA: not implemented on 95
+ *   WININET.HttpEndRequestW: not implemented on 95
+ *   WININET.HttpSendRequestExA: not implemented on 95
+ *   WININET.HttpSendRequestExW: not implemented on 95
+ *   WININET.IncrementUrlCacheHeaderData: not implemented on 95
+ *   WININET.InternetAlgIdToStringA: not implemented on 95
+ *   WININET.InternetAlgIdToStringW: not implemented on 95
+ *   WININET.InternetAutodial: not implemented on 95
+ *   WININET.InternetAutodialCallback: not implemented on 95
+ *   WININET.InternetAutodialHangup: not implemented on 95
+ *   WININET.InternetCheckConnectionA: k95/*.c
+ *   WININET.InternetCheckConnectionW: k95/*.c
+ *   WININET.InternetConfirmZoneCrossingA: not implemented on 95
+ *   WININET.InternetConfirmZoneCrossingW: not implemented on 95
+ *   WININET.InternetDial: not implemented on 95
+ *   WININET.InternetDialA: not implemented on 95
+ *   WININET.InternetDialW: not implemented on 95
+ *   WININET.InternetFortezzaCommand: not implemented on 95
+ *   WININET.InternetGetCertByURLA: not implemented on 95
+ *   WININET.InternetGetConnectedState: k95/*.c
+ *   WININET.InternetGetConnectedStateEx: k95/*.c
+ *   WININET.InternetGetConnectedStateExA: k95/*.c
+ *   WININET.InternetGetConnectedStateExW: k95/*.c
+ *   WININET.InternetGoOnline: not implemented on 95
+ *   WININET.InternetGoOnlineA: not implemented on 95
+ *   WININET.InternetGoOnlineW: not implemented on 95
+ *   WININET.InternetHangUp: not implemented on 95
+ *   WININET.InternetInitializeAutoProxyDll: not implemented on 95
+ *   WININET.InternetLockRequestFile: not implemented on 95
+ *   WININET.InternetQueryFortezzaStatus: not implemented on 95
+ *   WININET.InternetReadFileExA: not implemented on 95
+ *   WININET.InternetReadFileExW: not implemented on 95
+ *   WININET.InternetSecurityProtocolToStringA: not implemented on 95
+ *   WININET.InternetSecurityProtocolToStringW: not implemented on 95
+ *   WININET.InternetSetDialState: not implemented on 95
+ *   WININET.InternetSetDialStateA: not implemented on 95
+ *   WININET.InternetSetDialStateW: not implemented on 95
+ *   WININET.InternetSetStatusCallbackA: not implemented on 95
+ *   WININET.InternetSetStatusCallbackW: not implemented on 95
+ *   WININET.InternetShowSecurityInfoByURL: not implemented on 95
+ *   WININET.InternetShowSecurityInfoByURLA: not implemented on 95
+ *   WININET.InternetShowSecurityInfoByURLW: not implemented on 95
+ *   WININET.InternetTimeFromSystemTimeA: not implemented on 95
+ *   WININET.InternetTimeFromSystemTimeW: not implemented on 95
+ *   WININET.InternetTimeToSystemTimeA: not implemented on 95
+ *   WININET.InternetTimeToSystemTimeW: not implemented on 95
+ *   WININET.InternetUnlockRequestFile: not implemented on 95
+ *   WININET.InternetWriteFileExA: not implemented on 95
+ *   WININET.InternetWriteFileExW: not implemented on 95
+ *   WININET.IsHostInProxyBypassList: not implemented on 95
+ *   WININET.IsUrlCacheEntryExpiredA: not implemented on 95
+ *   WININET.IsUrlCacheEntryExpiredW: not implemented on 95
+ *   WININET.LoadUrlCacheContent: not implemented on 95
+ *   WININET.RegisterUrlCacheNotification: not implemented on 95
+ *   WININET.ResumeSuspendedDownload: not implemented on 95
+ *   WININET.SetUrlCacheEntryGroup: not implemented on 95
+ *   WININET.SetUrlCacheEntryGroupA: not implemented on 95
+ *   WININET.SetUrlCacheEntryGroupW: not implemented on 95
+ *   WININET.SetUrlCacheGroupAttributeA: not implemented on 95
+ *   WININET.SetUrlCacheGroupAttributeW: not implemented on 95
+ *   WININET.SetUrlCacheHeaderData: not implemented on 95
+ *   WININET.ShowSecurityInfo: not implemented on 95
+ *   WININET.UnlockUrlCacheEntryFileA: not implemented on 95
+ *   WININET.UnlockUrlCacheEntryFileW: not implemented on 95
+ *   WININET.UpdateUrlCacheContentPath: not implemented on 95
+ *   WININET.UrlZonesDetach: not implemented on 95
  */

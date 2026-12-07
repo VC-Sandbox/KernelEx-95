@@ -69,6 +69,15 @@ Other Windows 95 differences in the API libraries:
   SHLWAPI's `SHQueueUserWorkItem` (QueueUserWorkItem then gives each work item its own thread) and
   `SHGetFolderPath` in SHELL32/SHFOLDER (the special-folder list, the Shell Folders key or the Windows
   directory are used instead).
+* **WININET.** Windows 95's WININET is Internet Explorer 3's and lacks InternetGetConnectedState(Ex) and
+  InternetCheckConnection, which Windows 98 SE's (IE 5) has. Inno Setup 4 and 5 import them, so every Inno setup
+  stopped on 95 with "Unable to execute file in the temporary directory" (error 31, the loader refusing its
+  temporary program). They are added for 95, answering as measured on 98 SE (`verify/k98inet.c`): the connected
+  state with 98's flags (LAN, modem, RAS installed), and InternetCheckConnection FALSE without
+  FLAG_ICC_FORCE_CONNECTION; with that flag 98 SE + KernelEx 4.5.2 faults inside KERNEL32, so here it simply tries
+  a TCP connection to the URL's host. When a newer WININET (IE 4/5 on 95) has the functions, those are used. The
+  other 92 functions IE 5's WININET added fail cleanly. Setups that embed Internet Explorer's WebBrowser control
+  (IE 4 and later) still need Internet Explorer 4 or 5 installed on 95, as on a 95 without KernelEx.
 * **Special folders.** SHELL32 4.00 does not know the folders SHELL32 4.72 (Windows 98 SE) added: Application Data,
   PrintHood, Temporary Internet Files, Cookies, History (and ALTSTARTUP, COMMON_ALTSTARTUP, COMMON_FAVORITES, which
   98 knows without a folder). For these, SHGetSpecialFolderLocation and SHGetSpecialFolderPathA/W answer as 98 SE:
