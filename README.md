@@ -23,7 +23,7 @@ the programs it runs. All of that was written against Windows 98's internals. Th
   SHLWAPI (all 137 that SHLWAPI 5.0 added), on 95 only. They are checked against what Windows 98 SE returns for
   the same calls. A few things cannot be done on 95 and stay failing stubs, fibers among them (WIN95.md says why).
 - **adds the DLLs Windows 95 lacks**, as KernelEx's own code: SHFOLDER, SENSAPI, POWRPROF, HID, OLEACC,
-  CFGMGR32, SETUPAPI, IPHLPAPI and CABINET. They are installed in the KernelEx folder and used only while
+  CFGMGR32, SETUPAPI, IPHLPAPI, CABINET and USP10 (Uniscribe). They are installed in the KernelEx folder and used only while
   Windows has no DLL of that name, so a real one installed later (for example by Internet Explorer 5) wins.
   Nothing is copied into SYSTEM.
 - **optionally enables SSE** (SSE95.VXD, a setup check box). Windows 95 predates SSE and never saves the SSE
