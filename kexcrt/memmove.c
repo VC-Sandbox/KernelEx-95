@@ -15,7 +15,10 @@ void *memmove(void *dst, const void *src, size_t n)
 	} else {
 		p += (n - 1);
 		q += (n - 1);
-		asm volatile("std ; rep ; movsb"
+		/* clang port: cld after the backward copy - the ABI wants the direction flag clear, and
+		 * compiled code (rep stos/movs) relies on it. The stock VC6 build never used this asm
+		 * (no __i386__ there): it compiled the C loop below, so the release had no std at all. */
+		asm volatile("std ; rep ; movsb ; cld"
 			     : "+c" (n), "+S"(p), "+D"(q));
 	}
 #else
