@@ -12,6 +12,7 @@ extern "C" void k95sym_CreateWaitableTimerA(void) __asm__("_CreateWaitableTimerA
 UNIMPL_FUNC(KERNEL32_DeleteFiber, 1); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_EnumCalendarInfoExA(void) __asm__("_k95_EnumCalendarInfoExA@16");
 extern "C" void k95sym_EnumDateFormatsExA(void) __asm__("_k95_EnumDateFormatsExA@12");
+extern "C" void k95sym_GetCPInfo(void) __asm__("_k95_GetCPInfo@8");
 extern "C" void k95sym_GetCPInfoExA(void) __asm__("_GetCPInfoExA@12");
 extern "C" void k95sym_GetCalendarInfoA(void) __asm__("_k95_GetCalendarInfoA@24");
 extern "C" void k95sym_GetDevicePowerState(void) __asm__("_GetDevicePowerState@8");
@@ -24,6 +25,7 @@ extern "C" void k95sym_InterlockedCompareExchange(void) __asm__("_InterlockedCom
 extern "C" void k95sym_InterlockedExchangeAdd(void) __asm__("_InterlockedExchangeAdd@8");
 extern "C" void k95sym_IsDebuggerPresent(void) __asm__("_IsDebuggerPresent@0");
 extern "C" void k95sym_IsSystemResumeAutomatic(void) __asm__("_IsSystemResumeAutomatic@0");
+extern "C" void k95sym_IsValidCodePage(void) __asm__("_k95_IsValidCodePage@4");
 extern "C" void k95sym_K32_RtlNtStatusToDosError(void) __asm__("_K32_RtlNtStatusToDosError@4");
 extern "C" void k95sym_OpenWaitableTimerA(void) __asm__("_OpenWaitableTimerA@12");
 UNIMPL_FUNC(KERNEL32_ReadDirectoryChangesW, 0x08); /* as on Windows 98 */
@@ -58,6 +60,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("DeleteFiber", KERNEL32_DeleteFiber_stub),
 	DECL_API("EnumCalendarInfoExA", k95sym_EnumCalendarInfoExA),
 	DECL_API("EnumDateFormatsExA", k95sym_EnumDateFormatsExA),
+	DECL_API("GetCPInfo", k95sym_GetCPInfo),
 	DECL_API("GetCPInfoExA", k95sym_GetCPInfoExA),
 	DECL_API("GetCalendarInfoA", k95sym_GetCalendarInfoA),
 	DECL_API("GetDevicePowerState", k95sym_GetDevicePowerState),
@@ -70,6 +73,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("InterlockedExchangeAdd", k95sym_InterlockedExchangeAdd),
 	DECL_API("IsDebuggerPresent", k95sym_IsDebuggerPresent),
 	DECL_API("IsSystemResumeAutomatic", k95sym_IsSystemResumeAutomatic),
+	DECL_API("IsValidCodePage", k95sym_IsValidCodePage),
 	DECL_API("K32_RtlNtStatusToDosError", k95sym_K32_RtlNtStatusToDosError),
 	DECL_API("OpenWaitableTimerA", k95sym_OpenWaitableTimerA),
 	DECL_API("ReadDirectoryChangesW", KERNEL32_ReadDirectoryChangesW_stub),
@@ -827,6 +831,7 @@ extern "C" const apilib_api_table k95_api_tables[] =
  *   KERNEL32.DeleteFiber: not implemented on 95
  *   KERNEL32.EnumCalendarInfoExA: k95/*.c
  *   KERNEL32.EnumDateFormatsExA: k95/*.c
+ *   KERNEL32.GetCPInfo: k95/*.c
  *   KERNEL32.GetCPInfoExA: k95imp.c
  *   KERNEL32.GetCalendarInfoA: k95/*.c
  *   KERNEL32.GetDevicePowerState: k95imp.c
@@ -837,6 +842,7 @@ extern "C" const apilib_api_table k95_api_tables[] =
  *   KERNEL32.InterlockedExchangeAdd: k95imp.c
  *   KERNEL32.IsDebuggerPresent: k95imp.c
  *   KERNEL32.IsSystemResumeAutomatic: k95imp.c
+ *   KERNEL32.IsValidCodePage: k95/*.c
  *   KERNEL32.K32_NtCreateFile: left out (no argument count)
  *   KERNEL32.K32_RtlNtStatusToDosError: k95imp.c
  *   KERNEL32.OpenWaitableTimerA: k95imp.c

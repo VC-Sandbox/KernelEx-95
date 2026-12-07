@@ -20,6 +20,8 @@
  */
 
 #include <windows.h>
+#include "kexcoresdk.h"
+#include "../k95/k95utf.h"
 
 #ifndef CP_THREAD_ACP
 #define CP_THREAD_ACP 3
@@ -45,7 +47,19 @@ int WINAPI WideCharToMultiByte_new(
 	if (CodePage == CP_THREAD_ACP)
 		CodePage = CP_ACP;
 	else if (CodePage == CP_UTF8 || CodePage == CP_UTF7)
+	{
 		dwFlags &= ~WC_ERR_INVALID_CHARS;
+		/* win95 port: Windows 95's KERNEL32 has neither code page - convert as Windows 98 does (k95/k95utf.c) */
+		if ((kexGetVersion() & 0x8000ffff) == 0x80000004)
+		{
+			unsigned err;
+			int r = k95utf_w2m(CodePage, dwFlags, (const unsigned short*) lpWideCharStr, cchWideChar,
+					lpMultiByteStr, cchMultiByte, lpDefaultChar != NULL, lpUsedDefaultChar != NULL, &err);
+			if (err)
+				SetLastError(err);
+			return r;
+		}
+	}
 	return WideCharToMultiByte(CodePage, dwFlags, lpWideCharStr, cchWideChar, 
 		lpMultiByteStr, cchMultiByte, lpDefaultChar, lpUsedDefaultChar);
 }
@@ -63,7 +77,19 @@ int WINAPI MultiByteToWideChar_new(
 	if (CodePage == CP_THREAD_ACP)
 		CodePage = CP_ACP;
 	else if (CodePage == CP_UTF8 || CodePage == CP_UTF7)
+	{
 		dwFlags &= ~MB_ERR_INVALID_CHARS;
+		/* win95 port: see WideCharToMultiByte_new */
+		if ((kexGetVersion() & 0x8000ffff) == 0x80000004)
+		{
+			unsigned err;
+			int r = k95utf_m2w(CodePage, dwFlags, lpMultiByteStr, cchMultiByte, (unsigned short*) lpWideCharStr,
+					cchWideChar, &err);
+			if (err)
+				SetLastError(err);
+			return r;
+		}
+	}
 	return MultiByteToWideChar(CodePage, dwFlags, lpMultiByteStr, cchMultiByte,
 		lpWideCharStr, cchWideChar);
 }

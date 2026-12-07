@@ -494,3 +494,28 @@ K95API("KERNEL32", BOOL, CancelDeviceWakeupRequest, 4, (HANDLE hDevice))
 {
 	return FALSE;
 }
+
+/* ---- CP_UTF8 / CP_UTF7: Windows 98 knows both code pages, Windows 95 does not (k95utf.c does the conversions).
+ * Measured on 98 SE (verify/k98utf.c): IsValidCodePage TRUE; GetCPInfo MaxCharSize 3 (UTF-8) / 5 (UTF-7),
+ * DefaultChar "?", no lead bytes; a NULL CPINFO fails with 87 as for other code pages. ---- */
+#include "k95utf.h"
+
+K95API("KERNEL32", BOOL, IsValidCodePage, 4, (UINT CodePage))
+{
+	if (k95utf_supported(CodePage))
+		return TRUE;
+	if (IsValidCodePage(CodePage))
+		return TRUE;
+	/* 98 fails every unknown code page with 123; 95 says 3 for a known one whose NLS file is not installed (932,
+	 * 949 - measured) */
+	SetLastError(ERROR_INVALID_NAME);
+	return FALSE;
+}
+
+K95API("KERNEL32", BOOL, GetCPInfo, 8, (UINT CodePage, LPCPINFO lpCPInfo))
+{
+	if (!k95utf_supported(CodePage) || !lpCPInfo)
+		return GetCPInfo(CodePage, lpCPInfo);
+	k95utf_cpinfo(CodePage, (unsigned*) &lpCPInfo->MaxCharSize, lpCPInfo->DefaultChar, lpCPInfo->LeadByte);
+	return TRUE;
+}

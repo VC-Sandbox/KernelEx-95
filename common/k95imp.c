@@ -42,7 +42,8 @@ static FARPROC k95_bind(const char* dll, const char* name)
 }
 
 /* K95IMP(ret, name, N, params, args): defines k95_name (symbol _name@N), its import pointer, and the binding;
- * the body after the macro is the Windows 95 fallback. */
+ * the body after the macro is the Windows 95 fallback. The binding keeps the caller's last error (a failed
+ * GetProcAddress would leave 127 behind, which Windows 98's own function never does). */
 #define K95IMP(dll, ret, name, N, params, args) \
 	static ret WINAPI k95_fb_##name params; \
 	ret WINAPI k95_##name params __asm__("_" #name "@" #N); \
@@ -51,7 +52,7 @@ static FARPROC k95_bind(const char* dll, const char* name)
 	{ \
 		static FARPROC real; \
 		static BOOL tried; \
-		if (!tried) { real = k95_bind(dll, #name); tried = TRUE; } \
+		if (!tried) { DWORD e_ = GetLastError(); real = k95_bind(dll, #name); tried = TRUE; SetLastError(e_); } \
 		if (real) return ((ret (WINAPI*) params) real) args; \
 		return k95_fb_##name args; \
 	} \
@@ -495,8 +496,13 @@ K95IMP("KERNEL32", BOOL, CancelIo, 4, (HANDLE hFile), (hFile))
 K95IMP("KERNEL32", BOOL, GetCPInfoExA, 12, (UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx),
 		(CodePage, dwFlags, lpCPInfoEx))
 {
+	/* as Windows 98 SE (measured, verify/k98utf.c): NULL -> 87, then an unknown code page -> 87, then flags ->
+	 * 1004. CP_UTF8/CP_UTF7 (Windows 95 lacks them; kexbases converts them): the fields are filled, but 98 returns
+	 * FALSE without an error and leaves the name alone. 98 also names other code pages from its own resources
+	 * ("1252  (ANSI - Latin I)"); Windows 95 has no such strings, so the name here is the number. */
 	CPINFO ci;
-	if (!lpCPInfoEx || dwFlags)
+	BOOL utf = CodePage == 65000 || CodePage == 65001;
+	if (!lpCPInfoEx)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -505,13 +511,26 @@ K95IMP("KERNEL32", BOOL, GetCPInfoExA, 12, (UINT CodePage, DWORD dwFlags, LPCPIN
 		CodePage = GetACP();
 	else if (CodePage == CP_OEMCP)
 		CodePage = GetOEMCP();
-	if (!GetCPInfo(CodePage, &ci))
+	if (utf)
+	{
+		memset(&ci, 0, sizeof(ci));
+		ci.MaxCharSize = CodePage == 65001 ? 3 : 5;
+		ci.DefaultChar[0] = '?';
+	}
+	else if (!GetCPInfo(CodePage, &ci))
 		return FALSE;
+	if (dwFlags)
+	{
+		SetLastError(ERROR_INVALID_FLAGS);
+		return FALSE;
+	}
 	lpCPInfoEx->MaxCharSize = ci.MaxCharSize;
 	memcpy(lpCPInfoEx->DefaultChar, ci.DefaultChar, sizeof(ci.DefaultChar));
 	memcpy(lpCPInfoEx->LeadByte, ci.LeadByte, sizeof(ci.LeadByte));
 	lpCPInfoEx->UnicodeDefaultChar = L'?';
 	lpCPInfoEx->CodePage = CodePage;
+	if (utf)
+		return FALSE;
 	wsprintfA(lpCPInfoEx->CodePageName, "%u", CodePage);
 	return TRUE;
 }

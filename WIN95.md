@@ -88,6 +88,20 @@ one behaviour.
 | SHLWAPI 5.0 | all 137 functions IE 5 added to 95's SHLWAPI 4.70: strings, wnsprintf (own wide formatter), paths, colours, SHReg*US*, key helpers, registry and file streams, the Url* family, HashData/UrlHash (98's permutation table, measured), AssocQueryString/Key |
 | IMM32, RASAPI32 | ImmAssociateContextEx & co. (FALSE without an IME, as 98), RasConnectionNotification (a watcher thread) |
 
+**UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
+KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the
+7-Zip installers of Opera 11 and Firefox 8, whose configuration is UTF-8 ("Could not find setup.exe"). On 95
+KernelEx converts both code pages itself, the way Windows 98 SE does, quirks included: 98's UTF-8 decoder builds
+each character in the caller's output buffer (reading what was there), keeps only 16 bits (4-byte forms lose
+their top bits), skips invalid bytes, lets an ASCII byte interrupt a sequence without ending it; its encoder
+writes surrogates one by one; its UTF-7 decoder takes bytes 80-FF inside base64 as digits (0, and 1 for
+80/EC/F0/F4/F8/FC); its UTF-7 encoder writes only RFC 2152 set D directly and closes every run with '-'.
+IsValidCodePage, GetCPInfo and GetCPInfoExA answer as on 98 for both code pages. Measured: `verify/k98utfz.c` runs
+20000 random cases (seeded, `verify/k98utfz.h`) on stock 98 SE; `tools/utfcheck.c` replays them against this code
+on the build machine - three seeds, 60000 cases, all equal - and the same program on Windows 95 with KernelEx gives
+98's log line for line. One difference left: 98's GetCPInfoExA names code pages from its own resources ("1252
+(ANSI - Latin I)"); Windows 95 has no such strings, so the name is the number.
+
 Not possible on 95:
 - **fibers** - Windows 95 keeps the per-thread list of free LDT selectors for 16-bit thunks at TIB+10h, where
   programs read the current fiber (17 places in 95's KERNEL32 use it; 98 moved the list to TIB+34h). The 95 TIB
