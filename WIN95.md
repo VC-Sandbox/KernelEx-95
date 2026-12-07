@@ -69,6 +69,16 @@ Other Windows 95 differences in the API libraries:
   SHLWAPI's `SHQueueUserWorkItem` (QueueUserWorkItem then gives each work item its own thread) and
   `SHGetFolderPath` in SHELL32/SHFOLDER (the special-folder list, the Shell Folders key or the Windows
   directory are used instead).
+* **Special folders.** SHELL32 4.00 does not know the folders SHELL32 4.72 (Windows 98 SE) added: Application Data,
+  PrintHood, Temporary Internet Files, Cookies, History (and ALTSTARTUP, COMMON_ALTSTARTUP, COMMON_FAVORITES, which
+  98 knows without a folder). For these, SHGetSpecialFolderLocation and SHGetSpecialFolderPathA/W answer as 98 SE:
+  the "Shell Folders" value or the folder in the Windows directory. Windows 98's setup creates these folders; on 95
+  a missing one is created the first time a program asks (PrintHood hidden) - Firefox 8 keeps its profile in
+  Application Data and could not start without it. Folders SHELL32 4.00 knows keep its answer, and
+  SHGetSpecialFolderPath now returns FALSE for the virtual folders (95 returned TRUE with an empty path), as 98
+  does. Measured with `verify/k98fold.c` (every CSIDL 0-3Fh); the remaining differences on the test system are its
+  state - no My Documents, Favorites or NetHood folder yet, the desktop folder spelled DESKTOP - and CSIDL_INTERNET,
+  the Internet Explorer 4 namespace.
 
 ## Windows 98 API level on Windows 95
 
@@ -111,6 +121,12 @@ strings with them (Firefox 8's setup failed its version check). Measured with `v
 difference: `lstrcpyW` with a NULL source gives an empty string, where 98 copies whatever it finds. Still stubs on
 95 and real on 98: KERNEL32 `VirtualUnlock`, `DefineDosDeviceA`, ADVAPI32 `RegNotifyChangeKeyValue`, and (to be
 checked) SHELL32's icon helpers and `RealShellExecute*`.
+
+**ExpandEnvironmentStringsA with no buffer.** Windows 98 answers a NULL buffer with the size the result needs
+(whatever nSize says); Windows 95 fails with ERROR_INVALID_PARAMETER, so MSLU's ExpandEnvironmentStringsW failed too
+and Firefox 8 did not add its folder to PATH. On 95 the size is asked with an empty buffer, which 95 already answers
+as 98. `verify/k98env.c` (both functions, sizes 0 to result+2, unknown variables, lone and doubled '%') gives 98's
+log on 95; only a NULL source differs - 98 expands whatever lies at address 0.
 
 **Static TLS in a DLL loaded at run time.** Windows 98 SE ignores the TLS directory of a DLL loaded with LoadLibrary:
 its index variable is not written, no TLS callback runs, and the load succeeds (MSVC's `__declspec(thread)`; Firefox

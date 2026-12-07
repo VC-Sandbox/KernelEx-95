@@ -110,4 +110,69 @@ static HRESULT k95_get_folder_path(HWND hwnd, int nFolder, DWORD dwFlags, LPSTR 
 	return S_OK;
 }
 
+/* win95 port: the special folders SHELL32 4.72 (Windows 98 SE) knows and SHELL32 4.00 (Windows 95) does not, as
+ * Windows 98 SE answers SHGetSpecialFolderLocation/SHGetSpecialFolderPath for them (probe verify/k98fold.c): the
+ * "Shell Folders" value, else the folder in the Windows directory; a folder that does not exist gives
+ * E_OUTOFMEMORY (98 does not create it). Windows 98's setup creates these folders, so on 98 they always exist; here
+ * a missing one is created the first time a program asks (PrintHood hidden, as on 98) and its "Shell Folders" value
+ * written, as 98 has it. ALTSTARTUP, COMMON_ALTSTARTUP and COMMON_FAVORITES: known to 98 without a folder.
+ * Any other CSIDL: E_INVALIDARG (not one of these). */
+static HRESULT k95_ie4_folder(int csidl, LPSTR path)
+{
+	const char* value;
+	const char* sub;
+	DWORD attr = 0, size, type;
+	HKEY key;
+	BOOL have = FALSE;
+
+	switch (csidl)
+	{
+	case CSIDL_APPDATA: value = "AppData"; sub = "Application Data"; break;
+	case CSIDL_PRINTHOOD: value = "PrintHood"; sub = "PrintHood"; attr = FILE_ATTRIBUTE_HIDDEN; break;
+	case CSIDL_INTERNET_CACHE: value = "Cache"; sub = "Temporary Internet Files"; break;
+	case CSIDL_COOKIES: value = "Cookies"; sub = "Cookies"; break;
+	case CSIDL_HISTORY: value = "History"; sub = "History"; break;
+	case CSIDL_ALTSTARTUP: case CSIDL_COMMON_ALTSTARTUP: case CSIDL_COMMON_FAVORITES: return E_OUTOFMEMORY;
+	default: return E_INVALIDARG;
+	}
+	path[0] = 0;
+	if (RegCreateKeyA(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders",
+			&key) != 0)
+		key = NULL;
+	size = MAX_PATH;
+	if (key && RegQueryValueExA(key, value, NULL, &type, (BYTE*) path, &size) == 0 && type == REG_SZ && path[0])
+		have = TRUE;
+	if (!have)
+	{
+		size = GetWindowsDirectoryA(path, MAX_PATH);
+		if (!size || size + lstrlenA(sub) + 2 > MAX_PATH)
+		{
+			if (key)
+				RegCloseKey(key);
+			return E_OUTOFMEMORY;
+		}
+		if (path[size - 1] != '\\')
+			lstrcatA(path, "\\");
+		lstrcatA(path, sub);
+	}
+	if (GetFileAttributesA(path) == 0xFFFFFFFF)
+	{
+		if (!CreateDirectoryA(path, NULL))
+		{
+			if (key)
+				RegCloseKey(key);
+			return E_OUTOFMEMORY;
+		}
+		if (attr)
+			SetFileAttributesA(path, attr);
+	}
+	if (key)
+	{
+		if (!have)
+			RegSetValueExA(key, value, 0, REG_SZ, (const BYTE*) path, lstrlenA(path) + 1);
+		RegCloseKey(key);
+	}
+	return S_OK;
+}
+
 #endif

@@ -24,6 +24,7 @@
 #include "folderfix.h"
 #include "common.h"
 #include "k95folder.h"
+#include "kexcoresdk.h"
 
 /*	Win95 shell doesn't support SHGetSpecialFolderPathA/W so we don't use it;
  *	it has SHGetSpecialFolderPath (@175) however which we link to.
@@ -39,22 +40,59 @@ HRESULT WINAPI SHGetSpecialFolderLocation_fix(HWND hwndOwner, int nFolder, LPVOI
 {
 	LPITEMIDLIST *ppidl = (LPITEMIDLIST*) _ppidl;
 	// explorer shouldn't receive this because of start menu bug which displays entries twice
+	HRESULT hr;
 	if (GetModuleHandle("EXPLORER.EXE") == NULL)
 		nFolder = folder_fix(nFolder);
-	return SHGetSpecialFolderLocation(hwndOwner, nFolder, ppidl);
+	hr = SHGetSpecialFolderLocation(hwndOwner, nFolder, ppidl);
+	/* win95 port: the folders only SHELL32 4.72 knows, as Windows 98 SE gives them (Firefox finds its profile in
+	 * CSIDL_APPDATA); folders SHELL32 4.00 knows keep its answer */
+	if (FAILED(hr) && ppidl && (kexGetVersion() & 0x8000ffff) == 0x80000004)
+	{
+		char path[MAX_PATH];
+		HRESULT h95 = k95_ie4_folder(nFolder, path);
+		if (h95 != E_INVALIDARG)
+		{
+			hr = h95;
+			if (SUCCEEDED(hr))
+			{
+				IShellFolder* desktop;
+				WCHAR wpath[MAX_PATH];
+				ULONG eaten;
+				*ppidl = NULL;
+				MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
+				hr = SHGetDesktopFolder(&desktop);
+				if (SUCCEEDED(hr))
+				{
+					hr = desktop->ParseDisplayName(hwndOwner, NULL, wpath, &eaten, ppidl, NULL);
+					desktop->Release();
+				}
+				if (FAILED(hr))
+					*ppidl = NULL;
+			}
+		}
+	}
+	return hr;
 }
 
 /* MAKE_EXPORT SHGetSpecialFolderPathA_new=SHGetSpecialFolderPathA */
 BOOL WINAPI SHGetSpecialFolderPathA_new(HWND hwndOwner, LPSTR lpszPath, int nFolder, BOOL fCreate)
 {
 	BOOL ret;
-	DWORD v = GetVersion();
 	nFolder = folder_fix(nFolder);
 	ret = SHGetSpecialFolderPath(hwndOwner, lpszPath, nFolder, fCreate);
-	/* win95 port: SHELL32 4.00 does not know the folders Internet Explorer 4 added (Application Data, ...):
-	 * the same answer SHGetFolderPath gives on Windows 95 (common/k95folder.h) */
-	if (!ret && lpszPath && LOBYTE(LOWORD(v)) == 4 && HIBYTE(LOWORD(v)) == 0)
-		ret = k95_get_folder_path(hwndOwner, nFolder | (fCreate ? CSIDL_FLAG_CREATE : 0), 0, lpszPath) == S_OK;
+	/* win95 port: as Windows 98 SE answers (probe verify/k98fold.c). SHELL32 4.00 returns TRUE with an empty path for
+	 * the virtual folders, where 98 returns FALSE; the folders only SHELL32 4.72 knows come from k95_ie4_folder. */
+	if (lpszPath && (kexGetVersion() & 0x8000ffff) == 0x80000004)
+	{
+		if (ret && !lpszPath[0])
+			ret = FALSE;
+		if (!ret)
+		{
+			ret = k95_ie4_folder(nFolder & ~CSIDL_FLAG_MASK, lpszPath) == S_OK;
+			if (!ret)
+				lpszPath[0] = 0;
+		}
+	}
 	return ret;
 }
 

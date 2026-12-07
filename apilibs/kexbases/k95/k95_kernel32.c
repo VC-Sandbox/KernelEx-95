@@ -535,3 +535,15 @@ K95API("KERNEL32", LPWSTR, lstrcatW, 8, (LPWSTR lpString1, LPCWSTR lpString2))
 {
 	return k95_lstrcatW_impl(lpString1, lpString2);
 }
+
+/* ---- ExpandEnvironmentStringsA: Windows 98 answers a NULL buffer with the size the result needs, whatever nSize is
+ * (Firefox 8 asks so, through MSLU's ExpandEnvironmentStringsW, before it puts its folder on PATH); Windows 95 fails
+ * with ERROR_INVALID_PARAMETER. With a buffer, a buffer of size 0 included, 95 already answers as 98 (result, last
+ * error, bytes written), so the size is asked that way. Measured with verify/k98env.c. ---- */
+K95API("KERNEL32", DWORD, ExpandEnvironmentStringsA, 12, (LPCSTR lpSrc, LPSTR lpDst, DWORD nSize))
+{
+	char none;
+	if (!lpDst)
+		return ExpandEnvironmentStringsA(lpSrc, &none, 0);
+	return ExpandEnvironmentStringsA(lpSrc, lpDst, nSize);
+}
