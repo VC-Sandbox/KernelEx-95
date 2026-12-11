@@ -20,6 +20,7 @@
  */
 
 #include <windows.h>
+#include "../k95/k95.h"
 
 /* MAKE_EXPORT RegSetValueExA_fix=RegSetValueExA */
 LONG WINAPI RegSetValueExA_fix(
@@ -39,6 +40,10 @@ LONG WINAPI RegSetValueExA_fix(
 		if (!lpData)
 			lpData = (CONST BYTE*) "";
 	}
+	/* Windows 95 refuses other types without data (lpData NULL, cbData 0) with ERROR_INVALID_PARAMETER; 98 stores
+	 * an empty value (measured with verify/k98regv.c). Opera 12's setup writes its OpenWithProgIDs values so. */
+	else if (!lpData && k95_is_win95())
+		lpData = (CONST BYTE*) "";
 	
 	return RegSetValueExA(hKey, lpValueName, Reserved, dwType, lpData, cbData);
 }
