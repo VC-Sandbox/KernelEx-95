@@ -26,6 +26,7 @@ FAIL = {
     'SHFOLDER': ('0x80004001', None),
     'CABINET':  ('0x80004001', None),                  # E_NOTIMPL (Extract, DeleteExtractedFiles)
     'USP10':    ('0x80004001', None),                  # E_NOTIMPL
+    'STI':      ('0x80004001', None),                  # E_NOTIMPL (DllRegisterServer, DllUnregisterServer)
 }
 OVERRIDE = {
     'HID': [(r'^HidP_', '0xC0110020', None)],          # HIDP_STATUS_NOT_IMPLEMENTED

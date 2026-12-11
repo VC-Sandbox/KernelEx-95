@@ -377,6 +377,7 @@ Section "Install"
     !insertmacro AUX95_INSTALL iphlpapi.dll IPHLPAPI
     !insertmacro AUX95_INSTALL cabinet.dll CABINET
     !insertmacro AUX95_INSTALL usp10.dll USP10
+    !insertmacro AUX95_INSTALL sti.dll STI
     ;SSE95.VXD: the file always, the VxD key only when chosen (default configuration page)
     GetTempFileName $0 "$INSTDIR"
     File /oname=$0 "sse95\SSE95.vxd"
@@ -483,6 +484,7 @@ Section "Uninstall"
   !insertmacro AUX95_UNINSTALL iphlpapi.dll IPHLPAPI
   !insertmacro AUX95_UNINSTALL cabinet.dll CABINET
   !insertmacro AUX95_UNINSTALL usp10.dll USP10
+  !insertmacro AUX95_UNINSTALL sti.dll STI
   Delete /REBOOTOK "$INSTDIR\SSE95.vxd"
   DeleteRegKey HKLM "System\CurrentControlSet\Services\VxD\SSE95"
   

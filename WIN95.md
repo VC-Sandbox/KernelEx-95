@@ -155,7 +155,9 @@ Not possible on 95:
 - a few internal USER/GDI functions stay failing stubs, as do device features without drivers (HID devices,
   ACPI power states). The generated `k95_apilist.c` lists every function and what it is.
 
-**DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), SENSAPI,
+**DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (no Still
+Image service on 95: StiCreateInstance gives no object and STIERR_UNSUPPORTED; enough for programs that only import it,
+such as Picasa 3's setup plug-in, whose failed load made the setup say the user may not install), SENSAPI,
 POWRPROF (APM standby, no schemes), IPHLPAPI (the TCP/IP tables from 95's MSTCP through WsControl, as 98's
 IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), and:
 - CFGMGR32 - the device tree from Configuration Manager's dynamic registry (`HKEY_DYN_DATA\Config Manager\Enum`),
@@ -266,7 +268,7 @@ installs (registry and file footprint compared with the stock setup on a clean 9
 leaves nothing behind). On Windows 95 it adds:
 
 - the 95-only DLLs from `aux95/` (SHFOLDER, SENSAPI, POWRPROF, HID, OLEACC, CFGMGR32, SETUPAPI, IPHLPAPI,
-  CABINET) in the KernelEx folder, each listed under `HKLM\Software\KernelEx\KnownDLLs95` - KernelEx loads them
+  CABINET, USP10, STI) in the KernelEx folder, each listed under `HKLM\Software\KernelEx\KnownDLLs95` - KernelEx loads them
   only for programs it runs, nothing is put into SYSTEM;
 - SSE95.VXD, and on the Default configuration page a check box for it (off by default; the setup remembers it);
 - Windows 95 retail (build 950) is refused with a message: KernelEx needs OSR 2.
