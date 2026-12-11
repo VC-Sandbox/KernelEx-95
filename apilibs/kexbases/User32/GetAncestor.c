@@ -21,6 +21,9 @@
  */
 
 #include <windows.h>
+#include "../k95/k95.h"
+
+extern "C" BOOL k95_is_message_root(HWND);
 
 //MAKE_EXPORT GetAncestor_fix=GetAncestor
 HWND APIENTRY GetAncestor_fix(HWND hwnd, UINT gaFlags)
@@ -28,6 +31,10 @@ HWND APIENTRY GetAncestor_fix(HWND hwnd, UINT gaFlags)
 	// Believe it or not, HWND_MESSAGE works under Windows 98 -- and if you call GetAncestor()
 	// on such a window, user32 crashes in 16-bit code. :(
 	if (gaFlags == GA_ROOT && GetParent(hwnd) == NULL)
+		return hwnd;
+	// Windows 95: a message-only window is a child of a hidden root there (k95/k95_user32.c); 98 answers GA_ROOT
+	// and GA_ROOTOWNER with the window itself
+	if ((gaFlags == GA_ROOT || gaFlags == GA_ROOTOWNER) && k95_is_win95() && k95_is_message_root(GetParent(hwnd)))
 		return hwnd;
 
 	return GetAncestor(hwnd, gaFlags);

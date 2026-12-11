@@ -25,6 +25,9 @@
 #include "thuni_thunk.h"
 #include "thuni_layer.h"
 #include "thuni_macro.h"
+#include "../k95/k95.h"
+
+extern "C" HWND k95_create_message_window(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HMENU, HINSTANCE, LPVOID);
 
 static CRITICAL_SECTION wndproc_cs;
 
@@ -491,7 +494,11 @@ HWND WINAPI CreateWindowExW_NEW(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR lp
 	STACK_WtoA(lpClassName, lpClassNameA);
 	STACK_WtoA(lpWindowName, lpWindowNameA);	
 	uniEvent = UniCreateBegin();
-	ret = CreateWindowExA(dwExStyle,lpClassNameA,lpWindowNameA,dwStyle,x,y,nWidth,nHeight,hWndParent,hMenu,hInstance,lpParam);
+	/* Windows 95: message-only windows (parent HWND_MESSAGE) as 98 has them, see k95/k95_user32.c */
+	if (hWndParent == (HWND) -3 && k95_is_win95())
+		ret = k95_create_message_window(dwExStyle,lpClassNameA,lpWindowNameA,dwStyle,x,y,nWidth,nHeight,hMenu,hInstance,lpParam);
+	else
+		ret = CreateWindowExA(dwExStyle,lpClassNameA,lpWindowNameA,dwStyle,x,y,nWidth,nHeight,hWndParent,hMenu,hInstance,lpParam);
 	UniCreateEnd(uniEvent);
 	return ret;
 }

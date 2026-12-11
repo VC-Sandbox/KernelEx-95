@@ -109,11 +109,13 @@ extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
 extern "C" void k95sym_BlockInput(void) __asm__("_k95_BlockInput@4");
 extern "C" void k95sym_BroadcastSystemMessageA(void) __asm__("_BroadcastSystemMessageA@20");
 extern "C" void k95sym_ChangeDisplaySettingsExA(void) __asm__("_ChangeDisplaySettingsExA@20");
+extern "C" void k95sym_CreateWindowExA(void) __asm__("_k95_CreateWindowExA@48");
 UNIMPL_FUNC(USER32_DrawMenuBarTemp, 5); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_EndMenu(void) __asm__("_k95_EndMenu@0");
 extern "C" void k95sym_EnumDisplayDevicesA(void) __asm__("_EnumDisplayDevicesA@16");
 extern "C" void k95sym_EnumDisplayMonitors(void) __asm__("_EnumDisplayMonitors@16");
 extern "C" void k95sym_EnumDisplaySettingsExA(void) __asm__("_EnumDisplaySettingsExA@16");
+extern "C" void k95sym_FindWindowA(void) __asm__("_k95_FindWindowA@8");
 extern "C" void k95sym_FlashWindowEx(void) __asm__("_FlashWindowEx@4");
 extern "C" void k95sym_GetAltTabInfo(void) __asm__("_GetAltTabInfo@20");
 extern "C" void k95sym_GetClipboardSequenceNumber(void) __asm__("_k95_GetClipboardSequenceNumber@0");
@@ -125,6 +127,7 @@ extern "C" void k95sym_GetListBoxInfo(void) __asm__("_k95_GetListBoxInfo@4");
 extern "C" void k95sym_GetMenuBarInfo(void) __asm__("_k95_GetMenuBarInfo@16");
 extern "C" void k95sym_GetMenuInfo(void) __asm__("_k95_GetMenuInfo@8");
 extern "C" void k95sym_GetMonitorInfoA(void) __asm__("_GetMonitorInfoA@8");
+extern "C" void k95sym_GetParent(void) __asm__("_k95_GetParent@4");
 UNIMPL_FUNC(USER32_GetProcessDefaultLayout, 0x01); /* as on Windows 98 */
 extern "C" void k95sym_GetScrollBarInfo(void) __asm__("_k95_GetScrollBarInfo@12");
 extern "C" void k95sym_GetTitleBarInfo(void) __asm__("_k95_GetTitleBarInfo@8");
@@ -167,11 +170,13 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("BlockInput", k95sym_BlockInput),
 	DECL_API("BroadcastSystemMessageA", k95sym_BroadcastSystemMessageA),
 	DECL_API("ChangeDisplaySettingsExA", k95sym_ChangeDisplaySettingsExA),
+	DECL_API("CreateWindowExA", k95sym_CreateWindowExA),
 	DECL_API("DrawMenuBarTemp", USER32_DrawMenuBarTemp_stub),
 	DECL_API("EndMenu", k95sym_EndMenu),
 	DECL_API("EnumDisplayDevicesA", k95sym_EnumDisplayDevicesA),
 	DECL_API("EnumDisplayMonitors", k95sym_EnumDisplayMonitors),
 	DECL_API("EnumDisplaySettingsExA", k95sym_EnumDisplaySettingsExA),
+	DECL_API("FindWindowA", k95sym_FindWindowA),
 	DECL_API("FlashWindowEx", k95sym_FlashWindowEx),
 	DECL_API("GetAltTabInfo", k95sym_GetAltTabInfo),
 	DECL_API("GetClipboardSequenceNumber", k95sym_GetClipboardSequenceNumber),
@@ -183,6 +188,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("GetMenuBarInfo", k95sym_GetMenuBarInfo),
 	DECL_API("GetMenuInfo", k95sym_GetMenuInfo),
 	DECL_API("GetMonitorInfoA", k95sym_GetMonitorInfoA),
+	DECL_API("GetParent", k95sym_GetParent),
 	DECL_API("GetProcessDefaultLayout", USER32_GetProcessDefaultLayout_stub),
 	DECL_API("GetScrollBarInfo", k95sym_GetScrollBarInfo),
 	DECL_API("GetTitleBarInfo", k95sym_GetTitleBarInfo),
@@ -1073,11 +1079,13 @@ extern "C" const apilib_api_table k95_api_tables[] =
  *   USER32.BlockInput: k95/*.c
  *   USER32.BroadcastSystemMessageA: k95imp.c
  *   USER32.ChangeDisplaySettingsExA: k95imp.c
+ *   USER32.CreateWindowExA: k95/*.c
  *   USER32.DrawMenuBarTemp: not implemented on 95
  *   USER32.EndMenu: k95/*.c
  *   USER32.EnumDisplayDevicesA: k95imp.c
  *   USER32.EnumDisplayMonitors: k95imp.c
  *   USER32.EnumDisplaySettingsExA: k95imp.c
+ *   USER32.FindWindowA: k95/*.c
  *   USER32.FlashWindowEx: k95imp.c
  *   USER32.GetAltTabInfo: k95imp.c
  *   USER32.GetClipboardSequenceNumber: k95/*.c
@@ -1089,6 +1097,7 @@ extern "C" const apilib_api_table k95_api_tables[] =
  *   USER32.GetMenuInfo: k95/*.c
  *   USER32.GetMonitorInfoA: k95imp.c
  *   USER32.GetMouseMovePoints: left out (no argument count)
+ *   USER32.GetParent: k95/*.c
  *   USER32.GetScrollBarInfo: k95/*.c
  *   USER32.GetTitleBarInfo: k95/*.c
  *   USER32.GetWindowInfo: k95imp.c

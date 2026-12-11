@@ -809,3 +809,93 @@ K95API("USER32", BOOL, UnregisterDeviceNotification, 4, (HANDLE Handle))
 	HeapFree(GetProcessHeap(), 0, d);
 	return TRUE;
 }
+
+/***************************** message-only windows *****************************/
+
+/* Windows 98 USER takes HWND_MESSAGE as a parent and keeps such windows under a hidden message-window root; Windows
+ * 95 USER rejects that parent, so CreateWindowEx fails (Opera 12 then quits silently, Pixelformer in Windows XP
+ * mode reports "Clipboard handler creation failed"). Measured on Windows 98 SE + KernelEx 4.5.2 (verify/k98msgw.c),
+ * for a window created with HWND_MESSAGE and any top-level style: never visible, also after ShowWindow; not listed
+ * by EnumWindows or EnumChildWindows(desktop); broadcasts do not reach it; sent and posted messages do; GetParent
+ * is NULL; GetAncestor(GA_PARENT) is the root, GA_ROOT and GA_ROOTOWNER the window itself; FindWindow finds it by
+ * class; FindWindowEx(HWND_MESSAGE, ...) returns NULL. (98 itself faults in USER.EXE when a child of such a window is
+ * destroyed or one is created with WS_CHILD.)
+ * Here: each thread that creates one gets a hidden root window (class KexMessageRoot95, never shown, titled with the
+ * thread id) and the window becomes its child - so it is invisible, not enumerated and gets no broadcasts. GetParent,
+ * GetAncestor (User32/GetAncestor.c) and FindWindowA give 98's answers. Left different: GWL_STYLE shows WS_CHILD,
+ * and the roots are hidden top-level windows of their own. */
+
+#define K95_HWND_MESSAGE ((HWND) -3)
+static const char msgroot_class[] = "KexMessageRoot95";
+
+extern "C" BOOL k95_is_message_root(HWND hwnd)
+{
+	char c[sizeof(msgroot_class) + 1];
+	return hwnd && GetClassNameA(hwnd, c, sizeof(c)) == sizeof(msgroot_class) - 1 && !lstrcmpA(c, msgroot_class);
+}
+
+/* the calling thread's root (a window's children must belong to the parent's thread to keep input separate) */
+static HWND message_root(void)
+{
+	char title[16];
+	HWND root;
+	WNDCLASSA wc;
+	HINSTANCE self = GetModuleHandleA(NULL);
+	wsprintfA(title, "%08lx", GetCurrentThreadId());
+	root = FindWindowA(msgroot_class, title);
+	if (root && GetWindowThreadProcessId(root, NULL) == GetCurrentThreadId())
+		return root;
+	if (!GetClassInfoA(self, msgroot_class, &wc))
+	{
+		memset(&wc, 0, sizeof(wc));
+		wc.lpfnWndProc = DefWindowProcA;
+		wc.hInstance = self;
+		wc.lpszClassName = msgroot_class;
+		if (!RegisterClassA(&wc) && !GetClassInfoA(self, msgroot_class, &wc))   /* another thread may have won */
+			return NULL;
+	}
+	return CreateWindowExA(WS_EX_TOOLWINDOW, msgroot_class, title, WS_POPUP, 0, 0, 0, 0, NULL, NULL, self, NULL);
+}
+
+/* also used by CreateWindowExW (User32/thuni_layer.c) on Windows 95 */
+extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
+	int x, int y, int nWidth, int nHeight, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam)
+{
+	HWND root = message_root();
+	if (!root)
+		return NULL;
+	return CreateWindowExA(dwExStyle & ~WS_EX_APPWINDOW, lpClassName, lpWindowName, (dwStyle & ~WS_POPUP) | WS_CHILD,
+		x == (int) CW_USEDEFAULT ? 0 : x, y == (int) CW_USEDEFAULT ? 0 : y, nWidth == (int) CW_USEDEFAULT ? 0 : nWidth,
+		nHeight == (int) CW_USEDEFAULT ? 0 : nHeight, root, hMenu, hInstance, lpParam);
+}
+
+K95API("USER32", HWND, CreateWindowExA, 48, (DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
+	int x, int y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam))
+{
+	if (hWndParent == K95_HWND_MESSAGE)
+		return k95_create_message_window(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hMenu,
+			hInstance, lpParam);
+	return CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu,
+		hInstance, lpParam);
+}
+
+K95API("USER32", HWND, GetParent, 4, (HWND hWnd))
+{
+	HWND p = GetParent(hWnd);
+	if (p && !(GetWindowLongA(hWnd, GWL_STYLE) & WS_POPUP) && k95_is_message_root(p))
+		return NULL;
+	return p;
+}
+
+K95API("USER32", HWND, FindWindowA, 8, (LPCSTR lpClassName, LPCSTR lpWindowName))
+{
+	HWND r = FindWindowA(lpClassName, lpWindowName), root = NULL;
+	DWORD err;
+	if (r)
+		return r;
+	err = GetLastError();
+	while (!r && (root = FindWindowExA(NULL, root, msgroot_class, NULL)) != NULL)
+		r = FindWindowExA(root, NULL, lpClassName, lpWindowName);
+	SetLastError(err);
+	return r;
+}
