@@ -103,6 +103,8 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("lstrcatW", k95sym_lstrcatW),
 	DECL_API("lstrcpyW", k95sym_lstrcpyW),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_kernel32_kinds[] = "fffffffffooffffffffffffofffffffffffffffffffoofoo";
 
 UNIMPL_FUNC(USER32_AlignRects, 4); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -224,6 +226,8 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("WINNLSGetIMEHotkey", USER32_WINNLSGetIMEHotkey_stub),
 	DECL_API("_SetProcessDefaultLayout", USER32__SetProcessDefaultLayout_stub),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_user32_kinds[] = "fffffofffffofffffffffffoffffffffffffffffffffffffffffffffff";
 
 UNIMPL_FUNC(GDI32_ColorCorrectPalette, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(GDI32_EnableEUDC, 0x01); /* as on Windows 98 */
@@ -239,6 +243,8 @@ static const apilib_named_api k95_gdi32_named_apis[] =
 	DECL_API("SetLayout", GDI32_SetLayout_stub),
 	DECL_API("SetMagicColors", GDI32_SetMagicColors_stub),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_gdi32_kinds[] = "fffff";
 
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameA, 0x05); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameW, 0x05); /* as on Windows 98 */
@@ -384,6 +390,8 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("TrusteeAccessToObjectA", ADVAPI32_TrusteeAccessToObjectA_stub),
 	DECL_API("TrusteeAccessToObjectW", ADVAPI32_TrusteeAccessToObjectW_stub),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffoffffffffffffffffffffffffffffffffffffffffffff";
 
 UNIMPL_FUNC(SHELL32_Control_RunDLLA, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(SHELL32_Control_RunDLLW, 4); /* real on Windows 98 - not implemented on 95 */
@@ -437,6 +445,8 @@ static const apilib_named_api k95_shell32_named_apis[] =
 	DECL_API("SHUpdateRecycleBinIcon", k95sym_SHUpdateRecycleBinIcon),
 	DECL_API("ShellHookProc", SHELL32_ShellHookProc_stub),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_shell32_kinds[] = "ffffffffffffffffffffffff";
 
 UNIMPL_FUNC(COMCTL32_DllInstall, 2); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_FlatSB_EnableScrollBar(void) __asm__("_k95_FlatSB_EnableScrollBar@12");
@@ -478,6 +488,8 @@ static const apilib_named_api k95_comctl32_named_apis[] =
 	DECL_API("InitializeFlatSB", k95sym_InitializeFlatSB),
 	DECL_API("UninitializeFlatSB", k95sym_UninitializeFlatSB),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_comctl32_kinds[] = "ffffffffffffffffff";
 
 UNIMPL_FUNC(COMDLG32_LoadAlterBitmap, 3); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(COMDLG32_WantArrows, 4); /* real on Windows 98 - not implemented on 95 */
@@ -491,6 +503,8 @@ static const apilib_named_api k95_comdlg32_named_apis[] =
 	DECL_API("dwLBSubclass", COMDLG32_dwLBSubclass_stub),
 	DECL_API("dwOKSubclass", COMDLG32_dwOKSubclass_stub),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_comdlg32_kinds[] = "ffff";
 
 extern "C" void k95sym_ImmAssociateContextEx(void) __asm__("_k95_ImmAssociateContextEx@12");
 extern "C" void k95sym_ImmDisableIME(void) __asm__("_k95_ImmDisableIME@4");
@@ -508,6 +522,8 @@ static const apilib_named_api k95_imm32_named_apis[] =
 	DECL_API("ImmRequestMessageA", k95sym_ImmRequestMessageA),
 	DECL_API("ImmRequestMessageW", k95sym_ImmRequestMessageW),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_imm32_kinds[] = "ffffff";
 
 extern "C" void k95sym_RasConnectionNotificationA(void) __asm__("_k95_RasConnectionNotificationA@12");
 extern "C" void k95sym_RasConnectionNotificationW(void) __asm__("_k95_RasConnectionNotificationW@12");
@@ -517,6 +533,8 @@ static const apilib_named_api k95_rasapi32_named_apis[] =
 	DECL_API("RasConnectionNotificationA", k95sym_RasConnectionNotificationA),
 	DECL_API("RasConnectionNotificationW", k95sym_RasConnectionNotificationW),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_rasapi32_kinds[] = "ff";
 
 extern "C" void k95sym_AssocCreate(void) __asm__("_k95_AssocCreate@24");
 extern "C" void k95sym_AssocQueryKeyA(void) __asm__("_k95_AssocQueryKeyA@20");
@@ -796,6 +814,8 @@ static const apilib_named_api k95_shlwapi_named_apis[] =
 	DECL_API("wvnsprintfA", k95sym_wvnsprintfA),
 	DECL_API("wvnsprintfW", k95sym_wvnsprintfW),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_shlwapi_kinds[] = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 extern "C" void k95sym_NtCreateFile(void) __asm__("_k95_NtCreateFile@44");
 extern "C" void k95sym_NtInitiatePowerAction(void) __asm__("_k95_NtInitiatePowerAction@16");
@@ -813,6 +833,8 @@ static const apilib_named_api k95_ntdll_named_apis[] =
 	DECL_API("NtSetSystemPowerState", k95sym_NtSetSystemPowerState),
 	DECL_API("RtlNtStatusToDosError", k95sym_RtlNtStatusToDosError),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_ntdll_kinds[] = "ffffff";
 
 UNIMPL_FUNC(WININET_CreateUrlCacheContainerA, 8); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_CreateUrlCacheContainerW, 8); /* real on Windows 98 - not implemented on 95 */
@@ -1012,6 +1034,810 @@ static const apilib_named_api k95_wininet_named_apis[] =
 	DECL_API("UpdateUrlCacheContentPath", WININET_UpdateUrlCacheContentPath_stub),
 	DECL_API("UrlZonesDetach", WININET_UrlZonesDetach_stub),
 };
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_wininet_kinds[] = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+
+extern "C" DWORD WINAPI SETUPAPI_DoesUserHavePrivilege(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_ExtensionPropSheetPageProc(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_InstallHinfSection(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_InstallHinfSectionA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_InstallHinfSectionW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_IsUserAdmin(void) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_MyFree(void) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_MyMalloc(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_MyRealloc(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddInstallSectionToDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddInstallSectionToDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddSectionToDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddSectionToDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddToDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddToDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddToSourceListA(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAddToSourceListW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAdjustDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupAdjustDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCancelTemporarySourceList(void) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCloseFileQueue(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCloseLog(void) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCommitFileQueue(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCommitFileQueueA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCommitFileQueueW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCopyErrorA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9, DWORD a10) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCopyErrorW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9, DWORD a10) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCopyOEMInfA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCopyOEMInfW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCreateDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupCreateDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDecompressOrCopyFileA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDecompressOrCopyFileW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDefaultQueueCallback(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDefaultQueueCallbackA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDefaultQueueCallbackW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDeleteErrorA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDeleteErrorW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDestroyDiskSpaceList(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiAskForOEMDisk(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiBuildClassInfoListExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiBuildClassInfoListExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiBuildDriverInfoList(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCallClassInstaller(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCancelDriverInfoSearch(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiChangeState(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiClassGuidsFromNameExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiClassGuidsFromNameExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiClassNameFromGuidExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiClassNameFromGuidExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDevRegKeyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDevRegKeyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInfoA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInfoListExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInfoListExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInfoW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInterfaceA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInterfaceRegKeyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInterfaceRegKeyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiCreateDeviceInterfaceW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiDeleteDevRegKey(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiDeleteDeviceInfo(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiDeleteDeviceInterfaceData(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiDeleteDeviceInterfaceRegKey(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiDestroyClassImageList(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiDestroyDriverInfoList(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiDrawMiniIcon(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiEnumDeviceInterfaces(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiEnumDriverInfoA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiEnumDriverInfoW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetActualSectionToInstallA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetActualSectionToInstallW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassBitmapIndex(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDescriptionExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDescriptionExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDevPropertySheetsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDevPropertySheetsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" void k95sym_SetupDiGetClassDevsExA(void) __asm__("_k95_SetupDiGetClassDevsExA@28");
+extern "C" void k95sym_SetupDiGetClassDevsExW(void) __asm__("_k95_SetupDiGetClassDevsExW@28");
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassImageIndex(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassImageList(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassImageListExA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassImageListExW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassInstallParamsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassInstallParamsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDeviceInfoListDetailA(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDeviceInfoListDetailW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDeviceInstallParamsA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDeviceInstallParamsW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDeviceInterfaceAlias(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDeviceInterfaceDetailA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDeviceInterfaceDetailW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDriverInfoDetailA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDriverInfoDetailW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDriverInstallParamsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetDriverInstallParamsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetHwProfileFriendlyNameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetHwProfileFriendlyNameExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetHwProfileFriendlyNameExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetHwProfileFriendlyNameW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetHwProfileList(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetHwProfileListExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetHwProfileListExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetINFClassA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetINFClassW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetSelectedDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetSelectedDriverA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetSelectedDriverW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiGetWizardPage(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiInstallClassA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiInstallClassExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiInstallClassExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiInstallClassW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiInstallDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiInstallDeviceInterfaces(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiInstallDriverFiles(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiLoadClassIcon(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiMoveDuplicateDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenClassRegKey(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenClassRegKeyExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenClassRegKeyExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenDeviceInfoA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenDeviceInfoW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenDeviceInterfaceA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenDeviceInterfaceRegKey(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiOpenDeviceInterfaceW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiRegisterCoDeviceInstallers(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiRegisterDeviceInfo(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiRemoveDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiRemoveDeviceInterface(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSelectBestCompatDrv(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSelectDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSelectOEMDrv(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetClassInstallParamsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetClassInstallParamsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetDeviceInstallParamsA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetDeviceInstallParamsW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetDeviceRegistryPropertyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetDeviceRegistryPropertyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetDriverInstallParamsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetDriverInstallParamsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetSelectedDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetSelectedDriverA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiSetSelectedDriverW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDiUnremoveDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDuplicateDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupDuplicateDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupFreeSourceListA(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupFreeSourceListW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetFileCompressionInfoA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetFileCompressionInfoW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetInfFileListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetInfFileListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetInfInformationA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetInfInformationW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetInfSections(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetMultiSzFieldW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceFileLocationA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceFileLocationW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceFileSizeA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceFileSizeW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceInfoA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceInfoW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetTargetPathA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupGetTargetPathW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInitDefaultQueueCallback(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInitDefaultQueueCallbackEx(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInitializeFileLogA(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInitializeFileLogW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFileA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFileExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFileExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFileW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFilesFromInfSectionA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFilesFromInfSectionW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFromInfSectionA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9, DWORD a10) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallFromInfSectionW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9, DWORD a10) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallServicesFromInfSectionA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallServicesFromInfSectionExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallServicesFromInfSectionExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupInstallServicesFromInfSectionW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupIterateCabinetA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupIterateCabinetW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupLogErrorA(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupLogErrorW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupLogFileA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupLogFileW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupOpenAppendInfFileA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupOpenAppendInfFileW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupOpenFileQueue(void) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupOpenLog(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupOpenMasterInf(void) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupPromptForDiskA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupPromptForDiskW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupPromptReboot(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryDrivesInDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryDrivesInDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryFileLogA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryFileLogW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryInfFileInformationA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryInfFileInformationW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryInfVersionInformationA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueryInfVersionInformationW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQuerySourceListA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQuerySourceListW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQuerySpaceRequiredOnDriveA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQuerySpaceRequiredOnDriveW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueCopyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueCopySectionA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueCopySectionW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueCopyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueDefaultCopyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueDefaultCopyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueDeleteA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueDeleteSectionA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueDeleteSectionW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueDeleteW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueRenameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueRenameSectionA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueRenameSectionW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupQueueRenameW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveFileLogEntryA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveFileLogEntryW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveFromDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveFromDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveFromSourceListA(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveFromSourceListW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveInstallSectionFromDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveInstallSectionFromDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveSectionFromDiskSpaceListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRemoveSectionFromDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRenameErrorA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupRenameErrorW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupScanFileQueue(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupScanFileQueueA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupScanFileQueueW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetDirectoryIdA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetDirectoryIdExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetDirectoryIdExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetDirectoryIdW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetPlatformPathOverrideA(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetPlatformPathOverrideW(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetSourceListA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupSetSourceListW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupTermDefaultQueueCallback(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_SetupTerminateFileLog(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_UnicodeToMultiByte(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_pSetupGetField(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_pSetupGuidFromString(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_pSetupIsGuidNull(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_pSetupMakeSurePathExists(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+extern "C" DWORD WINAPI SETUPAPI_pSetupStringFromGuid(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
+
+static const apilib_named_api k95_setupapi_named_apis[] =
+{
+	DECL_API("DoesUserHavePrivilege", SETUPAPI_DoesUserHavePrivilege),
+	DECL_API("ExtensionPropSheetPageProc", SETUPAPI_ExtensionPropSheetPageProc),
+	DECL_API("InstallHinfSection", SETUPAPI_InstallHinfSection),
+	DECL_API("InstallHinfSectionA", SETUPAPI_InstallHinfSectionA),
+	DECL_API("InstallHinfSectionW", SETUPAPI_InstallHinfSectionW),
+	DECL_API("IsUserAdmin", SETUPAPI_IsUserAdmin),
+	DECL_API("MyFree", SETUPAPI_MyFree),
+	DECL_API("MyMalloc", SETUPAPI_MyMalloc),
+	DECL_API("MyRealloc", SETUPAPI_MyRealloc),
+	DECL_API("SetupAddInstallSectionToDiskSpaceListA", SETUPAPI_SetupAddInstallSectionToDiskSpaceListA),
+	DECL_API("SetupAddInstallSectionToDiskSpaceListW", SETUPAPI_SetupAddInstallSectionToDiskSpaceListW),
+	DECL_API("SetupAddSectionToDiskSpaceListA", SETUPAPI_SetupAddSectionToDiskSpaceListA),
+	DECL_API("SetupAddSectionToDiskSpaceListW", SETUPAPI_SetupAddSectionToDiskSpaceListW),
+	DECL_API("SetupAddToDiskSpaceListA", SETUPAPI_SetupAddToDiskSpaceListA),
+	DECL_API("SetupAddToDiskSpaceListW", SETUPAPI_SetupAddToDiskSpaceListW),
+	DECL_API("SetupAddToSourceListA", SETUPAPI_SetupAddToSourceListA),
+	DECL_API("SetupAddToSourceListW", SETUPAPI_SetupAddToSourceListW),
+	DECL_API("SetupAdjustDiskSpaceListA", SETUPAPI_SetupAdjustDiskSpaceListA),
+	DECL_API("SetupAdjustDiskSpaceListW", SETUPAPI_SetupAdjustDiskSpaceListW),
+	DECL_API("SetupCancelTemporarySourceList", SETUPAPI_SetupCancelTemporarySourceList),
+	DECL_API("SetupCloseFileQueue", SETUPAPI_SetupCloseFileQueue),
+	DECL_API("SetupCloseLog", SETUPAPI_SetupCloseLog),
+	DECL_API("SetupCommitFileQueue", SETUPAPI_SetupCommitFileQueue),
+	DECL_API("SetupCommitFileQueueA", SETUPAPI_SetupCommitFileQueueA),
+	DECL_API("SetupCommitFileQueueW", SETUPAPI_SetupCommitFileQueueW),
+	DECL_API("SetupCopyErrorA", SETUPAPI_SetupCopyErrorA),
+	DECL_API("SetupCopyErrorW", SETUPAPI_SetupCopyErrorW),
+	DECL_API("SetupCopyOEMInfA", SETUPAPI_SetupCopyOEMInfA),
+	DECL_API("SetupCopyOEMInfW", SETUPAPI_SetupCopyOEMInfW),
+	DECL_API("SetupCreateDiskSpaceListA", SETUPAPI_SetupCreateDiskSpaceListA),
+	DECL_API("SetupCreateDiskSpaceListW", SETUPAPI_SetupCreateDiskSpaceListW),
+	DECL_API("SetupDecompressOrCopyFileA", SETUPAPI_SetupDecompressOrCopyFileA),
+	DECL_API("SetupDecompressOrCopyFileW", SETUPAPI_SetupDecompressOrCopyFileW),
+	DECL_API("SetupDefaultQueueCallback", SETUPAPI_SetupDefaultQueueCallback),
+	DECL_API("SetupDefaultQueueCallbackA", SETUPAPI_SetupDefaultQueueCallbackA),
+	DECL_API("SetupDefaultQueueCallbackW", SETUPAPI_SetupDefaultQueueCallbackW),
+	DECL_API("SetupDeleteErrorA", SETUPAPI_SetupDeleteErrorA),
+	DECL_API("SetupDeleteErrorW", SETUPAPI_SetupDeleteErrorW),
+	DECL_API("SetupDestroyDiskSpaceList", SETUPAPI_SetupDestroyDiskSpaceList),
+	DECL_API("SetupDiAskForOEMDisk", SETUPAPI_SetupDiAskForOEMDisk),
+	DECL_API("SetupDiBuildClassInfoListExA", SETUPAPI_SetupDiBuildClassInfoListExA),
+	DECL_API("SetupDiBuildClassInfoListExW", SETUPAPI_SetupDiBuildClassInfoListExW),
+	DECL_API("SetupDiBuildDriverInfoList", SETUPAPI_SetupDiBuildDriverInfoList),
+	DECL_API("SetupDiCallClassInstaller", SETUPAPI_SetupDiCallClassInstaller),
+	DECL_API("SetupDiCancelDriverInfoSearch", SETUPAPI_SetupDiCancelDriverInfoSearch),
+	DECL_API("SetupDiChangeState", SETUPAPI_SetupDiChangeState),
+	DECL_API("SetupDiClassGuidsFromNameExA", SETUPAPI_SetupDiClassGuidsFromNameExA),
+	DECL_API("SetupDiClassGuidsFromNameExW", SETUPAPI_SetupDiClassGuidsFromNameExW),
+	DECL_API("SetupDiClassNameFromGuidExA", SETUPAPI_SetupDiClassNameFromGuidExA),
+	DECL_API("SetupDiClassNameFromGuidExW", SETUPAPI_SetupDiClassNameFromGuidExW),
+	DECL_API("SetupDiCreateDevRegKeyA", SETUPAPI_SetupDiCreateDevRegKeyA),
+	DECL_API("SetupDiCreateDevRegKeyW", SETUPAPI_SetupDiCreateDevRegKeyW),
+	DECL_API("SetupDiCreateDeviceInfoA", SETUPAPI_SetupDiCreateDeviceInfoA),
+	DECL_API("SetupDiCreateDeviceInfoListExA", SETUPAPI_SetupDiCreateDeviceInfoListExA),
+	DECL_API("SetupDiCreateDeviceInfoListExW", SETUPAPI_SetupDiCreateDeviceInfoListExW),
+	DECL_API("SetupDiCreateDeviceInfoW", SETUPAPI_SetupDiCreateDeviceInfoW),
+	DECL_API("SetupDiCreateDeviceInterfaceA", SETUPAPI_SetupDiCreateDeviceInterfaceA),
+	DECL_API("SetupDiCreateDeviceInterfaceRegKeyA", SETUPAPI_SetupDiCreateDeviceInterfaceRegKeyA),
+	DECL_API("SetupDiCreateDeviceInterfaceRegKeyW", SETUPAPI_SetupDiCreateDeviceInterfaceRegKeyW),
+	DECL_API("SetupDiCreateDeviceInterfaceW", SETUPAPI_SetupDiCreateDeviceInterfaceW),
+	DECL_API("SetupDiDeleteDevRegKey", SETUPAPI_SetupDiDeleteDevRegKey),
+	DECL_API("SetupDiDeleteDeviceInfo", SETUPAPI_SetupDiDeleteDeviceInfo),
+	DECL_API("SetupDiDeleteDeviceInterfaceData", SETUPAPI_SetupDiDeleteDeviceInterfaceData),
+	DECL_API("SetupDiDeleteDeviceInterfaceRegKey", SETUPAPI_SetupDiDeleteDeviceInterfaceRegKey),
+	DECL_API("SetupDiDestroyClassImageList", SETUPAPI_SetupDiDestroyClassImageList),
+	DECL_API("SetupDiDestroyDriverInfoList", SETUPAPI_SetupDiDestroyDriverInfoList),
+	DECL_API("SetupDiDrawMiniIcon", SETUPAPI_SetupDiDrawMiniIcon),
+	DECL_API("SetupDiEnumDeviceInterfaces", SETUPAPI_SetupDiEnumDeviceInterfaces),
+	DECL_API("SetupDiEnumDriverInfoA", SETUPAPI_SetupDiEnumDriverInfoA),
+	DECL_API("SetupDiEnumDriverInfoW", SETUPAPI_SetupDiEnumDriverInfoW),
+	DECL_API("SetupDiGetActualSectionToInstallA", SETUPAPI_SetupDiGetActualSectionToInstallA),
+	DECL_API("SetupDiGetActualSectionToInstallW", SETUPAPI_SetupDiGetActualSectionToInstallW),
+	DECL_API("SetupDiGetClassBitmapIndex", SETUPAPI_SetupDiGetClassBitmapIndex),
+	DECL_API("SetupDiGetClassDescriptionExA", SETUPAPI_SetupDiGetClassDescriptionExA),
+	DECL_API("SetupDiGetClassDescriptionExW", SETUPAPI_SetupDiGetClassDescriptionExW),
+	DECL_API("SetupDiGetClassDevPropertySheetsA", SETUPAPI_SetupDiGetClassDevPropertySheetsA),
+	DECL_API("SetupDiGetClassDevPropertySheetsW", SETUPAPI_SetupDiGetClassDevPropertySheetsW),
+	DECL_API("SetupDiGetClassDevsExA", k95sym_SetupDiGetClassDevsExA),
+	DECL_API("SetupDiGetClassDevsExW", k95sym_SetupDiGetClassDevsExW),
+	DECL_API("SetupDiGetClassImageIndex", SETUPAPI_SetupDiGetClassImageIndex),
+	DECL_API("SetupDiGetClassImageList", SETUPAPI_SetupDiGetClassImageList),
+	DECL_API("SetupDiGetClassImageListExA", SETUPAPI_SetupDiGetClassImageListExA),
+	DECL_API("SetupDiGetClassImageListExW", SETUPAPI_SetupDiGetClassImageListExW),
+	DECL_API("SetupDiGetClassInstallParamsA", SETUPAPI_SetupDiGetClassInstallParamsA),
+	DECL_API("SetupDiGetClassInstallParamsW", SETUPAPI_SetupDiGetClassInstallParamsW),
+	DECL_API("SetupDiGetDeviceInfoListDetailA", SETUPAPI_SetupDiGetDeviceInfoListDetailA),
+	DECL_API("SetupDiGetDeviceInfoListDetailW", SETUPAPI_SetupDiGetDeviceInfoListDetailW),
+	DECL_API("SetupDiGetDeviceInstallParamsA", SETUPAPI_SetupDiGetDeviceInstallParamsA),
+	DECL_API("SetupDiGetDeviceInstallParamsW", SETUPAPI_SetupDiGetDeviceInstallParamsW),
+	DECL_API("SetupDiGetDeviceInterfaceAlias", SETUPAPI_SetupDiGetDeviceInterfaceAlias),
+	DECL_API("SetupDiGetDeviceInterfaceDetailA", SETUPAPI_SetupDiGetDeviceInterfaceDetailA),
+	DECL_API("SetupDiGetDeviceInterfaceDetailW", SETUPAPI_SetupDiGetDeviceInterfaceDetailW),
+	DECL_API("SetupDiGetDriverInfoDetailA", SETUPAPI_SetupDiGetDriverInfoDetailA),
+	DECL_API("SetupDiGetDriverInfoDetailW", SETUPAPI_SetupDiGetDriverInfoDetailW),
+	DECL_API("SetupDiGetDriverInstallParamsA", SETUPAPI_SetupDiGetDriverInstallParamsA),
+	DECL_API("SetupDiGetDriverInstallParamsW", SETUPAPI_SetupDiGetDriverInstallParamsW),
+	DECL_API("SetupDiGetHwProfileFriendlyNameA", SETUPAPI_SetupDiGetHwProfileFriendlyNameA),
+	DECL_API("SetupDiGetHwProfileFriendlyNameExA", SETUPAPI_SetupDiGetHwProfileFriendlyNameExA),
+	DECL_API("SetupDiGetHwProfileFriendlyNameExW", SETUPAPI_SetupDiGetHwProfileFriendlyNameExW),
+	DECL_API("SetupDiGetHwProfileFriendlyNameW", SETUPAPI_SetupDiGetHwProfileFriendlyNameW),
+	DECL_API("SetupDiGetHwProfileList", SETUPAPI_SetupDiGetHwProfileList),
+	DECL_API("SetupDiGetHwProfileListExA", SETUPAPI_SetupDiGetHwProfileListExA),
+	DECL_API("SetupDiGetHwProfileListExW", SETUPAPI_SetupDiGetHwProfileListExW),
+	DECL_API("SetupDiGetINFClassA", SETUPAPI_SetupDiGetINFClassA),
+	DECL_API("SetupDiGetINFClassW", SETUPAPI_SetupDiGetINFClassW),
+	DECL_API("SetupDiGetSelectedDevice", SETUPAPI_SetupDiGetSelectedDevice),
+	DECL_API("SetupDiGetSelectedDriverA", SETUPAPI_SetupDiGetSelectedDriverA),
+	DECL_API("SetupDiGetSelectedDriverW", SETUPAPI_SetupDiGetSelectedDriverW),
+	DECL_API("SetupDiGetWizardPage", SETUPAPI_SetupDiGetWizardPage),
+	DECL_API("SetupDiInstallClassA", SETUPAPI_SetupDiInstallClassA),
+	DECL_API("SetupDiInstallClassExA", SETUPAPI_SetupDiInstallClassExA),
+	DECL_API("SetupDiInstallClassExW", SETUPAPI_SetupDiInstallClassExW),
+	DECL_API("SetupDiInstallClassW", SETUPAPI_SetupDiInstallClassW),
+	DECL_API("SetupDiInstallDevice", SETUPAPI_SetupDiInstallDevice),
+	DECL_API("SetupDiInstallDeviceInterfaces", SETUPAPI_SetupDiInstallDeviceInterfaces),
+	DECL_API("SetupDiInstallDriverFiles", SETUPAPI_SetupDiInstallDriverFiles),
+	DECL_API("SetupDiLoadClassIcon", SETUPAPI_SetupDiLoadClassIcon),
+	DECL_API("SetupDiMoveDuplicateDevice", SETUPAPI_SetupDiMoveDuplicateDevice),
+	DECL_API("SetupDiOpenClassRegKey", SETUPAPI_SetupDiOpenClassRegKey),
+	DECL_API("SetupDiOpenClassRegKeyExA", SETUPAPI_SetupDiOpenClassRegKeyExA),
+	DECL_API("SetupDiOpenClassRegKeyExW", SETUPAPI_SetupDiOpenClassRegKeyExW),
+	DECL_API("SetupDiOpenDeviceInfoA", SETUPAPI_SetupDiOpenDeviceInfoA),
+	DECL_API("SetupDiOpenDeviceInfoW", SETUPAPI_SetupDiOpenDeviceInfoW),
+	DECL_API("SetupDiOpenDeviceInterfaceA", SETUPAPI_SetupDiOpenDeviceInterfaceA),
+	DECL_API("SetupDiOpenDeviceInterfaceRegKey", SETUPAPI_SetupDiOpenDeviceInterfaceRegKey),
+	DECL_API("SetupDiOpenDeviceInterfaceW", SETUPAPI_SetupDiOpenDeviceInterfaceW),
+	DECL_API("SetupDiRegisterCoDeviceInstallers", SETUPAPI_SetupDiRegisterCoDeviceInstallers),
+	DECL_API("SetupDiRegisterDeviceInfo", SETUPAPI_SetupDiRegisterDeviceInfo),
+	DECL_API("SetupDiRemoveDevice", SETUPAPI_SetupDiRemoveDevice),
+	DECL_API("SetupDiRemoveDeviceInterface", SETUPAPI_SetupDiRemoveDeviceInterface),
+	DECL_API("SetupDiSelectBestCompatDrv", SETUPAPI_SetupDiSelectBestCompatDrv),
+	DECL_API("SetupDiSelectDevice", SETUPAPI_SetupDiSelectDevice),
+	DECL_API("SetupDiSelectOEMDrv", SETUPAPI_SetupDiSelectOEMDrv),
+	DECL_API("SetupDiSetClassInstallParamsA", SETUPAPI_SetupDiSetClassInstallParamsA),
+	DECL_API("SetupDiSetClassInstallParamsW", SETUPAPI_SetupDiSetClassInstallParamsW),
+	DECL_API("SetupDiSetDeviceInstallParamsA", SETUPAPI_SetupDiSetDeviceInstallParamsA),
+	DECL_API("SetupDiSetDeviceInstallParamsW", SETUPAPI_SetupDiSetDeviceInstallParamsW),
+	DECL_API("SetupDiSetDeviceRegistryPropertyA", SETUPAPI_SetupDiSetDeviceRegistryPropertyA),
+	DECL_API("SetupDiSetDeviceRegistryPropertyW", SETUPAPI_SetupDiSetDeviceRegistryPropertyW),
+	DECL_API("SetupDiSetDriverInstallParamsA", SETUPAPI_SetupDiSetDriverInstallParamsA),
+	DECL_API("SetupDiSetDriverInstallParamsW", SETUPAPI_SetupDiSetDriverInstallParamsW),
+	DECL_API("SetupDiSetSelectedDevice", SETUPAPI_SetupDiSetSelectedDevice),
+	DECL_API("SetupDiSetSelectedDriverA", SETUPAPI_SetupDiSetSelectedDriverA),
+	DECL_API("SetupDiSetSelectedDriverW", SETUPAPI_SetupDiSetSelectedDriverW),
+	DECL_API("SetupDiUnremoveDevice", SETUPAPI_SetupDiUnremoveDevice),
+	DECL_API("SetupDuplicateDiskSpaceListA", SETUPAPI_SetupDuplicateDiskSpaceListA),
+	DECL_API("SetupDuplicateDiskSpaceListW", SETUPAPI_SetupDuplicateDiskSpaceListW),
+	DECL_API("SetupFreeSourceListA", SETUPAPI_SetupFreeSourceListA),
+	DECL_API("SetupFreeSourceListW", SETUPAPI_SetupFreeSourceListW),
+	DECL_API("SetupGetFileCompressionInfoA", SETUPAPI_SetupGetFileCompressionInfoA),
+	DECL_API("SetupGetFileCompressionInfoW", SETUPAPI_SetupGetFileCompressionInfoW),
+	DECL_API("SetupGetInfFileListA", SETUPAPI_SetupGetInfFileListA),
+	DECL_API("SetupGetInfFileListW", SETUPAPI_SetupGetInfFileListW),
+	DECL_API("SetupGetInfInformationA", SETUPAPI_SetupGetInfInformationA),
+	DECL_API("SetupGetInfInformationW", SETUPAPI_SetupGetInfInformationW),
+	DECL_API("SetupGetInfSections", SETUPAPI_SetupGetInfSections),
+	DECL_API("SetupGetMultiSzFieldW", SETUPAPI_SetupGetMultiSzFieldW),
+	DECL_API("SetupGetSourceFileLocationA", SETUPAPI_SetupGetSourceFileLocationA),
+	DECL_API("SetupGetSourceFileLocationW", SETUPAPI_SetupGetSourceFileLocationW),
+	DECL_API("SetupGetSourceFileSizeA", SETUPAPI_SetupGetSourceFileSizeA),
+	DECL_API("SetupGetSourceFileSizeW", SETUPAPI_SetupGetSourceFileSizeW),
+	DECL_API("SetupGetSourceInfoA", SETUPAPI_SetupGetSourceInfoA),
+	DECL_API("SetupGetSourceInfoW", SETUPAPI_SetupGetSourceInfoW),
+	DECL_API("SetupGetTargetPathA", SETUPAPI_SetupGetTargetPathA),
+	DECL_API("SetupGetTargetPathW", SETUPAPI_SetupGetTargetPathW),
+	DECL_API("SetupInitDefaultQueueCallback", SETUPAPI_SetupInitDefaultQueueCallback),
+	DECL_API("SetupInitDefaultQueueCallbackEx", SETUPAPI_SetupInitDefaultQueueCallbackEx),
+	DECL_API("SetupInitializeFileLogA", SETUPAPI_SetupInitializeFileLogA),
+	DECL_API("SetupInitializeFileLogW", SETUPAPI_SetupInitializeFileLogW),
+	DECL_API("SetupInstallFileA", SETUPAPI_SetupInstallFileA),
+	DECL_API("SetupInstallFileExA", SETUPAPI_SetupInstallFileExA),
+	DECL_API("SetupInstallFileExW", SETUPAPI_SetupInstallFileExW),
+	DECL_API("SetupInstallFileW", SETUPAPI_SetupInstallFileW),
+	DECL_API("SetupInstallFilesFromInfSectionA", SETUPAPI_SetupInstallFilesFromInfSectionA),
+	DECL_API("SetupInstallFilesFromInfSectionW", SETUPAPI_SetupInstallFilesFromInfSectionW),
+	DECL_API("SetupInstallFromInfSectionA", SETUPAPI_SetupInstallFromInfSectionA),
+	DECL_API("SetupInstallFromInfSectionW", SETUPAPI_SetupInstallFromInfSectionW),
+	DECL_API("SetupInstallServicesFromInfSectionA", SETUPAPI_SetupInstallServicesFromInfSectionA),
+	DECL_API("SetupInstallServicesFromInfSectionExA", SETUPAPI_SetupInstallServicesFromInfSectionExA),
+	DECL_API("SetupInstallServicesFromInfSectionExW", SETUPAPI_SetupInstallServicesFromInfSectionExW),
+	DECL_API("SetupInstallServicesFromInfSectionW", SETUPAPI_SetupInstallServicesFromInfSectionW),
+	DECL_API("SetupIterateCabinetA", SETUPAPI_SetupIterateCabinetA),
+	DECL_API("SetupIterateCabinetW", SETUPAPI_SetupIterateCabinetW),
+	DECL_API("SetupLogErrorA", SETUPAPI_SetupLogErrorA),
+	DECL_API("SetupLogErrorW", SETUPAPI_SetupLogErrorW),
+	DECL_API("SetupLogFileA", SETUPAPI_SetupLogFileA),
+	DECL_API("SetupLogFileW", SETUPAPI_SetupLogFileW),
+	DECL_API("SetupOpenAppendInfFileA", SETUPAPI_SetupOpenAppendInfFileA),
+	DECL_API("SetupOpenAppendInfFileW", SETUPAPI_SetupOpenAppendInfFileW),
+	DECL_API("SetupOpenFileQueue", SETUPAPI_SetupOpenFileQueue),
+	DECL_API("SetupOpenLog", SETUPAPI_SetupOpenLog),
+	DECL_API("SetupOpenMasterInf", SETUPAPI_SetupOpenMasterInf),
+	DECL_API("SetupPromptForDiskA", SETUPAPI_SetupPromptForDiskA),
+	DECL_API("SetupPromptForDiskW", SETUPAPI_SetupPromptForDiskW),
+	DECL_API("SetupPromptReboot", SETUPAPI_SetupPromptReboot),
+	DECL_API("SetupQueryDrivesInDiskSpaceListA", SETUPAPI_SetupQueryDrivesInDiskSpaceListA),
+	DECL_API("SetupQueryDrivesInDiskSpaceListW", SETUPAPI_SetupQueryDrivesInDiskSpaceListW),
+	DECL_API("SetupQueryFileLogA", SETUPAPI_SetupQueryFileLogA),
+	DECL_API("SetupQueryFileLogW", SETUPAPI_SetupQueryFileLogW),
+	DECL_API("SetupQueryInfFileInformationA", SETUPAPI_SetupQueryInfFileInformationA),
+	DECL_API("SetupQueryInfFileInformationW", SETUPAPI_SetupQueryInfFileInformationW),
+	DECL_API("SetupQueryInfVersionInformationA", SETUPAPI_SetupQueryInfVersionInformationA),
+	DECL_API("SetupQueryInfVersionInformationW", SETUPAPI_SetupQueryInfVersionInformationW),
+	DECL_API("SetupQuerySourceListA", SETUPAPI_SetupQuerySourceListA),
+	DECL_API("SetupQuerySourceListW", SETUPAPI_SetupQuerySourceListW),
+	DECL_API("SetupQuerySpaceRequiredOnDriveA", SETUPAPI_SetupQuerySpaceRequiredOnDriveA),
+	DECL_API("SetupQuerySpaceRequiredOnDriveW", SETUPAPI_SetupQuerySpaceRequiredOnDriveW),
+	DECL_API("SetupQueueCopyA", SETUPAPI_SetupQueueCopyA),
+	DECL_API("SetupQueueCopySectionA", SETUPAPI_SetupQueueCopySectionA),
+	DECL_API("SetupQueueCopySectionW", SETUPAPI_SetupQueueCopySectionW),
+	DECL_API("SetupQueueCopyW", SETUPAPI_SetupQueueCopyW),
+	DECL_API("SetupQueueDefaultCopyA", SETUPAPI_SetupQueueDefaultCopyA),
+	DECL_API("SetupQueueDefaultCopyW", SETUPAPI_SetupQueueDefaultCopyW),
+	DECL_API("SetupQueueDeleteA", SETUPAPI_SetupQueueDeleteA),
+	DECL_API("SetupQueueDeleteSectionA", SETUPAPI_SetupQueueDeleteSectionA),
+	DECL_API("SetupQueueDeleteSectionW", SETUPAPI_SetupQueueDeleteSectionW),
+	DECL_API("SetupQueueDeleteW", SETUPAPI_SetupQueueDeleteW),
+	DECL_API("SetupQueueRenameA", SETUPAPI_SetupQueueRenameA),
+	DECL_API("SetupQueueRenameSectionA", SETUPAPI_SetupQueueRenameSectionA),
+	DECL_API("SetupQueueRenameSectionW", SETUPAPI_SetupQueueRenameSectionW),
+	DECL_API("SetupQueueRenameW", SETUPAPI_SetupQueueRenameW),
+	DECL_API("SetupRemoveFileLogEntryA", SETUPAPI_SetupRemoveFileLogEntryA),
+	DECL_API("SetupRemoveFileLogEntryW", SETUPAPI_SetupRemoveFileLogEntryW),
+	DECL_API("SetupRemoveFromDiskSpaceListA", SETUPAPI_SetupRemoveFromDiskSpaceListA),
+	DECL_API("SetupRemoveFromDiskSpaceListW", SETUPAPI_SetupRemoveFromDiskSpaceListW),
+	DECL_API("SetupRemoveFromSourceListA", SETUPAPI_SetupRemoveFromSourceListA),
+	DECL_API("SetupRemoveFromSourceListW", SETUPAPI_SetupRemoveFromSourceListW),
+	DECL_API("SetupRemoveInstallSectionFromDiskSpaceListA", SETUPAPI_SetupRemoveInstallSectionFromDiskSpaceListA),
+	DECL_API("SetupRemoveInstallSectionFromDiskSpaceListW", SETUPAPI_SetupRemoveInstallSectionFromDiskSpaceListW),
+	DECL_API("SetupRemoveSectionFromDiskSpaceListA", SETUPAPI_SetupRemoveSectionFromDiskSpaceListA),
+	DECL_API("SetupRemoveSectionFromDiskSpaceListW", SETUPAPI_SetupRemoveSectionFromDiskSpaceListW),
+	DECL_API("SetupRenameErrorA", SETUPAPI_SetupRenameErrorA),
+	DECL_API("SetupRenameErrorW", SETUPAPI_SetupRenameErrorW),
+	DECL_API("SetupScanFileQueue", SETUPAPI_SetupScanFileQueue),
+	DECL_API("SetupScanFileQueueA", SETUPAPI_SetupScanFileQueueA),
+	DECL_API("SetupScanFileQueueW", SETUPAPI_SetupScanFileQueueW),
+	DECL_API("SetupSetDirectoryIdA", SETUPAPI_SetupSetDirectoryIdA),
+	DECL_API("SetupSetDirectoryIdExA", SETUPAPI_SetupSetDirectoryIdExA),
+	DECL_API("SetupSetDirectoryIdExW", SETUPAPI_SetupSetDirectoryIdExW),
+	DECL_API("SetupSetDirectoryIdW", SETUPAPI_SetupSetDirectoryIdW),
+	DECL_API("SetupSetPlatformPathOverrideA", SETUPAPI_SetupSetPlatformPathOverrideA),
+	DECL_API("SetupSetPlatformPathOverrideW", SETUPAPI_SetupSetPlatformPathOverrideW),
+	DECL_API("SetupSetSourceListA", SETUPAPI_SetupSetSourceListA),
+	DECL_API("SetupSetSourceListW", SETUPAPI_SetupSetSourceListW),
+	DECL_API("SetupTermDefaultQueueCallback", SETUPAPI_SetupTermDefaultQueueCallback),
+	DECL_API("SetupTerminateFileLog", SETUPAPI_SetupTerminateFileLog),
+	DECL_API("UnicodeToMultiByte", SETUPAPI_UnicodeToMultiByte),
+	DECL_API("pSetupGetField", SETUPAPI_pSetupGetField),
+	DECL_API("pSetupGuidFromString", SETUPAPI_pSetupGuidFromString),
+	DECL_API("pSetupIsGuidNull", SETUPAPI_pSetupIsGuidNull),
+	DECL_API("pSetupMakeSurePathExists", SETUPAPI_pSetupMakeSurePathExists),
+	DECL_API("pSetupStringFromGuid", SETUPAPI_pSetupStringFromGuid),
+};
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_setupapi_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_Empty_Log_Conf(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_Empty_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_IDA(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_IDW(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_ID_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_ID_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_Res_Des(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Add_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNodeA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNodeW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNode_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNode_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Create_Range_List(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Delete_Class_Key(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Delete_Class_Key_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Delete_DevNode_Key(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Delete_DevNode_Key_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Delete_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Detect_Resource_Conflict(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Detect_Resource_Conflict_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Disable_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Disable_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Dup_Range_List(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enable_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enable_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Classes(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Classes_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_EnumeratorsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_EnumeratorsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Enumerators_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Enumerators_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Find_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_First_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Free_Log_Conf(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Free_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Free_Log_Conf_Handle(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Free_Range_List(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des_Handle(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_NameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_NameW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_Name_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_Name_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_NameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_NameW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Name_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Name_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_ID_List_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_ID_List_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_ID_List_Size_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_ID_List_Size_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_AliasA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_AliasW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_Alias_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_Alias_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_ListA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_ListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_SizeA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_SizeW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_Size_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_Size_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_First_Log_Conf(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_First_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Global_State(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Global_State_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_FlagsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_FlagsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_Flags_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_Flags_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_InfoA(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_InfoW(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_Info_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_Info_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Log_Conf_Priority(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Log_Conf_Priority_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Log_Conf(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Res_Des(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data_Size(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data_Size_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Get_Version_Ex(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Intersect_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Invert_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Is_Dock_Station_Present(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Merge_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Modify_Res_Des(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Modify_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Move_DevNode(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Move_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Next_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_KeyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_KeyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_Key_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_Key_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Open_DevNode_Key_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Data(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Data_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Size(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Size_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Query_Remove_SubTree(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Query_Remove_SubTree_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Reenumerate_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Reenumerate_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Driver(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Driver_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_InterfaceA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_InterfaceW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Interface_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Interface_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Remove_SubTree(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Remove_SubTree_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Request_Eject_PC(void) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Run_Detection(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Run_Detection_Ex(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Problem(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Problem_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_PropertyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_PropertyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_Property_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_Property_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_FlagsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_FlagsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_Flags_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_Flags_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Setup_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Setup_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Test_Range_Available(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Uninstall_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Uninstall_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_InterfaceA(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_InterfaceW(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_Interface_ExA(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_Interface_ExW(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+
+static const apilib_named_api k95_cfgmgr32_named_apis[] =
+{
+	DECL_API("CM_Add_Empty_Log_Conf", CFGMGR32_CM_Add_Empty_Log_Conf),
+	DECL_API("CM_Add_Empty_Log_Conf_Ex", CFGMGR32_CM_Add_Empty_Log_Conf_Ex),
+	DECL_API("CM_Add_IDA", CFGMGR32_CM_Add_IDA),
+	DECL_API("CM_Add_IDW", CFGMGR32_CM_Add_IDW),
+	DECL_API("CM_Add_ID_ExA", CFGMGR32_CM_Add_ID_ExA),
+	DECL_API("CM_Add_ID_ExW", CFGMGR32_CM_Add_ID_ExW),
+	DECL_API("CM_Add_Range", CFGMGR32_CM_Add_Range),
+	DECL_API("CM_Add_Res_Des", CFGMGR32_CM_Add_Res_Des),
+	DECL_API("CM_Add_Res_Des_Ex", CFGMGR32_CM_Add_Res_Des_Ex),
+	DECL_API("CM_Create_DevNodeA", CFGMGR32_CM_Create_DevNodeA),
+	DECL_API("CM_Create_DevNodeW", CFGMGR32_CM_Create_DevNodeW),
+	DECL_API("CM_Create_DevNode_ExA", CFGMGR32_CM_Create_DevNode_ExA),
+	DECL_API("CM_Create_DevNode_ExW", CFGMGR32_CM_Create_DevNode_ExW),
+	DECL_API("CM_Create_Range_List", CFGMGR32_CM_Create_Range_List),
+	DECL_API("CM_Delete_Class_Key", CFGMGR32_CM_Delete_Class_Key),
+	DECL_API("CM_Delete_Class_Key_Ex", CFGMGR32_CM_Delete_Class_Key_Ex),
+	DECL_API("CM_Delete_DevNode_Key", CFGMGR32_CM_Delete_DevNode_Key),
+	DECL_API("CM_Delete_DevNode_Key_Ex", CFGMGR32_CM_Delete_DevNode_Key_Ex),
+	DECL_API("CM_Delete_Range", CFGMGR32_CM_Delete_Range),
+	DECL_API("CM_Detect_Resource_Conflict", CFGMGR32_CM_Detect_Resource_Conflict),
+	DECL_API("CM_Detect_Resource_Conflict_Ex", CFGMGR32_CM_Detect_Resource_Conflict_Ex),
+	DECL_API("CM_Disable_DevNode", CFGMGR32_CM_Disable_DevNode),
+	DECL_API("CM_Disable_DevNode_Ex", CFGMGR32_CM_Disable_DevNode_Ex),
+	DECL_API("CM_Dup_Range_List", CFGMGR32_CM_Dup_Range_List),
+	DECL_API("CM_Enable_DevNode", CFGMGR32_CM_Enable_DevNode),
+	DECL_API("CM_Enable_DevNode_Ex", CFGMGR32_CM_Enable_DevNode_Ex),
+	DECL_API("CM_Enumerate_Classes", CFGMGR32_CM_Enumerate_Classes),
+	DECL_API("CM_Enumerate_Classes_Ex", CFGMGR32_CM_Enumerate_Classes_Ex),
+	DECL_API("CM_Enumerate_EnumeratorsA", CFGMGR32_CM_Enumerate_EnumeratorsA),
+	DECL_API("CM_Enumerate_EnumeratorsW", CFGMGR32_CM_Enumerate_EnumeratorsW),
+	DECL_API("CM_Enumerate_Enumerators_ExA", CFGMGR32_CM_Enumerate_Enumerators_ExA),
+	DECL_API("CM_Enumerate_Enumerators_ExW", CFGMGR32_CM_Enumerate_Enumerators_ExW),
+	DECL_API("CM_Find_Range", CFGMGR32_CM_Find_Range),
+	DECL_API("CM_First_Range", CFGMGR32_CM_First_Range),
+	DECL_API("CM_Free_Log_Conf", CFGMGR32_CM_Free_Log_Conf),
+	DECL_API("CM_Free_Log_Conf_Ex", CFGMGR32_CM_Free_Log_Conf_Ex),
+	DECL_API("CM_Free_Log_Conf_Handle", CFGMGR32_CM_Free_Log_Conf_Handle),
+	DECL_API("CM_Free_Range_List", CFGMGR32_CM_Free_Range_List),
+	DECL_API("CM_Free_Res_Des", CFGMGR32_CM_Free_Res_Des),
+	DECL_API("CM_Free_Res_Des_Ex", CFGMGR32_CM_Free_Res_Des_Ex),
+	DECL_API("CM_Free_Res_Des_Handle", CFGMGR32_CM_Free_Res_Des_Handle),
+	DECL_API("CM_Get_Class_Key_NameA", CFGMGR32_CM_Get_Class_Key_NameA),
+	DECL_API("CM_Get_Class_Key_NameW", CFGMGR32_CM_Get_Class_Key_NameW),
+	DECL_API("CM_Get_Class_Key_Name_ExA", CFGMGR32_CM_Get_Class_Key_Name_ExA),
+	DECL_API("CM_Get_Class_Key_Name_ExW", CFGMGR32_CM_Get_Class_Key_Name_ExW),
+	DECL_API("CM_Get_Class_NameA", CFGMGR32_CM_Get_Class_NameA),
+	DECL_API("CM_Get_Class_NameW", CFGMGR32_CM_Get_Class_NameW),
+	DECL_API("CM_Get_Class_Name_ExA", CFGMGR32_CM_Get_Class_Name_ExA),
+	DECL_API("CM_Get_Class_Name_ExW", CFGMGR32_CM_Get_Class_Name_ExW),
+	DECL_API("CM_Get_Device_ID_List_ExA", CFGMGR32_CM_Get_Device_ID_List_ExA),
+	DECL_API("CM_Get_Device_ID_List_ExW", CFGMGR32_CM_Get_Device_ID_List_ExW),
+	DECL_API("CM_Get_Device_ID_List_Size_ExA", CFGMGR32_CM_Get_Device_ID_List_Size_ExA),
+	DECL_API("CM_Get_Device_ID_List_Size_ExW", CFGMGR32_CM_Get_Device_ID_List_Size_ExW),
+	DECL_API("CM_Get_Device_Interface_AliasA", CFGMGR32_CM_Get_Device_Interface_AliasA),
+	DECL_API("CM_Get_Device_Interface_AliasW", CFGMGR32_CM_Get_Device_Interface_AliasW),
+	DECL_API("CM_Get_Device_Interface_Alias_ExA", CFGMGR32_CM_Get_Device_Interface_Alias_ExA),
+	DECL_API("CM_Get_Device_Interface_Alias_ExW", CFGMGR32_CM_Get_Device_Interface_Alias_ExW),
+	DECL_API("CM_Get_Device_Interface_ListA", CFGMGR32_CM_Get_Device_Interface_ListA),
+	DECL_API("CM_Get_Device_Interface_ListW", CFGMGR32_CM_Get_Device_Interface_ListW),
+	DECL_API("CM_Get_Device_Interface_List_ExA", CFGMGR32_CM_Get_Device_Interface_List_ExA),
+	DECL_API("CM_Get_Device_Interface_List_ExW", CFGMGR32_CM_Get_Device_Interface_List_ExW),
+	DECL_API("CM_Get_Device_Interface_List_SizeA", CFGMGR32_CM_Get_Device_Interface_List_SizeA),
+	DECL_API("CM_Get_Device_Interface_List_SizeW", CFGMGR32_CM_Get_Device_Interface_List_SizeW),
+	DECL_API("CM_Get_Device_Interface_List_Size_ExA", CFGMGR32_CM_Get_Device_Interface_List_Size_ExA),
+	DECL_API("CM_Get_Device_Interface_List_Size_ExW", CFGMGR32_CM_Get_Device_Interface_List_Size_ExW),
+	DECL_API("CM_Get_First_Log_Conf", CFGMGR32_CM_Get_First_Log_Conf),
+	DECL_API("CM_Get_First_Log_Conf_Ex", CFGMGR32_CM_Get_First_Log_Conf_Ex),
+	DECL_API("CM_Get_Global_State", CFGMGR32_CM_Get_Global_State),
+	DECL_API("CM_Get_Global_State_Ex", CFGMGR32_CM_Get_Global_State_Ex),
+	DECL_API("CM_Get_HW_Prof_FlagsA", CFGMGR32_CM_Get_HW_Prof_FlagsA),
+	DECL_API("CM_Get_HW_Prof_FlagsW", CFGMGR32_CM_Get_HW_Prof_FlagsW),
+	DECL_API("CM_Get_HW_Prof_Flags_ExA", CFGMGR32_CM_Get_HW_Prof_Flags_ExA),
+	DECL_API("CM_Get_HW_Prof_Flags_ExW", CFGMGR32_CM_Get_HW_Prof_Flags_ExW),
+	DECL_API("CM_Get_Hardware_Profile_InfoA", CFGMGR32_CM_Get_Hardware_Profile_InfoA),
+	DECL_API("CM_Get_Hardware_Profile_InfoW", CFGMGR32_CM_Get_Hardware_Profile_InfoW),
+	DECL_API("CM_Get_Hardware_Profile_Info_ExA", CFGMGR32_CM_Get_Hardware_Profile_Info_ExA),
+	DECL_API("CM_Get_Hardware_Profile_Info_ExW", CFGMGR32_CM_Get_Hardware_Profile_Info_ExW),
+	DECL_API("CM_Get_Log_Conf_Priority", CFGMGR32_CM_Get_Log_Conf_Priority),
+	DECL_API("CM_Get_Log_Conf_Priority_Ex", CFGMGR32_CM_Get_Log_Conf_Priority_Ex),
+	DECL_API("CM_Get_Next_Log_Conf", CFGMGR32_CM_Get_Next_Log_Conf),
+	DECL_API("CM_Get_Next_Log_Conf_Ex", CFGMGR32_CM_Get_Next_Log_Conf_Ex),
+	DECL_API("CM_Get_Next_Res_Des", CFGMGR32_CM_Get_Next_Res_Des),
+	DECL_API("CM_Get_Next_Res_Des_Ex", CFGMGR32_CM_Get_Next_Res_Des_Ex),
+	DECL_API("CM_Get_Res_Des_Data", CFGMGR32_CM_Get_Res_Des_Data),
+	DECL_API("CM_Get_Res_Des_Data_Ex", CFGMGR32_CM_Get_Res_Des_Data_Ex),
+	DECL_API("CM_Get_Res_Des_Data_Size", CFGMGR32_CM_Get_Res_Des_Data_Size),
+	DECL_API("CM_Get_Res_Des_Data_Size_Ex", CFGMGR32_CM_Get_Res_Des_Data_Size_Ex),
+	DECL_API("CM_Get_Version_Ex", CFGMGR32_CM_Get_Version_Ex),
+	DECL_API("CM_Intersect_Range_List", CFGMGR32_CM_Intersect_Range_List),
+	DECL_API("CM_Invert_Range_List", CFGMGR32_CM_Invert_Range_List),
+	DECL_API("CM_Is_Dock_Station_Present", CFGMGR32_CM_Is_Dock_Station_Present),
+	DECL_API("CM_Merge_Range_List", CFGMGR32_CM_Merge_Range_List),
+	DECL_API("CM_Modify_Res_Des", CFGMGR32_CM_Modify_Res_Des),
+	DECL_API("CM_Modify_Res_Des_Ex", CFGMGR32_CM_Modify_Res_Des_Ex),
+	DECL_API("CM_Move_DevNode", CFGMGR32_CM_Move_DevNode),
+	DECL_API("CM_Move_DevNode_Ex", CFGMGR32_CM_Move_DevNode_Ex),
+	DECL_API("CM_Next_Range", CFGMGR32_CM_Next_Range),
+	DECL_API("CM_Open_Class_KeyA", CFGMGR32_CM_Open_Class_KeyA),
+	DECL_API("CM_Open_Class_KeyW", CFGMGR32_CM_Open_Class_KeyW),
+	DECL_API("CM_Open_Class_Key_ExA", CFGMGR32_CM_Open_Class_Key_ExA),
+	DECL_API("CM_Open_Class_Key_ExW", CFGMGR32_CM_Open_Class_Key_ExW),
+	DECL_API("CM_Open_DevNode_Key_Ex", CFGMGR32_CM_Open_DevNode_Key_Ex),
+	DECL_API("CM_Query_Arbitrator_Free_Data", CFGMGR32_CM_Query_Arbitrator_Free_Data),
+	DECL_API("CM_Query_Arbitrator_Free_Data_Ex", CFGMGR32_CM_Query_Arbitrator_Free_Data_Ex),
+	DECL_API("CM_Query_Arbitrator_Free_Size", CFGMGR32_CM_Query_Arbitrator_Free_Size),
+	DECL_API("CM_Query_Arbitrator_Free_Size_Ex", CFGMGR32_CM_Query_Arbitrator_Free_Size_Ex),
+	DECL_API("CM_Query_Remove_SubTree", CFGMGR32_CM_Query_Remove_SubTree),
+	DECL_API("CM_Query_Remove_SubTree_Ex", CFGMGR32_CM_Query_Remove_SubTree_Ex),
+	DECL_API("CM_Reenumerate_DevNode", CFGMGR32_CM_Reenumerate_DevNode),
+	DECL_API("CM_Reenumerate_DevNode_Ex", CFGMGR32_CM_Reenumerate_DevNode_Ex),
+	DECL_API("CM_Register_Device_Driver", CFGMGR32_CM_Register_Device_Driver),
+	DECL_API("CM_Register_Device_Driver_Ex", CFGMGR32_CM_Register_Device_Driver_Ex),
+	DECL_API("CM_Register_Device_InterfaceA", CFGMGR32_CM_Register_Device_InterfaceA),
+	DECL_API("CM_Register_Device_InterfaceW", CFGMGR32_CM_Register_Device_InterfaceW),
+	DECL_API("CM_Register_Device_Interface_ExA", CFGMGR32_CM_Register_Device_Interface_ExA),
+	DECL_API("CM_Register_Device_Interface_ExW", CFGMGR32_CM_Register_Device_Interface_ExW),
+	DECL_API("CM_Remove_SubTree", CFGMGR32_CM_Remove_SubTree),
+	DECL_API("CM_Remove_SubTree_Ex", CFGMGR32_CM_Remove_SubTree_Ex),
+	DECL_API("CM_Request_Eject_PC", CFGMGR32_CM_Request_Eject_PC),
+	DECL_API("CM_Run_Detection", CFGMGR32_CM_Run_Detection),
+	DECL_API("CM_Run_Detection_Ex", CFGMGR32_CM_Run_Detection_Ex),
+	DECL_API("CM_Set_DevNode_Problem", CFGMGR32_CM_Set_DevNode_Problem),
+	DECL_API("CM_Set_DevNode_Problem_Ex", CFGMGR32_CM_Set_DevNode_Problem_Ex),
+	DECL_API("CM_Set_DevNode_Registry_PropertyA", CFGMGR32_CM_Set_DevNode_Registry_PropertyA),
+	DECL_API("CM_Set_DevNode_Registry_PropertyW", CFGMGR32_CM_Set_DevNode_Registry_PropertyW),
+	DECL_API("CM_Set_DevNode_Registry_Property_ExA", CFGMGR32_CM_Set_DevNode_Registry_Property_ExA),
+	DECL_API("CM_Set_DevNode_Registry_Property_ExW", CFGMGR32_CM_Set_DevNode_Registry_Property_ExW),
+	DECL_API("CM_Set_HW_Prof", CFGMGR32_CM_Set_HW_Prof),
+	DECL_API("CM_Set_HW_Prof_Ex", CFGMGR32_CM_Set_HW_Prof_Ex),
+	DECL_API("CM_Set_HW_Prof_FlagsA", CFGMGR32_CM_Set_HW_Prof_FlagsA),
+	DECL_API("CM_Set_HW_Prof_FlagsW", CFGMGR32_CM_Set_HW_Prof_FlagsW),
+	DECL_API("CM_Set_HW_Prof_Flags_ExA", CFGMGR32_CM_Set_HW_Prof_Flags_ExA),
+	DECL_API("CM_Set_HW_Prof_Flags_ExW", CFGMGR32_CM_Set_HW_Prof_Flags_ExW),
+	DECL_API("CM_Setup_DevNode", CFGMGR32_CM_Setup_DevNode),
+	DECL_API("CM_Setup_DevNode_Ex", CFGMGR32_CM_Setup_DevNode_Ex),
+	DECL_API("CM_Test_Range_Available", CFGMGR32_CM_Test_Range_Available),
+	DECL_API("CM_Uninstall_DevNode", CFGMGR32_CM_Uninstall_DevNode),
+	DECL_API("CM_Uninstall_DevNode_Ex", CFGMGR32_CM_Uninstall_DevNode_Ex),
+	DECL_API("CM_Unregister_Device_InterfaceA", CFGMGR32_CM_Unregister_Device_InterfaceA),
+	DECL_API("CM_Unregister_Device_InterfaceW", CFGMGR32_CM_Unregister_Device_InterfaceW),
+	DECL_API("CM_Unregister_Device_Interface_ExA", CFGMGR32_CM_Unregister_Device_Interface_ExA),
+	DECL_API("CM_Unregister_Device_Interface_ExW", CFGMGR32_CM_Unregister_Device_Interface_ExW),
+};
+/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_cfgmgr32_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };
 
@@ -1030,8 +1856,35 @@ extern "C" const apilib_api_table k95_api_tables[] =
 	{ "SHLWAPI.DLL", k95_shlwapi_named_apis, sizeof(k95_shlwapi_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "NTDLL.DLL", k95_ntdll_named_apis, sizeof(k95_ntdll_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "WININET.DLL", k95_wininet_named_apis, sizeof(k95_wininet_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
+	{ "SETUPAPI.DLL", k95_setupapi_named_apis, sizeof(k95_setupapi_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
+	{ "CFGMGR32.DLL", k95_cfgmgr32_named_apis, sizeof(k95_cfgmgr32_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ NULL, NULL, 0, NULL, 0 }
 };
+
+/* the kinds of each table's entries, in the order of k95_api_tables */
+extern "C" const char* const k95_api_kinds[] =
+{
+	k95_kernel32_kinds,
+	k95_user32_kinds,
+	k95_gdi32_kinds,
+	k95_advapi32_kinds,
+	k95_shell32_kinds,
+	k95_comctl32_kinds,
+	k95_comdlg32_kinds,
+	k95_imm32_kinds,
+	k95_rasapi32_kinds,
+	k95_shlwapi_kinds,
+	k95_ntdll_kinds,
+	k95_wininet_kinds,
+	k95_setupapi_kinds,
+	k95_cfgmgr32_kinds,
+	NULL
+};
+
+/* room for the entries fill_apitable() keeps */
+extern "C" apilib_named_api k95_kept_apis[869];
+apilib_named_api k95_kept_apis[869];
+extern "C" const int k95_kept_apis_size = 869;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -1435,4 +2288,141 @@ extern "C" const apilib_api_table k95_api_tables[] =
  *   WININET.UnlockUrlCacheEntryFileW: not implemented on 95
  *   WININET.UpdateUrlCacheContentPath: not implemented on 95
  *   WININET.UrlZonesDetach: not implemented on 95
+ *   SETUPAPI.AcquireSCMLock: left out (not in aux95)
+ *   SETUPAPI.AddMiniIconToList: left out (not in aux95)
+ *   SETUPAPI.AddTagToGroupOrderListEntry: left out (not in aux95)
+ *   SETUPAPI.AppendStringToMultiSz: left out (not in aux95)
+ *   SETUPAPI.AssertFail: left out (not in aux95)
+ *   SETUPAPI.CaptureAndConvertAnsiArg: left out (not in aux95)
+ *   SETUPAPI.CaptureStringArg: left out (not in aux95)
+ *   SETUPAPI.CenterWindowRelativeToParent: left out (not in aux95)
+ *   SETUPAPI.ConcatenatePaths: left out (not in aux95)
+ *   SETUPAPI.DelayedMove: left out (not in aux95)
+ *   SETUPAPI.DelimStringToMultiSz: left out (not in aux95)
+ *   SETUPAPI.DestroyTextFileReadBuffer: left out (not in aux95)
+ *   SETUPAPI.DoInstallActionWithParams: left out (not in aux95)
+ *   SETUPAPI.DuplicateString: left out (not in aux95)
+ *   SETUPAPI.EnablePrivilege: left out (not in aux95)
+ *   SETUPAPI.FileExists: left out (not in aux95)
+ *   SETUPAPI.FreeStringArray: left out (not in aux95)
+ *   SETUPAPI.GetNewInfName: left out (not in aux95)
+ *   SETUPAPI.GetSetFileTimestamp: left out (not in aux95)
+ *   SETUPAPI.GetVersionInfoFromImage: left out (not in aux95)
+ *   SETUPAPI.InfIsFromOemLocation: left out (not in aux95)
+ *   SETUPAPI.InstallStop: left out (not in aux95)
+ *   SETUPAPI.LookUpStringInTable: left out (not in aux95)
+ *   SETUPAPI.MemoryInitialize: left out (not in aux95)
+ *   SETUPAPI.MultiByteToUnicode: left out (not in aux95)
+ *   SETUPAPI.MultiSzFromSearchControl: left out (not in aux95)
+ *   SETUPAPI.MyGetFileTitle: left out (not in aux95)
+ *   SETUPAPI.OpenAndMapFileForRead: left out (not in aux95)
+ *   SETUPAPI.OutOfMemory: left out (not in aux95)
+ *   SETUPAPI.QueryMultiSzValueToArray: left out (not in aux95)
+ *   SETUPAPI.QueryRegistryValue: left out (not in aux95)
+ *   SETUPAPI.ReadAsciiOrUnicodeTextFile: left out (not in aux95)
+ *   SETUPAPI.RegistryDelnode: left out (not in aux95)
+ *   SETUPAPI.RetreiveFileSecurity: left out (not in aux95)
+ *   SETUPAPI.RetrieveServiceConfig: left out (not in aux95)
+ *   SETUPAPI.SearchForInfFile: left out (not in aux95)
+ *   SETUPAPI.SetArrayToMultiSzValue: left out (not in aux95)
+ *   SETUPAPI.SetupCloseInfFile: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiBuildClassInfoList: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiClassGuidsFromNameA: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiClassGuidsFromNameW: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiClassNameFromGuidA: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiClassNameFromGuidW: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiCreateDeviceInfoList: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiDestroyDeviceInfoList: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiEnumDeviceInfo: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetClassDescriptionA: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetClassDescriptionW: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetClassDevsA: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetClassDevsExA: k95/*.c
+ *   SETUPAPI.SetupDiGetClassDevsExW: k95/*.c
+ *   SETUPAPI.SetupDiGetClassDevsW: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetDeviceInfoListClass: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetDeviceInstanceIdA: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetDeviceInstanceIdW: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetDeviceRegistryPropertyA: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiGetDeviceRegistryPropertyW: left out (aux95 implements it)
+ *   SETUPAPI.SetupDiOpenDevRegKey: left out (aux95 implements it)
+ *   SETUPAPI.SetupFindFirstLineA: left out (aux95 implements it)
+ *   SETUPAPI.SetupFindFirstLineW: left out (aux95 implements it)
+ *   SETUPAPI.SetupFindNextLine: left out (aux95 implements it)
+ *   SETUPAPI.SetupFindNextMatchLineA: left out (aux95 implements it)
+ *   SETUPAPI.SetupFindNextMatchLineW: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetBinaryField: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetFieldCount: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetIntField: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetLineByIndexA: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetLineByIndexW: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetLineCountA: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetLineCountW: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetLineTextA: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetLineTextW: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetMultiSzFieldA: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetStringFieldA: left out (aux95 implements it)
+ *   SETUPAPI.SetupGetStringFieldW: left out (aux95 implements it)
+ *   SETUPAPI.SetupOpenInfFileA: left out (aux95 implements it)
+ *   SETUPAPI.SetupOpenInfFileW: left out (aux95 implements it)
+ *   SETUPAPI.ShouldDeviceBeExcluded: left out (not in aux95)
+ *   SETUPAPI.StampFileSecurity: left out (not in aux95)
+ *   SETUPAPI.StringTableAddString: left out (not in aux95)
+ *   SETUPAPI.StringTableAddStringEx: left out (not in aux95)
+ *   SETUPAPI.StringTableDestroy: left out (not in aux95)
+ *   SETUPAPI.StringTableDuplicate: left out (not in aux95)
+ *   SETUPAPI.StringTableEnum: left out (not in aux95)
+ *   SETUPAPI.StringTableGetExtraData: left out (not in aux95)
+ *   SETUPAPI.StringTableInitialize: left out (not in aux95)
+ *   SETUPAPI.StringTableInitializeEx: left out (not in aux95)
+ *   SETUPAPI.StringTableLookUpString: left out (not in aux95)
+ *   SETUPAPI.StringTableLookUpStringEx: left out (not in aux95)
+ *   SETUPAPI.StringTableSetExtraData: left out (not in aux95)
+ *   SETUPAPI.StringTableStringFromId: left out (not in aux95)
+ *   SETUPAPI.StringTableTrim: left out (not in aux95)
+ *   SETUPAPI.TakeOwnershipOfFile: left out (not in aux95)
+ *   SETUPAPI.UnmapAndCloseFile: left out (not in aux95)
+ *   SETUPAPI.pSetupDiGetDeviceInfoContext: left out (not in aux95)
+ *   SETUPAPI.pSetupDiSetDeviceInfoContext: left out (not in aux95)
+ *   SETUPAPI.pSetupDirectoryIdToPath: left out (not in aux95)
+ *   SETUPAPI.pSetupGetOsLoaderDriveAndPath: left out (not in aux95)
+ *   SETUPAPI.pSetupGetVersionDatum: left out (not in aux95)
+ *   SETUPAPI.pSetupSetSystemSourcePath: left out (not in aux95)
+ *   CFGMGR32.CM_Connect_MachineA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Connect_MachineW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Disconnect_Machine: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Child: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Child_Ex: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Depth: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Depth_Ex: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Registry_PropertyA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Registry_PropertyW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Registry_Property_ExA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Registry_Property_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Status: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Status_Ex: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_IDA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_IDW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_ExA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_ListA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_ListW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_List_SizeA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_List_SizeW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_Size: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_Size_Ex: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Parent: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Parent_Ex: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Sibling: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Sibling_Ex: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Version: left out (aux95 implements it)
+ *   CFGMGR32.CM_Locate_DevNodeA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Locate_DevNodeW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Locate_DevNode_ExA: left out (aux95 implements it)
+ *   CFGMGR32.CM_Locate_DevNode_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Open_DevNode_Key: left out (aux95 implements it)
+ *   CFGMGR32.CM_Remove_Unmarked_Children: left out (not in aux95)
+ *   CFGMGR32.CM_Remove_Unmarked_Children_Ex: left out (not in aux95)
+ *   CFGMGR32.CM_Reset_Children_Marks: left out (not in aux95)
+ *   CFGMGR32.CM_Reset_Children_Marks_Ex: left out (not in aux95)
  */
