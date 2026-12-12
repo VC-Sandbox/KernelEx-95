@@ -58,6 +58,19 @@ every name Windows 98's KERNEL32, USER32, GDI32 and ADVAPI32 export and Windows 
 These tables are only added on Windows 95; Windows 98/ME never see them. Core merges every table an API library
 gives for a module (it used to stop at the first one).
 
+The tables fit the DLLs the machine really has (`apilibs/kexbases/k95/k95_tables.c`). Internet Explorer 4/5 and
+Microsoft's updates for Windows 95 replace SHLWAPI, WININET and COMCTL32 and add DLLs such as SETUPAPI 4.00. A
+generated entry is a fill-in, kept only while the installed DLL lacks that export: at start-up kexbases reads the
+export names from each DLL file in the system folder and drops the fill-ins it finds there, so programs get the real
+functions, as on Windows 98. Before, on a 95 with Internet Explorer's DLLs, 134 SHLWAPI and all 97 WININET entries
+shadowed real functions (InternetTimeFromSystemTimeA answered ERROR_CALL_NOT_IMPLEMENTED although IE's WININET has
+it). Only K95API functions that deliberately replace Windows 95's own (the generator marks them: the original 95
+DLL exports the same name - CreateWindowExA, GetParent, CryptReleaseContext, ...) always stay. SETUPAPI and
+CFGMGR32 get tables too, for when Microsoft's copies are installed: those lack the device-interface functions
+(SetupDiEnumDeviceInterfaces, CM_Get_Device_Interface_List, ...), so USBView did not load; the fill-ins fail exactly
+as the aux95 copies do, and SetupDiGetClassDevsExA/W use 4.00's SetupDiGetClassDevsA. While no such DLL is installed,
+the aux95 copy serves every name and the table is dropped.
+
 Other Windows 95 differences in the API libraries:
 
 * **Unicode windows.** CreateWindowExW & co. mark new windows Unicode from an `EVENT_OBJECT_CREATE` WinEvent.
@@ -69,14 +82,26 @@ Other Windows 95 differences in the API libraries:
   SHLWAPI's `SHQueueUserWorkItem` (QueueUserWorkItem then gives each work item its own thread) and
   `SHGetFolderPath` in SHELL32/SHFOLDER (the special-folder list, the Shell Folders key or the Windows
   directory are used instead).
+* **SHLWAPI 4.70's wide functions.** Windows 95 OSR2's SHLWAPI 4.70 walks wide strings with USER32's CharNextW,
+  CharPrevW, CharUpperW and CharLowerW and asks KERNEL32's wide file functions - all "not implemented" stubs on
+  Windows 95 (its import table binds them to two stub addresses). Of its 73 W exports, 35 crash or answer wrongly
+  there: PathAppendW, PathCombineW, PathFindFileNameW, PathGetArgsW and 25 more path functions crash or say a
+  folder does not exist, SHGetValueW/SHQueryValueExW/SHSetValueW cut strings to one character, StrFormatByteSizeW
+  gives NULL, StrRStrIW crashes and StrFromTimeIntervalW counts the terminator (Real Alternative's setup reports an
+  access violation from PathGetArgsW). For programs KernelEx runs these 35 go through SHLWAPI's ANSI functions, which work on 95
+  (`apilibs/kexbases/k95/k95_shlwapi_w470.c`); a newer SHLWAPI (Internet Explorer 4/5) has working W functions,
+  and then its own are called. Measured with `verify/k98shw.c`, every W export one process at a time: Windows 95
+  now gives Windows 98 SE's 73 lines, including 98's PathMakePrettyW, which only reports whether the path has a
+  lowercase letter and leaves it as it is. USER32 itself is not changed - native Windows 95 programs keep 95's
+  behaviour.
 * **WININET.** Windows 95's WININET is Internet Explorer 3's and lacks InternetGetConnectedState(Ex) and
   InternetCheckConnection, which Windows 98 SE's (IE 5) has. Inno Setup 4 and 5 import them, so every Inno setup
   stopped on 95 with "Unable to execute file in the temporary directory" (error 31, the loader refusing its
   temporary program). They are added for 95, answering as measured on 98 SE (`verify/k98inet.c`): the connected
   state with 98's flags (LAN, modem, RAS installed), and InternetCheckConnection FALSE without
   FLAG_ICC_FORCE_CONNECTION; with that flag 98 SE + KernelEx 4.5.2 faults inside KERNEL32, so here it simply tries
-  a TCP connection to the URL's host. When a newer WININET (IE 4/5 on 95) has the functions, those are used. The
-  other 92 functions IE 5's WININET added fail cleanly. Setups that embed Internet Explorer's WebBrowser control
+  a TCP connection to the URL's host. When a newer WININET (IE 4/5 on 95) has the functions, those are used. Of the
+  other 92 functions IE 5's WININET added, the ones the installed WININET lacks fail cleanly. Setups that embed Internet Explorer's WebBrowser control
   (IE 4 and later) still need Internet Explorer 4 or 5 installed on 95, as on a 95 without KernelEx.
 * **Special folders.** SHELL32 4.00 does not know the folders SHELL32 4.72 (Windows 98 SE) added: Application Data,
   PrintHood, Temporary Internet Files, Cookies, History (and ALTSTARTUP, COMMON_ALTSTARTUP, COMMON_FAVORITES, which
@@ -154,6 +179,11 @@ Not possible on 95:
   callers handle); tracking real writes needs a page-fault hook in the VxD.
 - a few internal USER/GDI functions stay failing stubs, as do device features without drivers (HID devices,
   ACPI power states). The generated `k95_apilist.c` lists every function and what it is.
+- **typed default values in the registry** - Windows 95's registry keeps only strings as a key's default (unnamed)
+  value: RegSetValueEx with an empty name and REG_DWORD, REG_BINARY, REG_EXPAND_SZ or REG_MULTI_SZ fails with
+  ERROR_INVALID_PARAMETER, and REGEDIT drops such lines; 98 stores them. They cannot be stored as REG_SZ instead,
+  because 95 and 98 both cut REG_SZ data at the first zero byte. Real Alternative 2.0.1's setup writes one and stops
+  ("RegSetValueEx failed; code 87").
 
 **DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (no Still
 Image service on 95: StiCreateInstance gives no object and STIERR_UNSUPPORTED; enough for programs that only import it,
@@ -228,6 +258,9 @@ with this build:
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |
+| `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
+| `verify/k98regv.c` (registry values without data) | reference | identical |
+| `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), position, FindWindowEx with a NULL parent and EnumChildWindows of the desktop |
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.
 

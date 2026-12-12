@@ -22,6 +22,10 @@ the programs it runs. All of that was written against Windows 98's internals. Th
 - **adds the functions Windows 98 added** to KERNEL32, USER32, GDI32, ADVAPI32, SHELL32, COMCTL32, IMM32 and
   SHLWAPI (all 137 that SHLWAPI 5.0 added), on 95 only. They are checked against what Windows 98 SE returns for
   the same calls. A few things cannot be done on 95 and stay failing stubs, fibers among them (WIN95.md says why).
+  Where Internet Explorer or Microsoft's updates for Windows 95 installed a newer DLL that has a function itself,
+  programs get that one.
+- **fixes the wide-character functions of Windows 95's own SHLWAPI 4.70**, 35 of which crash or answer wrongly on
+  95 (it relies on USER32 functions Windows 95 does not implement), for the programs KernelEx runs.
 - **adds the DLLs Windows 95 lacks**, as KernelEx's own code: SHFOLDER, SENSAPI, POWRPROF, HID, OLEACC,
   CFGMGR32, SETUPAPI, IPHLPAPI, CABINET, USP10 (Uniscribe) and STI. They are installed in the KernelEx folder and used only while
   Windows has no DLL of that name, so a real one installed later (for example by Internet Explorer 5) wins.

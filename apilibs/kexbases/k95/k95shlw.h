@@ -15,5 +15,7 @@ int k95_a2w(LPCSTR a, LPWSTR w, int cch); /* into a buffer; returns characters w
 FARPROC k95_shfn(const char* dll, const char* name);  /* GetProcAddress, loading the DLL if needed */
 int k95_strnicmp(const char* a, const char* b, int n); /* ASCII case-insensitive (kexcrt has no _strnicmp) */
 int k95_strcspn(const char* s, const char* set);
+/* SHLWAPI's own W function when the loaded SHLWAPI is newer than 4.70, else NULL (k95_shlwapi_w470.c) */
+extern "C" FARPROC k95_shlw_native_w(const char* name);
 
 #endif

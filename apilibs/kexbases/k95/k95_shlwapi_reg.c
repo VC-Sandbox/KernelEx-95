@@ -87,6 +87,100 @@ static BYTE* data_w2a(DWORD type, const void* w, DWORD cb, DWORD* acb)
 	HeapFree(GetProcessHeap(), 0, abuf_); \
 	return r_;
 
+/* as QUERY_W, but the result stays in r_ (the caller frees its own strings first) */
+#define QUERY_W_KEEP(call_a, type, wdata, pcbw) \
+	DWORD acb_ = (pcbw) ? *(pcbw) : 0; \
+	BYTE* abuf_ = (BYTE*) HeapAlloc(GetProcessHeap(), 0, acb_ + 2); \
+	LONG r_ = ERROR_NOT_ENOUGH_MEMORY; \
+	if (abuf_) \
+	{ \
+		r_ = call_a; \
+		if (wdata) \
+			r_ = data_a2w(r_, type, abuf_, acb_, wdata, pcbw); \
+		else if ((pcbw) && r_ == ERROR_SUCCESS) \
+			*(pcbw) = is_str_type(type) ? acb_ * sizeof(WCHAR) : acb_;   /* size query: the most it can be */ \
+		HeapFree(GetProcessHeap(), 0, abuf_); \
+	}
+
+/******************************** SHLWAPI 4.70's broken W value functions ********************************/
+
+/* SHLWAPI 4.70's SHGetValueW, SHQueryValueExW and SHSetValueW cut strings to one character on Windows 95 (see
+ * k95_shlwapi_w470.c); these go through its ANSI functions. A newer SHLWAPI's own are called. */
+
+K95API("SHLWAPI", DWORD, SHQueryValueExW, 24, (HKEY hkey, LPCWSTR pszValue, LPDWORD pdwReserved, LPDWORD pdwType,
+		LPVOID pvData, LPDWORD pcbData))
+{
+	FARPROC n = k95_shlw_native_w("SHQueryValueExW");
+	DWORD (WINAPI *f)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPVOID, LPDWORD) =
+			(DWORD (WINAPI*)(HKEY, LPCSTR, LPDWORD, LPDWORD, LPVOID, LPDWORD)) k95_shfn("SHLWAPI.DLL", "SHQueryValueExA");
+	char* v;
+	DWORD type = REG_NONE;
+	if (n)
+		return ((DWORD (WINAPI*)(HKEY, LPCWSTR, LPDWORD, LPDWORD, LPVOID, LPDWORD)) n)(hkey, pszValue, pdwReserved,
+				pdwType, pvData, pcbData);
+	if (!f)
+		return ERROR_CALL_NOT_IMPLEMENTED;
+	v = k95_w2a(pszValue);
+	{
+		QUERY_W_KEEP(f(hkey, v, pdwReserved, &type, pvData ? abuf_ : NULL, pcbData ? &acb_ : NULL), type, pvData, pcbData)
+		k95_free(v);
+		if (pdwType)
+			*pdwType = type;
+		return r_;
+	}
+}
+
+K95API("SHLWAPI", DWORD, SHGetValueW, 24, (HKEY hkey, LPCWSTR pszSubKey, LPCWSTR pszValue, LPDWORD pdwType,
+		LPVOID pvData, LPDWORD pcbData))
+{
+	FARPROC n = k95_shlw_native_w("SHGetValueW");
+	DWORD (WINAPI *f)(HKEY, LPCSTR, LPCSTR, LPDWORD, LPVOID, LPDWORD) =
+			(DWORD (WINAPI*)(HKEY, LPCSTR, LPCSTR, LPDWORD, LPVOID, LPDWORD)) k95_shfn("SHLWAPI.DLL", "SHGetValueA");
+	char *k, *v;
+	DWORD type = REG_NONE;
+	if (n)
+		return ((DWORD (WINAPI*)(HKEY, LPCWSTR, LPCWSTR, LPDWORD, LPVOID, LPDWORD)) n)(hkey, pszSubKey, pszValue,
+				pdwType, pvData, pcbData);
+	if (!f)
+		return ERROR_CALL_NOT_IMPLEMENTED;
+	k = k95_w2a(pszSubKey);
+	v = k95_w2a(pszValue);
+	{
+		QUERY_W_KEEP(f(hkey, k, v, &type, pvData ? abuf_ : NULL, pcbData ? &acb_ : NULL), type, pvData, pcbData)
+		k95_free(k);
+		k95_free(v);
+		if (pdwType)
+			*pdwType = type;
+		return r_;
+	}
+}
+
+K95API("SHLWAPI", DWORD, SHSetValueW, 24, (HKEY hkey, LPCWSTR pszSubKey, LPCWSTR pszValue, DWORD dwType,
+		LPCVOID pvData, DWORD cbData))
+{
+	FARPROC n = k95_shlw_native_w("SHSetValueW");
+	DWORD (WINAPI *f)(HKEY, LPCSTR, LPCSTR, DWORD, LPCVOID, DWORD) =
+			(DWORD (WINAPI*)(HKEY, LPCSTR, LPCSTR, DWORD, LPCVOID, DWORD)) k95_shfn("SHLWAPI.DLL", "SHSetValueA");
+	char *k, *v;
+	BYTE* a;
+	DWORD acb, r;
+	if (n)
+		return ((DWORD (WINAPI*)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPCVOID, DWORD)) n)(hkey, pszSubKey, pszValue, dwType,
+				pvData, cbData);
+	if (!f)
+		return ERROR_CALL_NOT_IMPLEMENTED;
+	a = data_w2a(dwType, pvData, cbData, &acb);
+	if (!a)
+		return ERROR_NOT_ENOUGH_MEMORY;
+	k = k95_w2a(pszSubKey);
+	v = k95_w2a(pszValue);
+	r = f(hkey, k, v, dwType, a, acb);
+	k95_free(k);
+	k95_free(v);
+	HeapFree(GetProcessHeap(), 0, a);
+	return r;
+}
+
 /******************************** plain key helpers ********************************/
 
 K95API("SHLWAPI", LONG, SHQueryInfoKeyA, 20, (HKEY hkey, LPDWORD pcSubKeys, LPDWORD pcchMaxSubKeyLen, LPDWORD pcValues,
