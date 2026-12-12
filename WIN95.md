@@ -26,6 +26,7 @@ VMM behaviour) and checked on the running system with small probe programs; no W
 | File mapping object | type 0Dh, MapHandle mask 1000h, view at +0Ch | type 0Bh, mask 400h, view at +14h | `kexbases/Kernel32/MapViewOfFile.c` |
 | TIDtoTDB, MRLoadTree, AllocHandle | found by 98 call-site patterns | other code; 95 patterns | `core/internals.cpp` |
 | COMCTL32 ordinal 361 (StrCmpNIW, used by the SysLink control) | compares | always returns -1 (COMCTL32 4.70) | `kexbases/comctl32/syslink.c` compares itself on 95 |
+| MSVCRT.DLL | 6.0, not bound: the loader asks KernelEx for its KERNEL32 imports | 5.0, bound to the running KERNEL32: the loader keeps the stored addresses, so `_wfopen`, `_wopen`, `_wfindfirst`... call 95's W stubs | `core/resolver.cpp` (`rebind95`) resolves MSVCRT's bound imports through KernelEx before its DllMain |
 
 Unchanged on 95 (checked): PDB DefaultHeap +18h, Flags +20h, ParentPDB +48h, MODREFList +4Ch, ThreadList +50h,
 debuggee context +54h; MODREF mteIndex/cImportedModules/ppdb; IMTE layout; LastError at TIB+60h; TLS slots at
@@ -231,7 +232,8 @@ Components Microsoft shipped as updates for Windows 95 (Internet Explorer 5.x, D
 the Visual C++/VB runtimes, TAPI 2.1) are installed from Microsoft's own packages - KernelEx ships none.
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
-process's addresses (`core/apilib.cpp`); KnownDLLs95 (`core/resolver.cpp`).
+process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
+current folder wins (`core/resolver.cpp`); MSVCRT's bound imports (`rebind95` in `core/resolver.cpp`).
 
 ## Results
 
@@ -262,6 +264,7 @@ with this build:
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |
 | `verify/k98kn.c` (KernelEx-served DLLs vs the program's own copy, own and current folder) | reference | identical |
 | `verify/k98il.c` (ImageList_Read and the flag bits of image-list streams, 8 colour formats) | reference (5.80) | identical for every bit 0x0100-0x1000 and 0x4000-0x8000; 0x2000, which 5.80 reads for lists with a mask, is refused as by 95's 4.70 |
+| `verify/k98crt.c` (MSVCRT's wide file functions, where its KERNEL32 imports point) | reference (MSVCRT 6.0) | identical (before: 95's bound MSVCRT 5.0 called KERNEL32's W stubs, errno 9/22) |
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |
 | `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), position, FindWindowEx with a NULL parent and EnumChildWindows of the desktop |

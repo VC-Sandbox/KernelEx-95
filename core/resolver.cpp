@@ -802,8 +802,112 @@ static BOOL WINAPI IsKnownKexDLL(char* name, const char* ext)
 	}
 }
 
+/* win95 port: Windows 95's MSVCRT.DLL (5.0) is bound to the KERNEL32 Windows 95 runs (its import descriptor
+ * carries that KERNEL32's time stamp), so the loader keeps the KERNEL32 addresses stored in the file and never asks
+ * the resolver: its wide functions (_wfopen, _wopen, _wfindfirst ...) call 95's CreateFileW/FindFirstFileW stubs
+ * and fail. Windows 98 SE's MSVCRT.DLL (6.0) is not bound, so on 98 the same imports are resolved here and the
+ * program gets KernelEx's functions. On 95 the bound imports of MSVCRT.DLL are resolved here after a load, before
+ * any DllMain runs, and written into its import table (each process has its own copy of that page). Other DLLs
+ * Windows 95 has bound stay as the loader left them, like the bound DLLs of Windows 98. */
+#define LDR_REBOUND95 64             /* MODREF flag: done for this module in this process */
+static const char* const rebind95_names[] = { "MSVCRT.DLL" };
+
+static void rebind95_module(MODREF* mr)
+{
+	IMTE** mtes = *ppmteModTable;
+	IMTE_KEX* m = (IMTE_KEX*) mtes[mr->mteIndex];
+	BYTE* base = (BYTE*) m->pNTHdr->OptionalHeader.ImageBase;
+	IMAGE_DATA_DIRECTORY* dir = &m->pNTHdr->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	IMAGE_IMPORT_DESCRIPTOR* d;
+	MODREF** imports = mr_implicit_imports(mr);
+	if (!dir->VirtualAddress || !dir->Size)
+		return;
+	for (d = (IMAGE_IMPORT_DESCRIPTOR*) (base + dir->VirtualAddress) ; d->Name ; d++)
+	{
+		IMTE_KEX* target = NULL;
+		const char* dll = (const char*) (base + d->Name);
+		IMAGE_THUNK_DATA* names;
+		PROC* slots;
+		int i;
+		if (!d->TimeDateStamp || !d->OriginalFirstThunk)
+			continue;                     /* not bound: the loader has asked the resolver already */
+		for (i = 0 ; i < mr->cImportedModules ; i++)
+			if (imports[i] && !lstrcmpi(mtes[imports[i]->mteIndex]->pszModName, dll))
+			{
+				target = (IMTE_KEX*) mtes[imports[i]->mteIndex];
+				break;
+			}
+		if (!target)
+			continue;
+		names = (IMAGE_THUNK_DATA*) (base + d->OriginalFirstThunk);
+		slots = (PROC*) (base + d->FirstThunk);
+		for ( ; names->u1.AddressOfData ; names++, slots++)
+		{
+			PROC p;
+			if (names->u1.Ordinal & IMAGE_ORDINAL_FLAG32)
+				p = ExportFromOrdinal(target, mr, TRUE, (WORD) IMAGE_ORDINAL32(names->u1.Ordinal));
+			else
+			{
+				IMAGE_IMPORT_BY_NAME* n = (IMAGE_IMPORT_BY_NAME*) (base + names->u1.AddressOfData);
+				p = ExportFromName(target, mr, TRUE, n->Hint, (LPCSTR) n->Name);
+			}
+			if (p && p != *slots)
+			{
+				DWORD old;
+				if (VirtualProtect(slots, sizeof(PROC), PAGE_READWRITE, &old))
+				{
+					*slots = p;
+					VirtualProtect(slots, sizeof(PROC), old, &old);
+				}
+			}
+		}
+	}
+}
+
+struct rebind95_walk
+{
+	MODREF* seen[256];
+	int n;
+};
+
+static void rebind95_tree(MODREF* mr, rebind95_walk& w)
+{
+	IMTE** mtes = *ppmteModTable;
+	MODREF** imports;
+	int i;
+	if (!mr || IS_SHARED(mtes[mr->mteIndex]->baseAddress))
+		return;
+	for (i = 0 ; i < w.n ; i++)
+		if (w.seen[i] == mr)
+			return;
+	if (w.n == sizeof(w.seen) / sizeof(w.seen[0]))
+		return;
+	w.seen[w.n++] = mr;
+	MODREF_KEX mk(mr);
+	if ((mk.as.flags & (LDR_VALID_FLAG | LDR_REBOUND95)) == (LDR_VALID_FLAG | LDR_REBOUND95))
+		return;
+	for (i = 0 ; i < (int) (sizeof(rebind95_names) / sizeof(rebind95_names[0])) ; i++)
+		if (!lstrcmpi(mtes[mr->mteIndex]->pszModName, rebind95_names[i]))
+		{
+			rebind95_module(mr);          /* get_config() has made the module's settings valid by now */
+			if (mk.as.flags & LDR_VALID_FLAG)
+				mk.as.flags |= LDR_REBOUND95;
+			return;
+		}
+	imports = mr_implicit_imports(mr);
+	for (i = 0 ; i < mr->cImportedModules ; i++)
+		rebind95_tree(imports[i], w);
+}
+
 static BOOL WINAPI KexLoadTreeNotify(MODREF* mr, BOOL is_static)
 {
+	if (is_win95)
+	{
+		rebind95_walk w;
+		w.n = 0;
+		rebind95_tree(mr, w);
+	}
+
 	ModuleInitializer* mi = ModuleInitializer::get_instance(false);
 	if (mi && mi->has_initialize() && !mi->initialize_modules())
 		return TRUE;
