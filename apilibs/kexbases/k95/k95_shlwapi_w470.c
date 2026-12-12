@@ -20,7 +20,6 @@
 
 #define K95_WBUF (MAX_PATH * 2)
 
-typedef struct { DWORD cbSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformID; } k95_dllversion;
 
 /* SHLWAPI's own W function when the loaded SHLWAPI is newer than 4.70 (whose W functions are broken on 95);
  * NULL means use the ANSI route here. The answer is the same for every process until restart. */

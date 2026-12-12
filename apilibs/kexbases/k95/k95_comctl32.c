@@ -10,6 +10,7 @@
  */
 
 #include "k95.h"
+#include <objidl.h>
 #include <commctrl.h>
 #include <imm.h>
 #include <string.h>
@@ -257,6 +258,129 @@ K95API("COMCTL32", HIMAGELIST, ImageList_Duplicate, 4, (HIMAGELIST himl))
 	}
 	sbk(out, gbk(himl));
 	return out;
+}
+
+/* ImageList_Read. A stream's header carries the list's flags; newer COMCTL32 versions write bit 0x1000 there
+ * (Delphi 2009 and later keep such streams in their forms). Measured with verify/k98il.c for 8 colour formats:
+ * Windows 98 SE's COMCTL32 5.80 reads 0x1000 for all of them, consuming the same bytes, except that for a list
+ * without a mask it leaves the stream 2 bytes further on; Windows 95's 4.70 refuses 0x1000. Below COMCTL32 5 the
+ * header goes to the installed ImageList_Read with 0x1000 cleared, through a stream that serves the changed header
+ * first and the rest of the caller's stream after it. The other bits are left to the installed COMCTL32 (both
+ * versions read 0x0100 and 0x0800 and refuse 0x0200, 0x0400, 0x4000 and 0x8000; 0x2000, which 5.80 reads for some
+ * streams, is not emulated). A newer COMCTL32 gets the caller's stream unchanged. */
+#define K95_IL_HEADER 28              /* 'IL', version, counts, sizes, background, flags, 4 overlays */
+#define K95_IL_FLAGS 18
+#define K95_IL_NEWFLAG 0x1000
+
+struct k95_ilstream : public IStream
+{
+	IStream* in;
+	BYTE hdr[K95_IL_HEADER];
+	ULONG hlen, hpos;
+
+	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv)
+	{
+		if (!ppv)
+			return E_POINTER;
+		/* IUnknown, ISequentialStream, IStream: {0000000x-0000-0000-C000-000000000046} with x = 0, 0C, 0C30 */
+		static const GUID ids[3] = {
+			{ 0x00000000, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } },
+			{ 0x0c733a30, 0x2a1c, 0x11ce, { 0xad, 0xe5, 0x00, 0xaa, 0x00, 0x44, 0x77, 0x3d } },
+			{ 0x0000000c, 0, 0, { 0xC0, 0, 0, 0, 0, 0, 0, 0x46 } } };
+		if (!memcmp(&riid, &ids[0], sizeof(GUID)) || !memcmp(&riid, &ids[1], sizeof(GUID)) || !memcmp(&riid, &ids[2], sizeof(GUID)))
+		{
+			*ppv = this;
+			return S_OK;
+		}
+		*ppv = NULL;
+		return E_NOINTERFACE;
+	}
+	ULONG STDMETHODCALLTYPE AddRef() { return 2; }        /* lives on the caller's stack for one call */
+	ULONG STDMETHODCALLTYPE Release() { return 1; }
+	HRESULT STDMETHODCALLTYPE Read(void* pv, ULONG cb, ULONG* pcbRead)
+	{
+		ULONG n = 0, more = 0;
+		HRESULT hr = S_OK;
+		if (hpos < hlen)
+		{
+			n = hlen - hpos < cb ? hlen - hpos : cb;
+			memcpy(pv, hdr + hpos, n);
+			hpos += n;
+		}
+		if (n < cb)
+			hr = in->Read((BYTE*) pv + n, cb - n, &more);
+		if (pcbRead)
+			*pcbRead = n + more;
+		return hr;
+	}
+	HRESULT STDMETHODCALLTYPE Seek(LARGE_INTEGER move, DWORD origin, ULARGE_INTEGER* pos)
+	{
+		if (hpos < hlen)
+		{
+			/* the caller's stream is hlen - hpos bytes ahead of the position this stream reports */
+			if (origin == STREAM_SEEK_CUR)
+				move.QuadPart -= hlen - hpos;
+			hpos = hlen;
+		}
+		return in->Seek(move, origin, pos);
+	}
+	HRESULT STDMETHODCALLTYPE Write(const void* pv, ULONG cb, ULONG* w) { return in->Write(pv, cb, w); }
+	HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER n) { return in->SetSize(n); }
+	HRESULT STDMETHODCALLTYPE CopyTo(IStream* to, ULARGE_INTEGER cb, ULARGE_INTEGER* r, ULARGE_INTEGER* w)
+	{ return in->CopyTo(to, cb, r, w); }
+	HRESULT STDMETHODCALLTYPE Commit(DWORD f) { return in->Commit(f); }
+	HRESULT STDMETHODCALLTYPE Revert() { return in->Revert(); }
+	HRESULT STDMETHODCALLTYPE LockRegion(ULARGE_INTEGER o, ULARGE_INTEGER cb, DWORD t) { return in->LockRegion(o, cb, t); }
+	HRESULT STDMETHODCALLTYPE UnlockRegion(ULARGE_INTEGER o, ULARGE_INTEGER cb, DWORD t) { return in->UnlockRegion(o, cb, t); }
+	HRESULT STDMETHODCALLTYPE Stat(STATSTG* st, DWORD f) { return in->Stat(st, f); }
+	HRESULT STDMETHODCALLTYPE Clone(IStream** pp) { return in->Clone(pp); }
+};
+
+/* COMCTL32's major version, 0 when it has no DllGetVersion */
+static DWORD comctl_major(HMODULE h)
+{
+	static DWORD major = (DWORD) -1;
+	if (major == (DWORD) -1)
+	{
+		k95_dllversion v;
+		HRESULT (WINAPI *ver)(k95_dllversion*) = (HRESULT (WINAPI*)(k95_dllversion*)) GetProcAddress(h, "DllGetVersion");
+		ZeroMemory(&v, sizeof(v));
+		v.cbSize = sizeof(v);
+		major = ver && SUCCEEDED(ver(&v)) ? v.dwMajorVersion : 0;
+	}
+	return major;
+}
+
+K95API("COMCTL32", HIMAGELIST, ImageList_Read, 4, (LPSTREAM pstm))
+{
+	typedef HIMAGELIST (WINAPI* IL_READ)(LPSTREAM);
+	HMODULE h = GetModuleHandleA("COMCTL32.DLL");
+	IL_READ read = h ? (IL_READ) GetProcAddress(h, "ImageList_Read") : NULL;
+	k95_ilstream s;
+	ULONG got = 0;
+	if (!read)
+		return NULL;
+	if (!pstm || comctl_major(h) >= 5)
+		return read(pstm);
+	s.in = pstm;
+	s.hpos = 0;
+	if (FAILED(pstm->Read(s.hdr, K95_IL_HEADER, &got)) || got > K95_IL_HEADER)
+		got = 0;
+	s.hlen = got;
+	if (got == K95_IL_HEADER && s.hdr[0] == 'I' && s.hdr[1] == 'L' && (s.hdr[K95_IL_FLAGS + 1] & (K95_IL_NEWFLAG >> 8)))
+	{
+		HIMAGELIST il;
+		s.hdr[K95_IL_FLAGS + 1] &= ~(K95_IL_NEWFLAG >> 8);
+		il = read(&s);
+		if (il && !(s.hdr[K95_IL_FLAGS] & ILC_MASK))
+		{
+			LARGE_INTEGER two;
+			two.QuadPart = 2;
+			pstm->Seek(two, STREAM_SEEK_CUR, NULL);
+		}
+		return il;
+	}
+	return read(&s);
 }
 
 /******************************** IMM32 ********************************/

@@ -15,6 +15,9 @@
 	extern "C" ret WINAPI k95_##name params __asm__("_k95_" #name "@" #N); \
 	extern "C" ret WINAPI k95_##name params
 
+/* DLLVERSIONINFO (DllGetVersion of COMCTL32, SHLWAPI) */
+typedef struct { DWORD cbSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformID; } k95_dllversion;
+
 /* kexGetVersion() & 0x8000ffff == 0x80000004 is the run-time test used elsewhere; here GetVersion is enough */
 static inline BOOL k95_is_win95(void)
 {

@@ -462,6 +462,7 @@ extern "C" void k95sym_FlatSB_ShowScrollBar(void) __asm__("_k95_FlatSB_ShowScrol
 extern "C" void k95sym_GetMUILanguage(void) __asm__("_k95_GetMUILanguage@0");
 extern "C" void k95sym_ImageList_DrawIndirect(void) __asm__("_k95_ImageList_DrawIndirect@4");
 extern "C" void k95sym_ImageList_Duplicate(void) __asm__("_k95_ImageList_Duplicate@4");
+extern "C" void k95sym_ImageList_Read(void) __asm__("_k95_ImageList_Read@4");
 UNIMPL_FUNC(COMCTL32_ImageList_SetFlags, 2); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_InitMUILanguage(void) __asm__("_k95_InitMUILanguage@4");
 extern "C" void k95sym_InitializeFlatSB(void) __asm__("_k95_InitializeFlatSB@4");
@@ -483,13 +484,14 @@ static const apilib_named_api k95_comctl32_named_apis[] =
 	DECL_API("GetMUILanguage", k95sym_GetMUILanguage),
 	DECL_API("ImageList_DrawIndirect", k95sym_ImageList_DrawIndirect),
 	DECL_API("ImageList_Duplicate", k95sym_ImageList_Duplicate),
+	DECL_API("ImageList_Read", k95sym_ImageList_Read),
 	DECL_API("ImageList_SetFlags", COMCTL32_ImageList_SetFlags_stub),
 	DECL_API("InitMUILanguage", k95sym_InitMUILanguage),
 	DECL_API("InitializeFlatSB", k95sym_InitializeFlatSB),
 	DECL_API("UninitializeFlatSB", k95sym_UninitializeFlatSB),
 };
 /* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_comctl32_kinds[] = "ffffffffffffffffff";
+static const char k95_comctl32_kinds[] = "ffffffffffffffoffff";
 
 UNIMPL_FUNC(COMDLG32_LoadAlterBitmap, 3); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(COMDLG32_WantArrows, 4); /* real on Windows 98 - not implemented on 95 */
@@ -1952,9 +1954,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[904];
-apilib_named_api k95_kept_apis[904];
-extern "C" const int k95_kept_apis_size = 904;
+extern "C" apilib_named_api k95_kept_apis[905];
+apilib_named_api k95_kept_apis[905];
+extern "C" const int k95_kept_apis_size = 905;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2096,6 +2098,7 @@ extern "C" const int k95_kept_apis_size = 904;
  *   COMCTL32.GetMUILanguage: k95/*.c
  *   COMCTL32.ImageList_DrawIndirect: k95/*.c
  *   COMCTL32.ImageList_Duplicate: k95/*.c
+ *   COMCTL32.ImageList_Read: k95/*.c
  *   COMCTL32.ImageList_SetFlags: not implemented on 95
  *   COMCTL32.InitMUILanguage: k95/*.c
  *   COMCTL32.InitializeFlatSB: k95/*.c
