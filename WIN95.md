@@ -225,6 +225,8 @@ Exports keep Windows 98's names and ordinals; what is not implemented fails clea
 those stubs). Core loads them from the KernelEx folder
 for names listed under `HKLM\Software\KernelEx\KnownDLLs95` (`aux95/knowndlls95.reg`) - on 95 only, and only
 while the system has no DLL of that name, so a real one installed later (e.g. by Internet Explorer 5) wins.
+As on 98, a DLL of that name in the program's own folder or the current folder comes first (98 searches both
+before the system folder), so a program that ships its own SHFOLDER.DLL or CABINET.DLL gets it.
 Components Microsoft shipped as updates for Windows 95 (Internet Explorer 5.x, DirectX, Windows Installer, MDAC,
 the Visual C++/VB runtimes, TAPI 2.1) are installed from Microsoft's own packages - KernelEx ships none.
 
@@ -258,6 +260,7 @@ with this build:
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |
+| `verify/k98kn.c` (KernelEx-served DLLs vs the program's own copy, own and current folder) | reference | identical |
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |
 | `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), position, FindWindowEx with a NULL parent and EnumChildWindows of the desktop |

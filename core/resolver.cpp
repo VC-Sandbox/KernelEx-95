@@ -43,7 +43,8 @@ static HKEY known_dlls_key;
 
 /* win95 port: KnownDLLs95 - DLLs Windows 98 has and Windows 95 lacks, served from the KernelEx folder on 95 only,
  * and only while the system has no DLL of that name (so a real one the user installs later, e.g. Internet
- * Explorer 5's SHFOLDER.DLL, wins). Decided once at start-up: no file system access inside the loader. */
+ * Explorer 5's SHFOLDER.DLL, wins). Which names apply is decided once at start-up; at load time only the
+ * program's own folder and the current folder are checked (known95_local). */
 #define MAX_KNOWN95 64
 static struct { char name[16]; char file[16]; } known95[MAX_KNOWN95];
 static int known95_count;
@@ -695,6 +696,39 @@ bool are_extensions_enabled_module(const char* path)
 	return true;
 }
 
+/* KnownDLLs95 stands in for a DLL in the system folder. Windows 98 searches the program's folder and the
+ * current folder before the system folder, so a DLL of that name the program has there (its own SHFOLDER.DLL,
+ * the CABINET.DLL an IExpress package unpacks beside its setup) must win, as it does on 98. */
+static bool known95_dir_has(const char* dir, int len, const char* file)
+{
+	char path[MAX_PATH];
+	int n = strlen(file);
+	if (len <= 0 || len + n + 6 >= MAX_PATH)
+		return false;
+	memcpy(path, dir, len);
+	if (path[len - 1] != '\\')
+		path[len++] = '\\';
+	memcpy(path + len, file, n);
+	strcpy(path + len + n, ".DLL");
+	DWORD attr = GetFileAttributes(path);
+	return attr != 0xFFFFFFFF && !(attr & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static bool known95_local(const char* file)
+{
+	char dir[MAX_PATH];
+	MODREF* exe = pdb_exe_modref(*pppdbCur);
+	if (exe)
+	{
+		IMTE* mte = (*ppmteModTable)[exe->mteIndex];
+		const char* slash = strrchr(mte->pszFileName, '\\');
+		if (slash && known95_dir_has(mte->pszFileName, slash - mte->pszFileName, file))
+			return true;
+	}
+	int len = GetCurrentDirectory(sizeof(dir), dir);
+	return len > 0 && len < (int) sizeof(dir) && known95_dir_has(dir, len, file);
+}
+
 typedef BOOL (__stdcall *IsKnownDLL_t)(char*, const char*);
 
 static BOOL WINAPI IsKnownKexDLL(char* name, const char* ext)
@@ -740,7 +774,7 @@ static BOOL WINAPI IsKnownKexDLL(char* name, const char* ext)
 			res = RegQueryValueEx(known_dlls_key, file, NULL, &type, (BYTE*) new_path, &size);
 			if (res != ERROR_SUCCESS)
 				for (int i = 0 ; i < known95_count ; i++)
-					if (!lstrcmpi(file, known95[i].name))
+					if (!lstrcmpi(file, known95[i].name) && !known95_local(file))
 					{
 						size = strlen(known95[i].file) + 1;
 						memcpy(new_path, known95[i].file, size);
