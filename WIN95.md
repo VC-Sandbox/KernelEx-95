@@ -27,6 +27,8 @@ VMM behaviour) and checked on the running system with small probe programs; no W
 | TIDtoTDB, MRLoadTree, AllocHandle | found by 98 call-site patterns | other code; 95 patterns | `core/internals.cpp` |
 | COMCTL32 ordinal 361 (StrCmpNIW, used by the SysLink control) | compares | always returns -1 (COMCTL32 4.70) | `kexbases/comctl32/syslink.c` compares itself on 95 |
 | COMCTL32 W messages (LVM_/TVM_/HDM_/TCM_/SB_/TB_/TTM_*W) | answered (5.80) | not answered (4.70): nothing is inserted, set or read | not handled - Unicode programs that drive these controls need Microsoft's COMCTL32 update or Internet Explorer 5 (`verify/k98ccw.c`) |
+| SHLWAPI ordinal 35 (KernelEx's GetStringTypeW/GetStringTypeExW answer CT_CTYPE3 with it, in the NT modes) | GetStringType3ExW (SHLWAPI 5.0) | PathGetArgsW (SHLWAPI 4.70): called with three arguments it faulted and left the stack 8 bytes off - the Inno Setup 5.3 installers of K-Lite 5.9.0 and Real Alternative 2.0.1 stopped in the NT modes | `kexbases/Kernel32/locale.c`: when #35 has a name, a construction that answers as 98's SHLWAPI does (`verify/k98ct3.c`) |
+| KERNEL32's internal MapProcessHandle (found from SetFilePointer's code; used by GetProcessId) | pushes 20h (process = object type 6) | pushes 10h (process = type 5) | kexbases' GetProcessId and, since this round, KernelEx's PSAPI.DLL (`auxiliary/psapi`) accept both; before, PSAPI's copy failed on 95, every PSAPI process function worked on process 0 and EnumProcessModules listed PSAPI.DLL first (`verify/k98psapi.c`) |
 | MSVCRT.DLL | 6.0, not bound: the loader asks KernelEx for its KERNEL32 imports | 5.0, bound to the running KERNEL32: the loader keeps the stored addresses, so `_wfopen`, `_wopen`, `_wfindfirst`... call 95's W stubs | `core/resolver.cpp` (`rebind95`) resolves MSVCRT's bound imports through KernelEx before its DllMain |
 
 Unchanged on 95 (checked): PDB DefaultHeap +18h, Flags +20h, ParentPDB +48h, MODREFList +4Ch, ThreadList +50h,
@@ -234,6 +236,14 @@ the Visual C++/VB runtimes, TAPI 2.1) are installed from Microsoft's own package
 The same holds for COMCTL32: 4.70 answers none of the W messages of its list view, tree view, header, tab
 control, status bar, toolbar and tooltip, so a Unicode program that fills these controls (SISContents' tabs,
 BurnAware in Windows 2000 mode) needs Microsoft's COMCTL32 update or Internet Explorer 5 on 95.
+Programs of the KernelEx program list that need such a component on plain 95 (each cause proven from the program's
+files or its own message): Foxit Reader 4.3 and PHP 4.3 (MDAC's ODBC32), Python 2.5, Cole2k and OpenOffice 3.2.1
+(Windows Installer 2.0), Avast 4.8, MDAC 2.8 and ALShow 1.7 (Internet Explorer 4 or later), ArtWeaver 0.5 (HTML
+Help), Eraser 5.8.8 (CRYPT32's CryptProtectData) and Shockwave 10 in Windows 98 mode (CRYPT32). AptDiff 1.1's setup
+asks for "Windows version 4.1 or later": in KernelEx's Windows 98 mode it installs and runs as on 98. K-Lite 5.9.0
+needs DirectX 9 (its ffdshow.ax imports d3d9.dll; DirectX 8.0a is the last for Windows 95): the setup asks about the
+old DirectX, then cannot register ffdshow.ax (RegSvr32 exit code 3) and stops in silent mode. Real Alternative
+2.0.1's setup stops at a typed default registry value (below).
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
@@ -270,6 +280,8 @@ with this build:
 | `verify/k98il.c` (ImageList_Read and the flag bits of image-list streams, 8 colour formats) | reference (5.80) | identical for every bit 0x0100-0x1000 and 0x4000-0x8000; 0x2000, which 5.80 reads for lists with a mask, is refused as by 95's 4.70 |
 | `verify/k98crt.c` (MSVCRT's wide file functions, where its KERNEL32 imports point) | reference (MSVCRT 6.0) | identical (before: 95's bound MSVCRT 5.0 called KERNEL32's W stubs, errno 9/22) |
 | `verify/k98ccw.c` (W messages of 8 common controls) | reference (5.80): all answered | not answered by 95's COMCTL32 4.70 for 7 controls; KernelEx-95 leaves this to Microsoft's COMCTL32 update |
+| `verify/k98ct3.c` (GetStringTypeW CT_CTYPE3, all 65536 characters, NT2K mode) | reference (SHLWAPI 5.0's GetStringType3ExW) | 63607 characters the same, no fault (before: SHLWAPI 4.70's PathGetArgsW was called - access violation); the rest is 98's own list of symbols |
+| `verify/k98psapi.c` (KernelEx's PSAPI: EnumProcesses, EnumProcessModules, module names, GetProcessId) | reference | identical (before: GetProcessId wrong, this process's first module PSAPI.DLL) |
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |
 | `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), position, FindWindowEx with a NULL parent and EnumChildWindows of the desktop |
