@@ -23,6 +23,7 @@
 
 #include "common.h"
 #include "locale_unicode.h"
+#include "../k95/k95.h"
 
 #ifdef _MSC_VER
 #pragma warning(disable:4002)
@@ -74,6 +75,54 @@ INT WINAPI CompareStringW_new(LCID lcid, DWORD style,
 	return CSTR_EQUAL;
 }
 
+/* win95 port: TRUE when export #ord of module h has a name (SHLWAPI 4.70: #35 is PathGetArgsW) */
+static BOOL shlwapi_ordinal_named(HMODULE h, DWORD ord)
+{
+	IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*) h;
+	IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*) ((BYTE*) h + dos->e_lfanew);
+	IMAGE_DATA_DIRECTORY* dd = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+	IMAGE_EXPORT_DIRECTORY* ed;
+	WORD* ords;
+	DWORD i;
+	if (!dd->VirtualAddress)
+		return FALSE;
+	ed = (IMAGE_EXPORT_DIRECTORY*) ((BYTE*) h + dd->VirtualAddress);
+	ords = (WORD*) ((BYTE*) h + ed->AddressOfNameOrdinals);
+	for (i = 0 ; i < ed->NumberOfNames ; i++)
+		if (ords[i] + ed->Base == ord)
+			return TRUE;
+	return FALSE;
+}
+
+/* win95 port: CT_CTYPE3 for Windows 95 without a GetStringType3ExW, built from the CT_CTYPE1 data and Unicode
+ * ranges to answer as SHLWAPI 5.0 of Windows 98 SE does: it sets no C3_ALPHA, C3_KASHIDA, C3_NONSPACING or
+ * C3_DIACRITIC; ASCII is C3_HALFWIDTH, the kana and the full-width forms C3_FULLWIDTH. verify/k98ct3.c: 63607 of
+ * the 65536 characters as on 98 (Wine's construction: 17327); the rest is 98's own list of symbols (C3_SYMBOL),
+ * e.g. none in the blocks Unicode added after 2.1. */
+static BOOL ctype3_from_ctype1(LPCWSTR src, INT count, LPWORD chartype)
+{
+	while (count--)
+	{
+		int c = *src;
+		WORD type1, type3 = 0; /* C3_NOTAPPLICABLE */
+		BOOL later = (c >= 0x0370 && c <= 0x03FF) || (c >= 0x0F00 && c <= 0x0FFF) || (c >= 0x1300 && c <= 0x1BFF)
+				|| (c >= 0x1D00 && c <= 0x1DFF) || (c >= 0x2800 && c <= 0x2AFF) || (c >= 0x2E00 && c <= 0x2FFF)
+				|| (c >= 0x3200 && c <= 0x33FF) || (c >= 0x4D00 && c <= 0x4DFF);
+
+		type1 = get_char_typeW( *src++ ) & 0xfff;
+		if ((c >= 0x09 && c <= 0x0D) || (c >= 0x20 && !later && (type1 & (C1_SPACE | C1_PUNCT)))) type3 |= C3_SYMBOL;
+		if (c >= 0x20 && c <= 0x7E) type3 |= C3_HALFWIDTH;
+		if (c >= 0x30A1 && c <= 0x30FE) type3 |= C3_KATAKANA | C3_FULLWIDTH;
+		if (c >= 0x3041 && c <= 0x309E) type3 |= C3_HIRAGANA | C3_FULLWIDTH;
+		if ((c >= 0x4E00 && c <= 0x9FA5) || (c >= 0xF900 && c <= 0xFA2D)) type3 |= C3_IDEOGRAPH;
+		if ((c >= 0xFF01 && c <= 0xFF5E) || (c >= 0xFFE0 && c <= 0xFFE6) || (c >= 0x3100 && c <= 0x312F)) type3 |= C3_FULLWIDTH;
+		if ((c >= 0xFF61 && c <= 0xFFDC) || (c >= 0xFFE8 && c <= 0xFFEE)) type3 |= C3_HALFWIDTH;
+		if (c >= 0xFF66 && c <= 0xFF9F) type3 |= C3_KATAKANA;
+		*chartype++ = type3;
+	}
+	return TRUE;
+}
+
 /******************************************************************************
  *           GetStringTypeW    (KERNEL32.@)
  *
@@ -93,42 +142,6 @@ BOOL WINAPI GetStringTypeW_new( DWORD type, LPCWSTR src, INT count, LPWORD chart
 		break;
 	case CT_CTYPE3:
 	{
-#if 0
-		WARN("CT_CTYPE3: semi-stub.\n");
-		while (count--)
-		{
-			int c = *src;
-			WORD type1, type3 = 0; /* C3_NOTAPPLICABLE */
-
-			type1 = get_char_typeW( *src++ ) & 0xfff;
-			/* try to construct type3 from type1 */
-			if(type1 & C1_SPACE) type3 |= C3_SYMBOL;
-			if(type1 & C1_ALPHA) type3 |= C3_ALPHA;
-			if ((c>=0x30A0)&&(c<=0x30FF)) type3 |= C3_KATAKANA;
-			if ((c>=0x3040)&&(c<=0x309F)) type3 |= C3_HIRAGANA;
-			if ((c>=0x4E00)&&(c<=0x9FAF)) type3 |= C3_IDEOGRAPH;
-			if ((c>=0x0600)&&(c<=0x06FF)) type3 |= C3_KASHIDA;
-			if ((c>=0x3000)&&(c<=0x303F)) type3 |= C3_SYMBOL;
-
-			if ((c>=0xFF00)&&(c<=0xFF60)) type3 |= C3_FULLWIDTH;
-			if ((c>=0xFF00)&&(c<=0xFF20)) type3 |= C3_SYMBOL;
-			if ((c>=0xFF3B)&&(c<=0xFF40)) type3 |= C3_SYMBOL;
-			if ((c>=0xFF5B)&&(c<=0xFF60)) type3 |= C3_SYMBOL;
-			if ((c>=0xFF21)&&(c<=0xFF3A)) type3 |= C3_ALPHA;
-			if ((c>=0xFF41)&&(c<=0xFF5A)) type3 |= C3_ALPHA;
-			if ((c>=0xFFE0)&&(c<=0xFFE6)) type3 |= C3_FULLWIDTH;
-			if ((c>=0xFFE0)&&(c<=0xFFE6)) type3 |= C3_SYMBOL;
-
-			if ((c>=0xFF61)&&(c<=0xFFDC)) type3 |= C3_HALFWIDTH;
-			if ((c>=0xFF61)&&(c<=0xFF64)) type3 |= C3_SYMBOL;
-			if ((c>=0xFF65)&&(c<=0xFF9F)) type3 |= C3_KATAKANA;
-			if ((c>=0xFF65)&&(c<=0xFF9F)) type3 |= C3_ALPHA;
-			if ((c>=0xFFE8)&&(c<=0xFFEE)) type3 |= C3_HALFWIDTH;
-			if ((c>=0xFFE8)&&(c<=0xFFEE)) type3 |= C3_SYMBOL;
-			*chartype++ = type3;
-		}
-		break;
-#else
 		//use implementation from SHLWAPI - ordinal 35
 		HMODULE hShlwapi = GetModuleHandle("SHLWAPI.DLL");
 		BOOL (WINAPI *GetStringType3ExW)(LPCWSTR, INT, LPWORD);
@@ -139,10 +152,16 @@ BOOL WINAPI GetStringTypeW_new( DWORD type, LPCWSTR src, INT count, LPWORD chart
 			SetLastError( ERROR_INVALID_PARAMETER );
 			return FALSE;
 		}
+		/* win95 port: GetStringType3ExW is SHLWAPI's ordinal-only export #35 (SHLWAPI 5.0 of Windows 98 SE, the
+		 * SHLWAPI of Internet Explorer 5 on Windows 95). Windows 95's own SHLWAPI 4.70 has PathGetArgsW at #35;
+		 * called with these three arguments it faults and leaves the stack 8 bytes off (Inno Setup 5.3 in the NT
+		 * modes; verify/k98ct3.c). When #35 has a name it is not GetStringType3ExW, and the construction from the
+		 * CT_CTYPE1 data (Wine's) answers instead. */
+		if (k95_is_win95() && shlwapi_ordinal_named(hShlwapi, 35))
+			return ctype3_from_ctype1(src, count, chartype);
 		GetStringType3ExW = (BOOL (WINAPI*)(LPCWSTR, INT, LPWORD)) 
 				kexGetProcAddress(hShlwapi, (LPSTR) 35);
 		return GetStringType3ExW(src, count, chartype);
-#endif
 	}
 	default:
 		SetLastError( ERROR_INVALID_PARAMETER );
