@@ -62,7 +62,11 @@ DWORD WINAPI GetProcessId(
 		faddr = (DWORD *) ( (DWORD)kexGetProcAddress(GetModuleHandle("kernel32.dll"),"SetFilePointer") + 0x1D ); //there is jmp _SetFilePointer	
 		addr = (DWORD) faddr + *faddr + 4 - 0x16; //0x16 bytes before _SetFilePointer there is MapProcessHandle, just what we need	
 		faddr = (DWORD *) addr;
-		if (*faddr != 0x206A006A) return FALSE; //push 0; push 0x20
+		/* push 0; push 20h (type mask: process = object type 6) - win95 port: on Windows 95 the same function
+		 * pushes 10h (process = type 5), as in kexbases' GetProcessId; without this the check failed there, every
+		 * PSAPI process function worked on process 0 and EnumProcessModules listed PSAPI.DLL first (the Inno
+		 * Setup helper PSVINCE.DLL then faulted; verify/k98psapi.c) */
+		if (*faddr != ((kexGetVersion() & 0x8000ffff) == 0x80000004 ? 0x106A006A : 0x206A006A)) return FALSE;
 		MapProcessHandle = (MPH) addr;
 	}
 	return MapProcessHandle(hProcess);
