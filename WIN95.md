@@ -258,7 +258,7 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   fuzz/real-text runs): `verify/k98uspt.c` matches line for line (all 20 texts, every ScriptBreak attribute) and
   every ScriptItemize line of `verify/k98uspd.c` matches. Still different, with the cause: `k98uspd` record 0439
   (Windows 95's NLS has no Hindi, so KERNEL32's IsValidLocale(0x439, LCID_INSTALLED) is 0 on 95 and 1 on 98 -
-  the line's own `valid=` column, printed by the probe from KERNEL32 before USP10 is asked, differs too; USP10
+  the line's own `valid=` column, the probe's own call of KERNEL32's IsValidLocale (not hooked by KernelEx on 95), differs too; USP10
   answers for an installed locale what 98 does and fails like 98 for one that is not, as 98 does for 0401);
   `k98uspk` 14 lines, all machine state: MS Sans Serif's default character is 0x80 in Windows 95's SSERIFE.FON
   and 0x81 in 98's (dfFirstChar + dfDefaultChar of all six sizes read from both disks; MS Serif's SERIFE.FON is
