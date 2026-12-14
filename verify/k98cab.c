@@ -2,8 +2,13 @@
  *  k98cab - CABINET.DLL test (GPL v2): FDI on cabinets of the Windows 98 SE CD (LZX cabinet set PRECOPY1/2,
  *  MSZIP WIN98_OL, CHL99 with reserved fields; put them next to the EXE), with every notification logged and a
  *  CRC-32 of each file extracted, error cases, and FCI (two linked cabinets made from generated files, extracted
- *  again). Windows 98 SE's own DLL, or on Windows 95 KernelEx's aux95 one: the lines must match, except the FCI
- *  cabinet sizes (another compressor). Output k98cab.log in the EXE's folder. Build (no SSE, Windows 4.0):
+ *  again), FCI with LZX windows and Quantum levels/memory (cabinet layout without the compressed sizes, files
+ *  extracted again), cabinets KernelEx's LZX and Quantum compressors made (k98cab_e.h) extracted with FDI, and
+ *  FDITruncateCabinet on uncompressed cabinets (CRC of the truncated file). Windows 98 SE's own DLL, or on
+ *  Windows 95 KernelEx's aux95 one: the lines must match, except the FCI cabinet sizes (another compressor).
+ *  Output k98cab.log in the EXE's folder. "k98cab qbad 0" .. "k98cab qbad 3" each try one Quantum level/memory
+ *  outside the documented range (appended to k98cab_qbad.log; run each on its own, 98 may hang on them).
+ *  Build (no SSE, Windows 4.0):
  *    i686-w64-mingw32-gcc -O1 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98cab.exe k98cab.c -lcabinet
  */
 #include <windows.h>
@@ -260,6 +265,32 @@ static void make_file(const char* name, int size, int kind)
 	fclose(f);
 }
 
+/* kind 3: words picked by the same generator (text that compresses, with matches near and far) */
+static void make_salad(const char* name, int size)
+{
+	static const char* words[16] = { "cabinet", "folder", "quantum", "window", "the", "of", "and", "data", "block",
+			"file", "Windows", "98", "95", "match", "frame", "bits" };
+	char path[MAX_PATH];
+	FILE* f;
+	int i = 0;
+	unsigned x = 12345;
+	sprintf(path, "%s%s", dir, name);
+	f = fopen(path, "wb");
+	while (i < size)
+	{
+		const char* w;
+		x = x * 1103515245 + 12345;
+		for (w = words[(x >> 16) & 15] ; *w && i < size ; w++, i++)
+			fputc(*w, f);
+		if (i < size)
+		{
+			fputc((x >> 20) & 7 ? ' ' : '\n', f);
+			i++;
+		}
+	}
+	fclose(f);
+}
+
 static void t_fci(void)
 {
 	ERF erf;
@@ -426,7 +457,331 @@ static void t_fci(void)
 	}
 }
 
-int main(void)
+/******************************** LZX, Quantum, FDITruncateCabinet ********************************/
+
+static unsigned rd16(const unsigned char* p) { return p[0] | (p[1] << 8); }
+static unsigned long rd32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned long) p[3] << 24); }
+
+/* the CFDATA checksum (cabinet format description) */
+static unsigned long cab_sum(const unsigned char* p, unsigned n, unsigned long seed)
+{
+	unsigned long sum = seed, ul = 0;
+	unsigned i;
+	for (i = 0 ; i + 4 <= n ; i += 4)
+		sum ^= rd32(p + i);
+	switch (n & 3)
+	{
+	case 3: ul |= (unsigned long) p[i++] << 16;   /* fall through */
+	case 2: ul |= (unsigned long) p[i++] << 8;    /* fall through */
+	case 1: ul |= p[i];
+	}
+	return sum ^ ul;
+}
+
+/* the layout of a cabinet as far as it does not depend on how well the data was compressed: header fields, each
+   folder's typeCompress, number of data blocks and their uncompressed sizes, whether the checksums are right */
+static void cab_layout(const char* name)
+{
+	char path[MAX_PATH];
+	unsigned char* b;
+	long size, n;
+	FILE* f;
+	unsigned flags, nfold, i, hres = 0, fres = 0, dres = 0;
+	unsigned long pos;
+	sprintf(path, "%s%s", dir, name);
+	f = fopen(path, "rb");
+	if (!f)
+	{
+		P("  %s: missing", name);
+		return;
+	}
+	fseek(f, 0, SEEK_END);
+	size = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	b = (unsigned char*) malloc(size + 1);
+	n = (long) fread(b, 1, size, f);
+	fclose(f);
+	if (n < 36 || memcmp(b, "MSCF", 4))
+	{
+		P("  %s: not a cabinet (%ld bytes)", name, n);
+		free(b);
+		return;
+	}
+	flags = rd16(b + 30);
+	nfold = rd16(b + 26);
+	P("  %s: cbCabinet=size %d folders %u files %u flags %x set %u #%u", name, rd32(b + 8) == (unsigned long) n, nfold,
+			rd16(b + 28), flags, rd16(b + 32), rd16(b + 34));
+	pos = 36;
+	if (flags & 4)
+	{
+		hres = rd16(b + 36);
+		fres = b[38];
+		dres = b[39];
+		pos += 4 + hres;
+	}
+	if (flags & 1)
+	{
+		pos += strlen((char*) b + pos) + 1;
+		pos += strlen((char*) b + pos) + 1;
+	}
+	if (flags & 2)
+	{
+		pos += strlen((char*) b + pos) + 1;
+		pos += strlen((char*) b + pos) + 1;
+	}
+	for (i = 0 ; i < nfold && pos + 8 <= (unsigned long) n ; i++, pos += 8 + fres)
+	{
+		unsigned long at = rd32(b + pos), unc = 0, full = 0;
+		unsigned k, blocks = rd16(b + pos + 4), sums = 1, last = 0;
+		for (k = 0 ; k < blocks && at + 8 <= (unsigned long) n ; k++)
+		{
+			unsigned cb = rd16(b + at + 4), cbu = rd16(b + at + 6);
+			if (at + 8 + dres + cb > (unsigned long) n)
+				break;
+			if (rd32(b + at) && rd32(b + at) != cab_sum(b + at + 4, 4, cab_sum(b + at + 8 + dres, cb, 0)))
+				sums = 0;
+			unc += cbu;
+			if (cbu == 32768)
+				full++;
+			last = cbu;
+			at += 8 + dres + cb;
+		}
+		P("   folder %u: typeCompress %04x blocks %u (%lu of 32768, last %u) uncompressed %lu checksums %s", i,
+				rd16(b + pos + 6), blocks, full, last, unc, sums ? "ok" : "BAD");
+	}
+	free(b);
+}
+
+static unsigned crc_of(const char* name, long* size)
+{
+	char path[MAX_PATH];
+	sprintf(path, "%s%s", dir, name);
+	return crc_file(path, size);
+}
+
+static HFCI fci_new(CCAB* cc, ERF* erf, const char* cab, int reserve)
+{
+	memset(cc, 0, sizeof(*cc));
+	cc->cbReserveCFHeader = cc->cbReserveCFFolder = cc->cbReserveCFData = reserve;
+	cc->cb = 0x7fffffff;
+	cc->cbFolderThresh = 0x7fffffff;
+	cc->setID = 555;
+	cc->iCab = 1;
+	cc->iDisk = 1;
+	strcpy(cc->szCab, cab);
+	strcpy(cc->szDisk, "DISK1");
+	strcpy(cc->szCabPath, dir);
+	return FCICreate(erf, fci_placed, fci_alloc, fci_free, fci_open, fci_read, fci_write, fci_close, fci_seek,
+			fci_delete, fci_temp, cc, NULL);
+}
+
+/* FCI with LZX windows and Quantum levels/memory sizes; the cabinets' layout, then FDI on them */
+static void t_newcomp(void)
+{
+	static const struct { const char* cab; TCOMP comp; } t[] = {
+		{ "FCIL15.CAB", TCOMPfromLZXWindow(15) }, { "FCIL18.CAB", TCOMPfromLZXWindow(18) },
+		{ "FCIL21.CAB", TCOMPfromLZXWindow(21) },
+		{ "FCIQ1A.CAB", TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 1, 10) },
+		{ "FCIQ4F.CAB", TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 4, 15) },
+		{ "FCIQ7L.CAB", TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 7, 21) },
+		{ "FCIQ2L.CAB", TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 2, 21) },
+		{ "FCIQ7A.CAB", TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 7, 10) },
+		{ "FCIQMX.CAB", 0 },   /* Quantum, LZX and MSZIP folders in one cabinet */
+		{ NULL, 0 } };
+	static const struct { const char* name; int size, kind; } files[] = {
+		{ "SALAD.TXT", 70000, 3 }, { "ALPHA2.TXT", 33000, 0 }, { "RAND2.BIN", 40001, 1 }, { "ONE.TXT", 1, 2 },
+		{ "PHRASE.TXT", 65536, 2 }, { NULL, 0, 0 } };
+	int i, j;
+	char src[MAX_PATH];
+	P("FCI with LZX and Quantum:");
+	for (j = 0 ; files[j].name ; j++)
+	{
+		long size;
+		unsigned crc;
+		if (files[j].kind == 3)
+			make_salad(files[j].name, files[j].size);
+		else
+			make_file(files[j].name, files[j].size, files[j].kind);
+		crc = crc_of(files[j].name, &size);
+		P(" source %s size %ld crc %08x", files[j].name, size, crc);
+	}
+	for (i = 0 ; t[i].cab ; i++)
+	{
+		ERF erf;
+		CCAB cc;
+		HFCI h;
+		BOOL r;
+		memset(&erf, 0x55, sizeof(erf));
+		h = fci_new(&cc, &erf, t[i].cab, 0);
+		if (!h)
+		{
+			P(" %s: FCICreate failed %d", t[i].cab, erf.erfOper);
+			continue;
+		}
+		for (j = 0 ; files[j].name ; j++)
+		{
+			TCOMP comp = t[i].comp;
+			if (!comp)
+				comp = j < 2 ? TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 5, 16) : j < 4 ? TCOMPfromLZXWindow(16)
+						: tcompTYPE_MSZIP;
+			sprintf(src, "%s%s", dir, files[j].name);
+			memset(&erf, 0x55, sizeof(erf));
+			r = FCIAddFile(h, src, (char*) files[j].name, FALSE, fci_next, fci_status, fci_openinfo, comp);
+			P(" %s: FCIAddFile %s comp %04x = %d erf %d %d %d", t[i].cab, files[j].name, comp, r, erf.erfOper,
+					erf.erfType, erf.fError);
+			if (j == 2 && t[i].comp)
+			{
+				r = FCIFlushFolder(h, fci_next, fci_status);
+				P(" %s: FCIFlushFolder = %d", t[i].cab, r);
+			}
+		}
+		memset(&erf, 0x55, sizeof(erf));
+		r = FCIFlushCabinet(h, FALSE, fci_next, fci_status);
+		P(" %s: FCIFlushCabinet = %d erf %d %d %d", t[i].cab, r, erf.erfOper, erf.erfType, erf.fError);
+		stlog[0] = 0;
+		P(" FCIDestroy = %d", FCIDestroy(h));
+		cab_layout(t[i].cab);
+	}
+	{
+		ERF e2;
+		HFDI d = FDICreate(m_alloc, m_free, f_open, f_read, f_write, f_close, f_seek, cpuUNKNOWN, &e2);
+		P("extracted again:");
+		for (i = 0 ; t[i].cab ; i++)
+		{
+			memset(&e2, 0x55, sizeof(e2));
+			copy_set(d, &e2, t[i].cab);
+		}
+		FDIDestroy(d);
+	}
+}
+
+/* cabinets made on the build machine by KernelEx's FCI (tools/cabtest.c -c, then -x): LZX 21, Quantum 7/21 and
+   Quantum 3/12; each with SALAD.TXT 36000 (kind 3), PHRASE.TXT 40000 (kind 2), ONE.TXT 1, EMPTY.TXT 0 in one
+   folder, RAND.BIN 3001 (kind 1) in a second one. Windows 98's FDI must give back the same files (CRCs). */
+#include "k98cab_e.h"
+
+static void t_embedded(void)
+{
+	static const struct { const char* cab; const unsigned char* data; unsigned size; } t[] = {
+		{ "EMBLZX.CAB", emb_lzx21, sizeof(emb_lzx21) }, { "EMBQ7.CAB", emb_q7_21, sizeof(emb_q7_21) },
+		{ "EMBQ3.CAB", emb_q3_12, sizeof(emb_q3_12) }, { NULL, NULL, 0 } };
+	ERF e2;
+	HFDI d = FDICreate(m_alloc, m_free, f_open, f_read, f_write, f_close, f_seek, cpuUNKNOWN, &e2);
+	int i;
+	P("cabinets from KernelEx's FCI (build machine):");
+	for (i = 0 ; t[i].cab ; i++)
+	{
+		char path[MAX_PATH];
+		FILE* f;
+		sprintf(path, "%s%s", dir, t[i].cab);
+		f = fopen(path, "wb");
+		fwrite(t[i].data, 1, t[i].size, f);
+		fclose(f);
+		cab_layout(t[i].cab);
+		memset(&e2, 0x55, sizeof(e2));
+		copy_set(d, &e2, t[i].cab);
+		DeleteFileA(path);
+	}
+	FDIDestroy(d);
+}
+
+/* FDITruncateCabinet on uncompressed cabinets of 3 folders (the same bytes from 98's FCI and KernelEx's), so the
+   truncated file's CRC can be compared */
+static void t_truncate(void)
+{
+	static const struct { const char* cab; int cut, reserve; } t[] = {
+		{ "TRUNC1.CAB", 1, 0 }, { "TRUNC2.CAB", 2, 5 }, { "TRUNC0.CAB", 0, 0 }, { "TRUNC3.CAB", 3, 0 },
+		{ "TRUNC9.CAB", 9, 0 }, { NULL, 0, 0 } };
+	static const char* names[] = { "ALPHA2.TXT", "ONE.TXT", "PHRASE.TXT", "RAND2.BIN", "SALAD.TXT", NULL };
+	int i, j;
+	P("FDITruncateCabinet:");
+	for (i = 0 ; t[i].cab ; i++)
+	{
+		ERF erf;
+		CCAB cc;
+		HFCI h = fci_new(&cc, &erf, t[i].cab, t[i].reserve);
+		HFDI d;
+		char path[MAX_PATH], src[MAX_PATH];
+		BOOL r;
+		long size;
+		unsigned crc;
+		if (!h)
+			continue;
+		for (j = 0 ; names[j] ; j++)
+		{
+			sprintf(src, "%s%s", dir, names[j]);
+			FCIAddFile(h, src, (char*) names[j], FALSE, fci_next, fci_status, fci_openinfo, tcompTYPE_NONE);
+			if (j == 1 || j == 3)
+				FCIFlushFolder(h, fci_next, fci_status);
+		}
+		FCIFlushCabinet(h, FALSE, fci_next, fci_status);
+		FCIDestroy(h);
+		stlog[0] = 0;
+		crc = crc_of(t[i].cab, &size);
+		P(" %s before: size %ld crc %08x", t[i].cab, size, crc);
+		d = FDICreate(m_alloc, m_free, f_open, f_read, f_write, f_close, f_seek, cpuUNKNOWN, &erf);
+		sprintf(path, "%s%s", dir, t[i].cab);
+		memset(&erf, 0x55, sizeof(erf));
+		r = FDITruncateCabinet(d, path, (USHORT) t[i].cut);
+		P(" FDITruncateCabinet(%s, %d) = %d erf %d %d %d", t[i].cab, t[i].cut, r, erf.erfOper, erf.erfType, erf.fError);
+		crc = crc_of(t[i].cab, &size);
+		P(" %s after: size %ld crc %08x", t[i].cab, size, crc);
+		cab_layout(t[i].cab);
+		memset(&erf, 0x55, sizeof(erf));
+		copy_set(d, &erf, t[i].cab);
+		FDIDestroy(d);
+	}
+	{
+		ERF erf;
+		HFDI d = FDICreate(m_alloc, m_free, f_open, f_read, f_write, f_close, f_seek, cpuUNKNOWN, &erf);
+		char path[MAX_PATH];
+		BOOL r;
+		sprintf(path, "%sNOSUCH.CAB", dir);
+		memset(&erf, 0x55, sizeof(erf));
+		r = FDITruncateCabinet(d, path, 0);
+		P(" FDITruncateCabinet(missing) = %d erf %d %d %d", r, erf.erfOper, erf.erfType, erf.fError);
+		sprintf(path, "%sALPHA2.TXT", dir);
+		memset(&erf, 0x55, sizeof(erf));
+		r = FDITruncateCabinet(d, path, 0);
+		P(" FDITruncateCabinet(not a cabinet) = %d erf %d %d %d", r, erf.erfOper, erf.erfType, erf.fError);
+		FDIDestroy(d);
+	}
+}
+
+/* "k98cab qbad N": one Quantum level/memory outside the documented range (98's FCI may hang or crash on these,
+   as it does after a bad LZX window, so each is a run of its own, logged to k98cab_qbad.log) */
+static void t_qbad(int n)
+{
+	static const TCOMP bad[] = { TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 0, 15),
+			TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 8, 15), TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 4, 9),
+			TCOMPfromTypeLevelMemory(tcompTYPE_QUANTUM, 4, 22), 0 };
+	ERF erf;
+	CCAB cc;
+	HFCI h;
+	char src[MAX_PATH];
+	BOOL r;
+	if (n < 0 || n >= 4)
+		return;
+	make_file("QBAD.TXT", 5000, 2);
+	h = fci_new(&cc, &erf, "FCIQBAD.CAB", 0);
+	sprintf(src, "%sQBAD.TXT", dir);
+	P("qbad %d: FCIAddFile comp %04x ...", n, bad[n]);
+	memset(&erf, 0x55, sizeof(erf));
+	r = FCIAddFile(h, src, "QBAD.TXT", FALSE, fci_next, fci_status, fci_openinfo, bad[n]);
+	P("qbad %d: FCIAddFile = %d erf %d %d %d", n, r, erf.erfOper, erf.erfType, erf.fError);
+	P("qbad %d: FCIAddFile MSZIP after ...", n);
+	memset(&erf, 0x55, sizeof(erf));
+	r = FCIAddFile(h, src, "QBAD2.TXT", FALSE, fci_next, fci_status, fci_openinfo, tcompTYPE_MSZIP);
+	P("qbad %d: FCIAddFile MSZIP after = %d erf %d %d %d", n, r, erf.erfOper, erf.erfType, erf.fError);
+	P("qbad %d: FCIFlushCabinet ...", n);
+	memset(&erf, 0x55, sizeof(erf));
+	r = FCIFlushCabinet(h, FALSE, fci_next, fci_status);
+	P("qbad %d: FCIFlushCabinet = %d erf %d %d %d", n, r, erf.erfOper, erf.erfType, erf.fError);
+	P("qbad %d: FCIDestroy = %d", n, FCIDestroy(h));
+	cab_layout("FCIQBAD.CAB");
+}
+
+int main(int argc, char** argv)
 {
 	char* p;
 	unsigned i, k, c;
@@ -442,6 +797,15 @@ int main(void)
 	p[1] = 0;
 	sprintf(outdir, "%sOUT\\", dir);
 	CreateDirectoryA(outdir, NULL);
+	if (argc == 3 && !strcmp(argv[1], "qbad"))
+	{
+		char log[MAX_PATH];
+		sprintf(log, "%sk98cab_qbad.log", dir);
+		g = fopen(log, "a");
+		t_qbad(atoi(argv[2]));
+		fclose(g);
+		return 0;
+	}
 	{
 		char log[MAX_PATH];
 		sprintf(log, "%sk98cab.log", dir);
@@ -505,6 +869,9 @@ int main(void)
 	}
 	t_fdi();
 	t_fci();
+	t_newcomp();
+	t_embedded();
+	t_truncate();
 	P("k98cab: done");
 	fclose(g);
 	return 0;
