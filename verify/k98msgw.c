@@ -5,8 +5,12 @@
  *  Prints, for windows created with HWND_MESSAGE (several styles) and moved there with SetParent: the handle, last
  *  error, parent/ancestor/owner, visibility, styles, rectangle, what FindWindow/FindWindowEx/EnumWindows/
  *  EnumChildWindows see, whether sent, posted and broadcast messages arrive, ShowWindow, child windows,
- *  SetParent back to the desktop, and DestroyWindow.
- *    k98msgw                    (log k98msgw.log beside the EXE)
+ *  SetParent back to the desktop, and DestroyWindow. Then (second part) the style, size and client size of more
+ *  styles, sizes and extended styles, SetWindowLong on the style, which window FindWindowEx(NULL)/FindWindowEx(desktop)
+ *  return first when a top-level and a message-only window share the class, EnumThreadWindows.
+ *  Windows 98 SE faults in USER.EXE on message-only windows with WS_CHILD (GP fault at 0005:280E when one is created
+ *  with WS_CHILD or a child of one is destroyed): those cases only run with the argument "child", at the end.
+ *    k98msgw [child]            (log k98msgw.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i586 -mno-sse -mwindows -Wl,--subsystem,windows:4.0 -o k98msgw.exe k98msgw.c
  */
 #include <windows.h>
@@ -52,6 +56,100 @@ static BOOL CALLBACK enumf(HWND h, LPARAM l)
 	if (h == look_for)
 		found++;
 	return TRUE;
+}
+
+static int found_thread;
+static BOOL CALLBACK enumt(HWND h, LPARAM l)
+{
+	if (h == look_for)
+		found_thread++;
+	return TRUE;
+}
+
+static const char* which(HWND f, HWND a, HWND b)
+{
+	return f == a ? "message-only" : f == b ? "top-level" : f ? "other" : "NULL";
+}
+
+/* style, rectangle and client size of one window created with HWND_MESSAGE */
+static void one(DWORD ex, DWORD style, int x, int y, int cx, int cy)
+{
+	RECT r, c;
+	HWND h;
+	SetLastError(0);
+	h = CreateWindowExA(ex, "K98MW", "msgwin2", style, x, y, cx, cy, HWND_MESSAGE, NULL, GetModuleHandleA(0), NULL);
+	fprintf(g, "ex %08lx style %08lx %d,%d %dx%d: %s err %lu", ex, style, x, y, cx, cy, h ? "ok" : "NULL", GetLastError());
+	if (h) {
+		GetWindowRect(h, &r);
+		GetClientRect(h, &c);
+		fprintf(g, " -> style %08lx ex %08lx rect %ld,%ld %ldx%ld client %ldx%ld parent %08lx", (DWORD) GetWindowLongA(h, GWL_STYLE),
+			(DWORD) GetWindowLongA(h, GWL_EXSTYLE), r.left, r.top, r.right - r.left, r.bottom - r.top, c.right, c.bottom,
+			(DWORD) GetParent(h));
+		DestroyWindow(h);
+	}
+	fprintf(g, "\n");
+}
+
+static void second_part(GETANCESTOR ga)
+{
+	HWND h, n, f;
+	LONG prev;
+	one(0, 0, 10, 20, 10, 10);
+	one(0, 0, 10, 20, 5000, 5000);
+	one(0, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT);
+	one(0, 0, CW_USEDEFAULT, 0, CW_USEDEFAULT, 0);
+	one(0, WS_POPUP, 10, 20, 100, 50);
+	one(0, WS_POPUP | WS_VISIBLE, 10, 20, 10, 10);
+	one(0, WS_POPUP | WS_THICKFRAME, 10, 20, 1, 1);
+	one(0, WS_POPUP | WS_CAPTION, 10, 20, 10, 10);
+	one(0, WS_POPUP | WS_BORDER, 10, 20, 10, 10);
+	one(0, WS_THICKFRAME, 10, 20, 10, 10);
+	one(WS_EX_TOOLWINDOW, 0, 10, 20, 10, 10);
+	one(WS_EX_APPWINDOW, 0, 10, 20, 100, 50);
+	one(WS_EX_STATICEDGE, WS_POPUP | WS_DLGFRAME, 10, 20, 100, 50);
+	one(WS_EX_DLGMODALFRAME, WS_POPUP, 10, 20, 100, 50);
+	one(WS_EX_TOPMOST, 0, 10, 20, 100, 50);
+	/* SetWindowLong on the style of a message-only window */
+	h = CreateWindowExA(0, "K98MW", "msgwin", 0, 10, 20, 100, 50, HWND_MESSAGE, NULL, GetModuleHandleA(0), NULL);
+	if (h) {
+		prev = SetWindowLongA(h, GWL_STYLE, WS_POPUP | WS_CLIPSIBLINGS);
+		fprintf(g, "SetWindowLong(style, WS_POPUP|WS_CLIPSIBLINGS) -> %08lx, now %08lx\n", (DWORD) prev,
+			(DWORD) GetWindowLongA(h, GWL_STYLE));
+		prev = SetWindowLongA(h, GWL_STYLE, WS_OVERLAPPEDWINDOW);
+		fprintf(g, "SetWindowLong(style, WS_OVERLAPPEDWINDOW) -> %08lx, now %08lx\n", (DWORD) prev,
+			(DWORD) GetWindowLongA(h, GWL_STYLE));
+		prev = SetWindowLongA(h, GWL_EXSTYLE, WS_EX_APPWINDOW);
+		fprintf(g, "SetWindowLong(exstyle, WS_EX_APPWINDOW) -> %08lx, now %08lx\n", (DWORD) prev,
+			(DWORD) GetWindowLongA(h, GWL_EXSTYLE));
+		look_for = h; found_thread = 0;
+		EnumThreadWindows(GetCurrentThreadId(), enumt, 0);
+		fprintf(g, "EnumThreadWindows sees it %d\n", found_thread);
+		/* a top-level window of the same class: which one does FindWindowEx give first? */
+		n = CreateWindowExA(0, "K98MW", "msgwin", WS_OVERLAPPEDWINDOW, 30, 30, 120, 60, NULL, NULL, GetModuleHandleA(0), NULL);
+		f = FindWindowExA(NULL, NULL, "K98MW", NULL);
+		fprintf(g, "both: FindWindowEx(NULL) first %s", which(f, h, n));
+		f = f ? FindWindowExA(NULL, f, "K98MW", NULL) : NULL;
+		fprintf(g, ", next %s", which(f, h, n));
+		f = f ? FindWindowExA(NULL, f, "K98MW", NULL) : NULL;
+		fprintf(g, ", next %s\n", which(f, h, n));
+		f = FindWindowExA(GetDesktopWindow(), NULL, "K98MW", NULL);
+		fprintf(g, "both: FindWindowEx(desktop) first %s", which(f, h, n));
+		f = f ? FindWindowExA(GetDesktopWindow(), f, "K98MW", NULL) : NULL;
+		fprintf(g, ", next %s\n", which(f, h, n));
+		f = FindWindowA("K98MW", NULL);
+		fprintf(g, "both: FindWindow(class) %s\n", which(f, h, n));
+		f = FindWindowA(NULL, "msgwin");
+		fprintf(g, "both: FindWindow(NULL, title) %s\n", which(f, h, n));
+		DestroyWindow(n);
+		f = FindWindowA(NULL, "msgwin");
+		fprintf(g, "FindWindow(NULL, title) %s\n", which(f, h, NULL));
+		f = FindWindowExA(NULL, NULL, NULL, "msgwin");
+		fprintf(g, "FindWindowEx(NULL, NULL, NULL, title) %s\n", which(f, h, NULL));
+		if (ga)
+			fprintf(g, "GetAncestor(PARENT) is desktop %d, its class found by FindWindow %d\n",
+				ga(h, GA_PARENT) == GetDesktopWindow(), ga(h, GA_PARENT) != NULL);
+		DestroyWindow(h);
+	}
 }
 
 static void pump(void)
@@ -107,7 +205,7 @@ static void describe(const char* what, HWND h, GETANCESTOR ga)
 		got_post, got_bcast_sent, got_bcast_posted);
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
 	char log[MAX_PATH], *s;
 	WNDCLASSA wc;
@@ -115,8 +213,10 @@ int main(void)
 	GETANCESTOR ga;
 	DWORD res;
 	int i;
-	static const DWORD styles[] = { 0, WS_OVERLAPPEDWINDOW, WS_VISIBLE | WS_OVERLAPPEDWINDOW, WS_CHILD, WS_CHILD | WS_VISIBLE,
-		WS_POPUP | WS_VISIBLE };
+	/* WS_CHILD last: 98 faults on it */
+	static const DWORD styles[] = { 0, WS_OVERLAPPEDWINDOW, WS_VISIBLE | WS_OVERLAPPEDWINDOW, WS_POPUP | WS_VISIBLE,
+		WS_CHILD, WS_CHILD | WS_VISIBLE };
+	int child = argc > 1 && !strcmp(argv[1], "child"), nstyles = child ? 6 : 4;
 	GetModuleFileNameA(0, log, MAX_PATH);
 	s = strrchr(log, '\\'); strcpy(s + 1, "k98msgw.log");
 	g = fopen(log, "w");
@@ -132,7 +232,7 @@ int main(void)
 	wc.lpszClassName = "K98MW";
 	RegisterClassA(&wc);
 
-	for (i = 0; i < (int) (sizeof(styles) / sizeof(styles[0])); i++) {
+	for (i = 0; i < 4; i++) {
 		char what[64];
 		SetLastError(0);
 		h = CreateWindowExA(0, "K98MW", "msgwin", styles[i], 10, 20, 100, 50, HWND_MESSAGE, NULL, wc.hInstance, NULL);
@@ -169,6 +269,16 @@ int main(void)
 	pump();
 	fprintf(g, "WM_SETTINGCHANGE broadcast reached the message-only window: %d\n", got_setting);
 	if (h) DestroyWindow(h);
+	second_part(ga);
+	for (i = 4; i < nstyles; i++) {
+		char what[64];
+		SetLastError(0);
+		h = CreateWindowExA(0, "K98MW", "msgwin", styles[i], 10, 20, 100, 50, HWND_MESSAGE, NULL, wc.hInstance, NULL);
+		sprintf(what, "CreateWindowEx(HWND_MESSAGE, style %08lx) err %lu", styles[i], GetLastError());
+		describe(what, h, ga);
+		if (h)
+			fprintf(g, "  DestroyWindow %d IsWindow after %d\n", DestroyWindow(h), IsWindow(h));
+	}
 	fprintf(g, "done\n");
 	fclose(g);
 	return 0;

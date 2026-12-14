@@ -28,6 +28,10 @@
 #include "../k95/k95.h"
 
 extern "C" HWND k95_create_message_window(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HMENU, HINSTANCE, LPVOID);
+/* win95 port: the style of message-only windows as Windows 98 shows it (k95/k95_user32.c) */
+extern "C" LONG k95_msgwnd_get(HWND, int, LONG);
+extern "C" DWORD k95_msgwnd_set(HWND, int, LONG*);
+extern "C" LONG k95_msgwnd_shown(int, LONG, DWORD);
 
 static CRITICAL_SECTION wndproc_cs;
 
@@ -93,6 +97,8 @@ LONG WINAPI GetWindowLongA_NEW(HWND hWnd, int nIndex)
 {
 	LONG ret = GetWindowLongA( hWnd, nIndex );
 	if (nIndex == GWL_EXSTYLE) ret = ret & ~WS_EX_UNICODE; //mask out our flag
+	if ((nIndex == GWL_STYLE || nIndex == GWL_EXSTYLE) && k95_is_win95())
+		ret = k95_msgwnd_get( hWnd, nIndex, ret );
 	return ret;
 }
 
@@ -107,6 +113,9 @@ LONG WINAPI SetWindowLongA_NEW(HWND hWnd, int nIndex, LONG dwNewLong)
 {
 	BOOL WasUnicode = FALSE;
 	LONG ret;
+	DWORD msgwnd = 0;
+	if ((nIndex == GWL_STYLE || nIndex == GWL_EXSTYLE) && k95_is_win95())
+		msgwnd = k95_msgwnd_set( hWnd, nIndex, &dwNewLong );
 	if ( nIndex == GWL_EXSTYLE )
 	{
 		WasUnicode = IsWindowUnicode_NEW( hWnd );
@@ -117,6 +126,8 @@ LONG WINAPI SetWindowLongA_NEW(HWND hWnd, int nIndex, LONG dwNewLong)
 		SetWindowUnicode( hWnd, TRUE ); //restore unicode flag if someone changed ExStyle
 	if ( nIndex == GWL_WNDPROC && ret )	
 		SetWindowUnicode( hWnd, FALSE ); //remove 'Unicode' flag
+	if ( msgwnd )
+		ret = k95_msgwnd_shown( nIndex, nIndex == GWL_EXSTYLE ? ret & ~WS_EX_UNICODE : ret, msgwnd );
 	return ret;
 }
 
