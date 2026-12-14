@@ -5,7 +5,9 @@
  *  such streams in their forms.
  *  Measured on 98 SE (COMCTL32 5.80): 0x0100, 0x0800, 0x1000 read (0x1000 without a mask moves the stream 2 bytes
  *  further), 0x0200, 0x0400, 0x4000, 0x8000 refused, 0x2000 read only for lists with a mask.
- *  Windows 95's COMCTL32 4.70 refuses 0x1000 and 0x2000; with KernelEx-95 it reads 0x1000 as 98 does.
+ *  Windows 95's COMCTL32 4.70 refuses 0x1000 and 0x2000; with KernelEx-95 it reads both as 98 does.
+ *  After the single bits: combinations (0x3000, 0x2800, 0x2100, 0x1800) with the stream position also after a
+ *  refusal (not measured on 98 yet).
  *  Build: i686-w64-mingw32-gcc -O2 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98il.exe k98il.c
  *         -lcomctl32 -lole32 -lgdi32
  */
@@ -18,7 +20,7 @@
 static BYTE* data;
 static DWORD len;
 
-static void try_read(const char* what, WORD set)
+static void try_read(const char* what, WORD set, int refusedpos)
 {
 	HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, len);
 	BYTE* p = (BYTE*) GlobalLock(g);
@@ -35,6 +37,8 @@ static void try_read(const char* what, WORD set)
 	zero.QuadPart = 0;
 	st->lpVtbl->Seek(st, zero, STREAM_SEEK_CUR, &pos);
 	printf("%-14s %s", what, il ? "read" : "refused");
+	if (!il && refusedpos)
+		printf(", stream at %lu of %lu", pos.LowPart, len);
 	if (il)
 	{
 		int cx = 0, cy = 0;
@@ -70,12 +74,21 @@ static int one_list(UINT create)
 	data = (BYTE*) GlobalLock(g);
 	printf("create %04x: stream %lu bytes, version %04x, flags %04x\n", create, len, *(WORD*) (data + 2),
 			*(WORD*) (data + 18));
-	try_read("  as written", 0);
+	try_read("  as written", 0, 0);
 	for (b = 8 ; b < 16 ; b++)
 	{
 		char what[16];
 		sprintf(what, "  flag 0x%04x", 1 << b);
-		try_read(what, (WORD) (1 << b));
+		try_read(what, (WORD) (1 << b), 0);
+	}
+	{
+		static const WORD combo[] = { 0x3000, 0x2800, 0x2100, 0x1800 };
+		for (b = 0 ; b < 4 ; b++)
+		{
+			char what[16];
+			sprintf(what, "  flags 0x%04x", combo[b]);
+			try_read(what, combo[b], 1);
+		}
 	}
 	GlobalUnlock(g);
 	st->lpVtbl->Release(st);

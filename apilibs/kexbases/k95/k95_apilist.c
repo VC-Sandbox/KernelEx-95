@@ -114,10 +114,14 @@ extern "C" void k95sym_ChangeDisplaySettingsExA(void) __asm__("_ChangeDisplaySet
 extern "C" void k95sym_CreateWindowExA(void) __asm__("_k95_CreateWindowExA@48");
 UNIMPL_FUNC(USER32_DrawMenuBarTemp, 5); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_EndMenu(void) __asm__("_k95_EndMenu@0");
+extern "C" void k95sym_EnumChildWindows(void) __asm__("_k95_EnumChildWindows@12");
 extern "C" void k95sym_EnumDisplayDevicesA(void) __asm__("_EnumDisplayDevicesA@16");
 extern "C" void k95sym_EnumDisplayMonitors(void) __asm__("_EnumDisplayMonitors@16");
 extern "C" void k95sym_EnumDisplaySettingsExA(void) __asm__("_EnumDisplaySettingsExA@16");
+extern "C" void k95sym_EnumThreadWindows(void) __asm__("_k95_EnumThreadWindows@12");
+extern "C" void k95sym_EnumWindows(void) __asm__("_k95_EnumWindows@8");
 extern "C" void k95sym_FindWindowA(void) __asm__("_k95_FindWindowA@8");
+extern "C" void k95sym_FindWindowExA(void) __asm__("_k95_FindWindowExA@16");
 extern "C" void k95sym_FlashWindowEx(void) __asm__("_FlashWindowEx@4");
 extern "C" void k95sym_GetAltTabInfo(void) __asm__("_GetAltTabInfo@20");
 extern "C" void k95sym_GetClipboardSequenceNumber(void) __asm__("_k95_GetClipboardSequenceNumber@0");
@@ -175,10 +179,14 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("CreateWindowExA", k95sym_CreateWindowExA),
 	DECL_API("DrawMenuBarTemp", USER32_DrawMenuBarTemp_stub),
 	DECL_API("EndMenu", k95sym_EndMenu),
+	DECL_API("EnumChildWindows", k95sym_EnumChildWindows),
 	DECL_API("EnumDisplayDevicesA", k95sym_EnumDisplayDevicesA),
 	DECL_API("EnumDisplayMonitors", k95sym_EnumDisplayMonitors),
 	DECL_API("EnumDisplaySettingsExA", k95sym_EnumDisplaySettingsExA),
+	DECL_API("EnumThreadWindows", k95sym_EnumThreadWindows),
+	DECL_API("EnumWindows", k95sym_EnumWindows),
 	DECL_API("FindWindowA", k95sym_FindWindowA),
+	DECL_API("FindWindowExA", k95sym_FindWindowExA),
 	DECL_API("FlashWindowEx", k95sym_FlashWindowEx),
 	DECL_API("GetAltTabInfo", k95sym_GetAltTabInfo),
 	DECL_API("GetClipboardSequenceNumber", k95sym_GetClipboardSequenceNumber),
@@ -227,7 +235,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("_SetProcessDefaultLayout", USER32__SetProcessDefaultLayout_stub),
 };
 /* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffofffffofffffffffffoffffffffffffffffffffffffffffffffff";
+static const char k95_user32_kinds[] = "fffffoffofffoooofffffffffffoffffffffffffffffffffffffffffffffff";
 
 UNIMPL_FUNC(GDI32_ColorCorrectPalette, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(GDI32_EnableEUDC, 0x01); /* as on Windows 98 */
@@ -301,6 +309,11 @@ UNIMPL_FUNC(ADVAPI32_LookupSecurityDescriptorPartsA, 0xe7); /* as on Windows 98 
 UNIMPL_FUNC(ADVAPI32_LookupSecurityDescriptorPartsW, 0xe7); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmA, 0x03); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmW, 0x03); /* as on Windows 98 */
+extern "C" void k95sym_RegDeleteValueA(void) __asm__("_k95_RegDeleteValueA@8");
+extern "C" void k95sym_RegEnumValueA(void) __asm__("_k95_RegEnumValueA@32");
+extern "C" void k95sym_RegQueryInfoKeyA(void) __asm__("_k95_RegQueryInfoKeyA@48");
+extern "C" void k95sym_RegQueryValueExA(void) __asm__("_k95_RegQueryValueExA@24");
+extern "C" void k95sym_RegSetValueA(void) __asm__("_k95_RegSetValueA@20");
 UNIMPL_FUNC(ADVAPI32_SetEntriesInAccessListA, 0xe6); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_SetEntriesInAccessListW, 0xe6); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_SetEntriesInAclA, 0xe4); /* as on Windows 98 */
@@ -374,6 +387,11 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("LookupSecurityDescriptorPartsW", ADVAPI32_LookupSecurityDescriptorPartsW_stub),
 	DECL_API("ObjectDeleteAuditAlarmA", ADVAPI32_ObjectDeleteAuditAlarmA_stub),
 	DECL_API("ObjectDeleteAuditAlarmW", ADVAPI32_ObjectDeleteAuditAlarmW_stub),
+	DECL_API("RegDeleteValueA", k95sym_RegDeleteValueA),
+	DECL_API("RegEnumValueA", k95sym_RegEnumValueA),
+	DECL_API("RegQueryInfoKeyA", k95sym_RegQueryInfoKeyA),
+	DECL_API("RegQueryValueExA", k95sym_RegQueryValueExA),
+	DECL_API("RegSetValueA", k95sym_RegSetValueA),
 	DECL_API("SetEntriesInAccessListA", ADVAPI32_SetEntriesInAccessListA_stub),
 	DECL_API("SetEntriesInAccessListW", ADVAPI32_SetEntriesInAccessListW_stub),
 	DECL_API("SetEntriesInAclA", ADVAPI32_SetEntriesInAclA_stub),
@@ -391,7 +409,7 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("TrusteeAccessToObjectW", ADVAPI32_TrusteeAccessToObjectW_stub),
 };
 /* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffoffffffffffffffffffffffffffffffffffffffffffff";
+static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffooooofffffffffffffff";
 
 UNIMPL_FUNC(SHELL32_Control_RunDLLA, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(SHELL32_Control_RunDLLW, 4); /* real on Windows 98 - not implemented on 95 */
@@ -1954,9 +1972,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[905];
-apilib_named_api k95_kept_apis[905];
-extern "C" const int k95_kept_apis_size = 905;
+extern "C" apilib_named_api k95_kept_apis[914];
+apilib_named_api k95_kept_apis[914];
+extern "C" const int k95_kept_apis_size = 914;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2007,10 +2025,14 @@ extern "C" const int k95_kept_apis_size = 905;
  *   USER32.CreateWindowExA: k95/*.c
  *   USER32.DrawMenuBarTemp: not implemented on 95
  *   USER32.EndMenu: k95/*.c
+ *   USER32.EnumChildWindows: k95/*.c
  *   USER32.EnumDisplayDevicesA: k95imp.c
  *   USER32.EnumDisplayMonitors: k95imp.c
  *   USER32.EnumDisplaySettingsExA: k95imp.c
+ *   USER32.EnumThreadWindows: k95/*.c
+ *   USER32.EnumWindows: k95/*.c
  *   USER32.FindWindowA: k95/*.c
+ *   USER32.FindWindowExA: k95/*.c
  *   USER32.FlashWindowEx: k95imp.c
  *   USER32.GetAltTabInfo: k95imp.c
  *   USER32.GetClipboardSequenceNumber: k95/*.c
@@ -2057,6 +2079,11 @@ extern "C" const int k95_kept_apis_size = 905;
  *   ADVAPI32.CryptGetDefaultProviderA: k95/*.c
  *   ADVAPI32.CryptReleaseContext: k95/*.c
  *   ADVAPI32.CryptSetProviderExA: k95/*.c
+ *   ADVAPI32.RegDeleteValueA: k95/*.c
+ *   ADVAPI32.RegEnumValueA: k95/*.c
+ *   ADVAPI32.RegQueryInfoKeyA: k95/*.c
+ *   ADVAPI32.RegQueryValueExA: k95/*.c
+ *   ADVAPI32.RegSetValueA: k95/*.c
  *   SHELL32.Control_FillCache_RunDLLA: left out (no argument count)
  *   SHELL32.Control_FillCache_RunDLLW: left out (no argument count)
  *   SHELL32.Control_RunDLLA: not implemented on 95

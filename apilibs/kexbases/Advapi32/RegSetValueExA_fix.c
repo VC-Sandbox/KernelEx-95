@@ -22,6 +22,9 @@
 #include <windows.h>
 #include "../k95/k95.h"
 
+/* win95 port: typed default values (k95/k95_regdef.c) */
+extern "C" LONG k95_reg_set_default(HKEY, LPCSTR, DWORD, DWORD, CONST BYTE*, DWORD);
+
 /* MAKE_EXPORT RegSetValueExA_fix=RegSetValueExA */
 LONG WINAPI RegSetValueExA_fix(
 	HKEY hKey,
@@ -44,6 +47,9 @@ LONG WINAPI RegSetValueExA_fix(
 	 * an empty value (measured with verify/k98regv.c). Opera 12's setup writes its OpenWithProgIDs values so. */
 	else if (!lpData && k95_is_win95())
 		lpData = (CONST BYTE*) "";
+	/* Windows 95 keeps only a string as a key's default value; 98 stores any type there (k95/k95_regdef.c) */
+	if ((!lpValueName || !lpValueName[0]) && k95_is_win95())
+		return k95_reg_set_default(hKey, lpValueName, Reserved, dwType, lpData, cbData);
 	
 	return RegSetValueExA(hKey, lpValueName, Reserved, dwType, lpData, cbData);
 }
