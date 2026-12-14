@@ -1,7 +1,7 @@
 /*
  *  k98dx9 - DirectX 9.0c runtime check (GPL v2): with Microsoft's DirectX 9.0c installed, loads and creates the
  *  main objects - Direct3D 9 (adapters, identifier, display mode, HAL caps, a windowed HAL device), Direct3D 8,
- *  DirectDraw 7, DirectSound 8, DirectInput 8, D3DX 9 (D3DXCheckVersion of d3dx9_24..30) - and writes the results
+ *  DirectDraw 7, DirectSound 8 (a secondary buffer played for half a second), DirectInput 8, D3DX 9 (D3DXCheckVersion of d3dx9_24..30) - and writes the results
  *  to C:\K98DX9.LOG (or argv[1]). Driver names and caps are each machine's own.
  *  Windows 95 has no DirectX 9 of its own: Microsoft's October 2006 runtime (the last for Windows 98/ME) refuses 95
  *  ("This package is not supported on this Operating System"); see WIN95.md for installing it with KernelEx.
@@ -111,9 +111,45 @@ int main(int argc, char** argv)
 		HRESULT (WINAPI *dsc)(LPCGUID, LPDIRECTSOUND8*, LPUNKNOWN) = (void*) proc("dsound.dll", "DirectSoundCreate8");
 		LPDIRECTSOUND8 ds = NULL;
 		HRESULT hr = dsc ? dsc(NULL, &ds, NULL) : E_FAIL;
-		fprintf(f, "DirectSoundCreate8 %08lx (no sound card: 88780078 DSERR_NODRIVER)\n", hr);
+		fprintf(f, "DirectSoundCreate8 %08lx%s\n", hr, hr == DSERR_NODRIVER ? " DSERR_NODRIVER (no sound card)" : "");
 		if (ds)
+		{	/* a secondary buffer with a 440 Hz tone: play it for half a second */
+			HWND w = CreateWindowA("STATIC", "k98dx9", WS_POPUP, 0, 0, 1, 1, NULL, NULL, NULL, NULL);
+			WAVEFORMATEX wf = { WAVE_FORMAT_PCM, 1, 22050, 44100, 2, 16, 0 };
+			DSBUFFERDESC bd;
+			LPDIRECTSOUNDBUFFER b = NULL;
+			hr = IDirectSound8_SetCooperativeLevel(ds, w, DSSCL_PRIORITY);
+			fprintf(f, "  SetCooperativeLevel %08lx\n", hr);
+			ZeroMemory(&bd, sizeof(bd));
+			bd.dwSize = sizeof(bd);
+			bd.dwFlags = DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_GLOBALFOCUS;
+			bd.dwBufferBytes = 44100;
+			bd.lpwfxFormat = &wf;
+			hr = IDirectSound8_CreateSoundBuffer(ds, &bd, &b, NULL);
+			fprintf(f, "  CreateSoundBuffer %08lx\n", hr);
+			if (b)
+			{
+				void* p1; void* p2; DWORD n1, n2, play = 0, write = 0, i;
+				hr = IDirectSoundBuffer_Lock(b, 0, 44100, &p1, &n1, &p2, &n2, 0);
+				fprintf(f, "  Lock %08lx (%lu bytes)\n", hr, n1);
+				if (SUCCEEDED(hr))
+				{
+					for (i = 0; i < n1 / 2; i++)	/* triangle wave, 440 Hz */
+						((short*) p1)[i] = (short) ((((i * 440 * 4) / 22050) % 4 < 2 ? (int) ((i * 440 * 4 * 8000 / 22050) % 16000) - 8000 : 8000 - (int) ((i * 440 * 4 * 8000 / 22050) % 16000)));
+					IDirectSoundBuffer_Unlock(b, p1, n1, p2, n2);
+				}
+				hr = IDirectSoundBuffer_Play(b, 0, 0, 0);
+				fprintf(f, "  Play %08lx\n", hr);
+				Sleep(500);
+				hr = IDirectSoundBuffer_GetCurrentPosition(b, &play, &write);
+				fprintf(f, "  GetCurrentPosition %08lx, moved %s\n", hr, play > 0 ? "yes" : "no");
+				hr = IDirectSoundBuffer_Stop(b);
+				fprintf(f, "  Stop %08lx\n", hr);
+				IDirectSoundBuffer_Release(b);
+			}
 			IDirectSound8_Release(ds);
+			DestroyWindow(w);
+		}
 	}
 	{	/* DirectInput 8 */
 		HRESULT (WINAPI *dic)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN) = (void*) proc("dinput8.dll", "DirectInput8Create");
