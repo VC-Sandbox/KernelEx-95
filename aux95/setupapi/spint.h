@@ -22,6 +22,12 @@ BOOL out_w(const char* s, PWSTR buf, DWORD size, PDWORD req);
 /* a multi-string (double zero at the end) to a buffer; size in characters, req as for out_a */
 BOOL out_multi_a(const char* s, PSTR buf, DWORD size, PDWORD req);
 BOOL out_multi_w(const char* s, PWSTR buf, DWORD size, PDWORD req);
+/* the same for the Setup* INF functions: a NULL buffer asks for the size and succeeds; keep: the error code stays
+   as it was on success (else cleared) */
+BOOL outq_a(const char* s, PSTR buf, DWORD size, PDWORD req, BOOL keep);
+BOOL outq_w(const char* s, PWSTR buf, DWORD size, PDWORD req, BOOL keep);
+BOOL outq_multi_a(const char* s, PSTR buf, DWORD size, PDWORD req, BOOL keep);
+BOOL outq_multi_w(const char* s, PWSTR buf, DWORD size, PDWORD req, BOOL keep);
 DWORD multi_len(const char* s);           /* characters including the final zero */
 char* multi_w2a(LPCWSTR w);
 
@@ -39,6 +45,8 @@ typedef struct inf_file
 	DWORD style;                    /* INF_STYLE_WIN4 or INF_STYLE_OLDNT */
 	struct dirid { DWORD id; char* path; } *dirids;   /* SetupSetDirectoryId */
 	int ndirids;
+	DWORD synerr;                   /* the first syntax error (0: none) and its line, see inf_read */
+	UINT synline;
 } inf_file;
 
 inf_file* to_inf(HINF h);
@@ -48,8 +56,13 @@ const char* line_field(inf_line* l, DWORD i);     /* 0: the key, 1..: the fields
 inf_line* ctx_line(PINFCONTEXT c);
 /* the value (field 1) of "key = value" in a section, or NULL */
 const char* inf_value(inf_file* f, const char* section, const char* key);
-/* a file read and parsed alone (no INF folder search), NULL with the last error set */
+/* a file read and parsed alone (no INF folder search), NULL with the last error set (a syntax error: its line number
+   in *errline when errline is not NULL, else 0) */
 inf_file* inf_load(const char* path);
+inf_file* inf_load_ex(const char* path, UINT* errline);
+/* the same, but a file with a syntax error is returned too (synerr/synline set): Windows 98 SE checks the style
+   before the syntax, and lists such files by their style */
+inf_file* inf_read(const char* path);
 void inf_free(inf_file* f);
 
 HINF WINAPI x95_SetupOpenInfFileA(PCSTR FileName, PCSTR InfClass, DWORD InfStyle, PUINT ErrorLine);

@@ -125,6 +125,78 @@ BOOL out_multi_w(const char* s, PWSTR buf, DWORD size, PDWORD req)
 	return TRUE;
 }
 
+/* The Setup* INF functions (not the SetupDi* ones) take a NULL buffer as a request for the size alone: TRUE with
+   *req set, whatever the size argument (Windows 98 SE, measured: verify/k98dev.c [INF buffers]). keep: leave the error
+   code as it was on success, as 98 SE's SetupGetLineText, SetupGetMultiSzField, SetupQueryInfFileInformation and
+   SetupGetInfFileList do; the others clear it. */
+BOOL outq_a(const char* s, PSTR buf, DWORD size, PDWORD req, BOOL keep)
+{
+	DWORD e = GetLastError();
+	BOOL r;
+	if (!buf)
+	{
+		if (req)
+			*req = lstrlenA(s) + 1;
+		SetLastError(keep ? e : NO_ERROR);
+		return TRUE;
+	}
+	r = out_a(s, buf, size, req);
+	if (r && keep)
+		SetLastError(e);
+	return r;
+}
+
+BOOL outq_w(const char* s, PWSTR buf, DWORD size, PDWORD req, BOOL keep)
+{
+	DWORD e = GetLastError();
+	BOOL r;
+	if (!buf)
+	{
+		if (req)
+			*req = MultiByteToWideChar(CP_ACP, 0, s, -1, NULL, 0);
+		SetLastError(keep ? e : NO_ERROR);
+		return TRUE;
+	}
+	r = out_w(s, buf, size, req);
+	if (r && keep)
+		SetLastError(e);
+	return r;
+}
+
+BOOL outq_multi_a(const char* s, PSTR buf, DWORD size, PDWORD req, BOOL keep)
+{
+	DWORD e = GetLastError();
+	BOOL r;
+	if (!buf)
+	{
+		if (req)
+			*req = multi_len(s);
+		SetLastError(keep ? e : NO_ERROR);
+		return TRUE;
+	}
+	r = out_multi_a(s, buf, size, req);
+	if (r && keep)
+		SetLastError(e);
+	return r;
+}
+
+BOOL outq_multi_w(const char* s, PWSTR buf, DWORD size, PDWORD req, BOOL keep)
+{
+	DWORD e = GetLastError();
+	BOOL r;
+	if (!buf)
+	{
+		if (req)
+			*req = MultiByteToWideChar(CP_ACP, 0, s, multi_len(s), NULL, 0);
+		SetLastError(keep ? e : NO_ERROR);
+		return TRUE;
+	}
+	r = out_multi_w(s, buf, size, req);
+	if (r && keep)
+		SetLastError(e);
+	return r;
+}
+
 /* a CONFIGRET as the SETUPAPI error code (the meaning of each CR_ code) */
 DWORD cr_to_error(CONFIGRET cr, DWORD def)
 {
@@ -629,8 +701,16 @@ static BOOL inf_class(const char* InfName, GUID* g, char* name, DWORD size)
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	if (!(f = inf_load(InfName)))
+	if (!(f = inf_read(InfName)))
 		return FALSE;
+	if (f->style != INF_STYLE_WIN4 || f->synerr)
+	{
+		/* Windows 98 SE (measured): the style first, then syntax errors */
+		DWORD e = f->style != INF_STYLE_WIN4 ? ERROR_WRONG_INF_STYLE : f->synerr;
+		inf_free(f);
+		SetLastError(e);
+		return FALSE;
+	}
 	cg = inf_value(f, "Version", "ClassGUID");
 	cn = inf_value(f, "Version", "Class");
 	memset(g, 0, sizeof(*g));
@@ -650,8 +730,8 @@ static BOOL inf_class(const char* InfName, GUID* g, char* name, DWORD size)
 		class_guid_of(cn, g);
 	}
 	inf_free(f);
-	if (!ok)
-		SetLastError(ERROR_INVALID_CLASS);
+	if (!ok)        /* no Class or ClassGUID at all: ERROR_NO_ASSOCIATED_CLASS (Windows 98 SE, measured) */
+		SetLastError(cg ? ERROR_INVALID_CLASS : ERROR_NO_ASSOCIATED_CLASS);
 	return ok;
 }
 

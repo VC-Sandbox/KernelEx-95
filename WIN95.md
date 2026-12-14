@@ -257,6 +257,30 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     error code), SetupDiGetActualSectionToInstall (9x: no .NT decorations, the INF not looked at, NULL name "",
     NULL buffer gives the size). Where the two settings disagree (SetupGetFieldCount, SetupGetStringField,
     SetupGetIntField, SetupGetTargetPath and SetupOpenAppendInfFile with NULL) nothing was changed;
+  - INF styles, syntax, sources and size requests (found in a second review, measured the same way with both of
+    wine's version settings agreeing, `verify/k98dev.c` [INF styles, syntax, sources, NULL buffers]; were wrong
+    before): a file with a [Version] Signature of $Chicago$, $Windows NT$ or $Windows 95$ is WIN4, any other OLDNT;
+    SetupOpenInfFile refuses a file of a style not asked for with ERROR_WRONG_INF_STYLE (InfStyle 0 refuses all),
+    then reports syntax errors with their line in *ErrorLine: a line before the first section
+    (ERROR_EXPECTED_SECTION_NAME), a section line without "]" (ERROR_BAD_SECTION_NAME_LINE); an empty (0-byte) file
+    is ERROR_FILE_INVALID, Ctrl+Z ends the text; *ErrorLine is written only when the call fails.
+    SetupOpenAppendInfFile appends only WIN4 files (else ERROR_WRONG_INF_STYLE) and nothing to an OLDNT INF
+    (ERROR_INVALID_PARAMETER); SetupDiGetINFClass refuses OLDNT files (ERROR_WRONG_INF_STYLE) and answers
+    ERROR_NO_ASSOCIATED_CLASS for an INF without Class/ClassGUID; SetupGetInfFileList lists files by style even
+    with a syntax error. SetupGetSourceFileLocation and SetupGetSourceFileSize look up the first field of a copy
+    line (the destination name), the section form stops at the first file not found (ERROR_LINE_NOT_FOUND, the sum
+    so far stored); SetupGetSourceInfo for a disk not in [SourceDisksNames] gives an empty path and tag file
+    (TRUE) but no description. A NULL buffer is a size request that succeeds (TRUE, *RequiredSize set, any size
+    argument) in SetupGetStringField, SetupGetLineText, SetupGetMultiSzField, SetupGetBinaryField,
+    SetupGetTargetPath, SetupGetSourceFileLocation, SetupGetSourceInfo, SetupGetInfInformation,
+    SetupQueryInfFileInformation, SetupQueryInfVersionInformation and SetupGetInfFileList (they failed with
+    ERROR_INSUFFICIENT_BUFFER here before, which broke the usual two-call pattern); the SetupDi* functions keep
+    failing with ERROR_INSUFFICIENT_BUFFER, as on 98 SE. SetupQueryInfVersionInformation without a key returns
+    "key\0value\0...\0" (was "key=value"). SetupGetStringField for a field past the end fails with NO_ERROR. The
+    error code left after success follows 98 SE where measured (cleared by SetupGetStringField, SetupGetTargetPath,
+    SetupGetSourceFileLocation/Info, SetupQueryInfVersionInformation, SetupGetLineText by section and key; left as
+    it was by SetupGetLineText with a context, SetupGetMultiSzField, SetupGetBinaryField,
+    SetupQueryInfFileInformation, SetupGetInfFileList, SetupGetInfInformation);
   - file logs (were stubs): SetupInitializeFileLog, SetupLogFile, SetupQueryFileLog, SetupRemoveFileLogEntry,
     SetupTerminateFileLog. The log is an INI file written as 98 SE writes it - `target=source,checksum,,tag,
     "description"` (checksum in lower-case hex, OtherInfo dropped) - and read back as 98 SE reads it (field n of
@@ -273,6 +297,18 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   ERROR_CALL_NOT_IMPLEMENTED whatever the arguments; `verify/k98dev.c` logs four with valid arguments); KernelEx's
   implements them, as it did before - a deliberate superset, to be decided separately. 98 SE crashes on a NULL queue in
   SetupQueueDelete/Rename/DeleteSection, SetupCommitFileQueue and SetupCloseFileQueue; these fail cleanly here.
+  Measured under wine and not followed (yet): (1) directory IDs - 98 SE's SETUPAPI does not use the Windows 9x
+  SETUPX IDs this DLL uses (12 IOSUBSYS, 13 COMMAND, 22 VMM32, 16384+CSIDL): it gave <system>\DRIVERS for 12,
+  <system>\unknown for 13, 22, 16384+CSIDL and any unknown ID (TRUE), lower-case help, fonts, viewers, color, and
+  <system>\spool, <system>\spool\drivers\win40, <system>\spool\prtprocs\win40 for 51, 52, 55, <Windows>\system
+  for 50, the user profile for 53. Which base directory it uses on a real 98 (GetSystemDirectory = SYSTEM, or
+  SYSTEM32) cannot be told under wine (both are system32 there, and the DLL builds its table when it loads), so
+  nothing was changed: `verify/k98dev.c` logs these lines (SetupGetTargetPathA(Dnn)) for a run on real 98 SE.
+  (2) After SetupOpenAppendInfFile, 98 SE's contexts for lines of an appended file carry that file as CurrentInf
+  and the line number within it; this DLL joins the lines into one list (same Inf, running line numbers) - the
+  lines, counts, texts and lookups are the same, only the INFCONTEXT fields differ. (3) SP_INF_INFORMATION's
+  VersionData is laid out differently (98 SE needs about 20% more bytes); its contents are only read through
+  SetupQueryInf*Information, which answer the same.
   Still stubs (ERROR_CALL_NOT_IMPLEMENTED): driver lists and driver selection (SetupDiBuildDriverInfoList & co.,
   no INF search), SetupDiCallClassInstaller and the class installer/wizard/property sheet functions, class icons
   and image lists (98 SE's come from its own resources), removing/changing devices (SetupDiRemoveDevice,
@@ -357,7 +393,7 @@ with this build:
 | `verify/k98aux.c` (the DLLs 95 lacks) | all load | all load (KernelEx's aux95 DLLs) |
 | `verify/k98iph.c` (IPHLPAPI) | reference | the same tables and parameters; interface numbers are each stack's own |
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
-| `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. The sections added since (machine names, argument counts, adding to sets, more INF, files and queues, argument checks, file logs, SetupCopyOEMInf, helpers) are not yet run on 98 or 95. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32) |
+| `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. The sections added since (machine names, argument counts, adding to sets, more INF, files and queues, argument checks, file logs, SetupCopyOEMInf, helpers) are not yet run on 98 or 95. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |
 | `verify/k98kn.c` (KernelEx-served DLLs vs the program's own copy, own and current folder) | reference | identical |

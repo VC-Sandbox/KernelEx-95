@@ -214,7 +214,7 @@ X95 BOOL WINAPI x95_SetupGetTargetPathA(HINF InfHandle, PINFCONTEXT InfContext, 
 		SetLastError(ERROR_INVALID_DATA);
 		return FALSE;
 	}
-	return out_a(path, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	return outq_a(path, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 X95 BOOL WINAPI x95_SetupGetTargetPathW(HINF InfHandle, PINFCONTEXT InfContext, PCWSTR Section, PWSTR ReturnBuffer,
@@ -223,7 +223,7 @@ X95 BOOL WINAPI x95_SetupGetTargetPathW(HINF InfHandle, PINFCONTEXT InfContext, 
 	char path[MAX_PATH], *s = w2a(Section);
 	BOOL r = x95_SetupGetTargetPathA(InfHandle, InfContext, s, path, sizeof(path), NULL);
 	xfree(s);
-	return r && out_w(path, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	return r && outq_w(path, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 static BOOL set_directory_id(HINF InfHandle, DWORD Id, const char* Directory)
@@ -396,11 +396,11 @@ BOOL source_location(inf_file* f, const char* file, UINT* id, char* subdir, DWOR
 	return TRUE;
 }
 
-/* the source file of a copy line "destination[,source[,temporary[,flags]]]" */
-static const char* copy_source(inf_line* l)
+/* the file SetupGetSourceFileLocation and SetupGetSourceFileSize look up for a line of a copy section
+   "destination[,source[,temporary[,flags]]]": Windows 98 SE takes the first field, the destination name, even when a
+   source name follows (measured: verify/k98dev.c [INF sources]) */
+static const char* copy_line_file(inf_line* l)
 {
-	if (l->nfields > 1 && l->fields[1][0])
-		return l->fields[1];
 	return l->nfields ? l->fields[0] : l->key;
 }
 
@@ -429,14 +429,14 @@ X95 BOOL WINAPI x95_SetupGetSourceFileLocationA(HINF InfHandle, PINFCONTEXT InfC
 			SetLastError(ERROR_INVALID_PARAMETER);
 			return FALSE;
 		}
-		FileName = copy_source(l);
+		FileName = copy_line_file(l);
 	}
 	if (!FileName || !source_location(f, FileName, SourceId, sub, sizeof(sub)))
 	{
 		SetLastError(ERROR_LINE_NOT_FOUND);
 		return FALSE;
 	}
-	return out_a(sub, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	return outq_a(sub, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 X95 BOOL WINAPI x95_SetupGetSourceFileLocationW(HINF InfHandle, PINFCONTEXT InfContext, PCWSTR FileName, PUINT SourceId,
@@ -445,7 +445,7 @@ X95 BOOL WINAPI x95_SetupGetSourceFileLocationW(HINF InfHandle, PINFCONTEXT InfC
 	char sub[MAX_PATH], *n = w2a(FileName);
 	BOOL r = x95_SetupGetSourceFileLocationA(InfHandle, InfContext, n, SourceId, sub, sizeof(sub), NULL);
 	xfree(n);
-	return r && out_w(sub, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	return r && outq_w(sub, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 /* [SourceDisksNames]: "diskid = description, tagfile, unused, path" */
@@ -471,6 +471,14 @@ BOOL source_info(inf_file* f, UINT id, DWORD what, char* out, DWORD size)
 			return TRUE;
 		}
 	}
+	/* Windows 98 SE (measured): a disk not listed has an empty path and tag file (ERROR_LINE_NOT_FOUND left as the
+	   error code), but no description */
+	if (what != SRCINFO_DESCRIPTION)
+	{
+		lstrcpynA(out, "", size);
+		SetLastError(ERROR_LINE_NOT_FOUND);
+		return TRUE;
+	}
 	SetLastError(ERROR_LINE_NOT_FOUND);
 	return FALSE;
 }
@@ -486,7 +494,10 @@ X95 BOOL WINAPI x95_SetupGetSourceInfoA(HINF InfHandle, UINT SourceId, UINT Info
 		SetLastError(InfHandle ? ERROR_INVALID_HANDLE : ERROR_LINE_NOT_FOUND);
 		return FALSE;
 	}
-	return source_info(f, SourceId, InfoDesired, s, sizeof(s)) && out_a(s, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	SetLastError(NO_ERROR);
+	if (!source_info(f, SourceId, InfoDesired, s, sizeof(s)))
+		return FALSE;
+	return outq_a(s, ReturnBuffer, ReturnBufferSize, RequiredSize, GetLastError() == ERROR_LINE_NOT_FOUND);
 }
 
 X95 BOOL WINAPI x95_SetupGetSourceInfoW(HINF InfHandle, UINT SourceId, UINT InfoDesired, PWSTR ReturnBuffer,
@@ -499,7 +510,10 @@ X95 BOOL WINAPI x95_SetupGetSourceInfoW(HINF InfHandle, UINT SourceId, UINT Info
 		SetLastError(ERROR_INVALID_HANDLE);
 		return FALSE;
 	}
-	return source_info(f, SourceId, InfoDesired, s, sizeof(s)) && out_w(s, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	SetLastError(NO_ERROR);
+	if (!source_info(f, SourceId, InfoDesired, s, sizeof(s)))
+		return FALSE;
+	return outq_w(s, ReturnBuffer, ReturnBufferSize, RequiredSize, GetLastError() == ERROR_LINE_NOT_FOUND);
 }
 
 static BOOL file_size_of(inf_file* f, const char* file, DWORD* size)
@@ -537,8 +551,9 @@ X95 BOOL WINAPI x95_SetupGetSourceFileSizeA(HINF InfHandle, PINFCONTEXT InfConte
 		}
 		for (i = 0 ; i < s->n ; i++)
 		{
-			if (!file_size_of(f, copy_source(&s->lines[i]), &sz))
+			if (!file_size_of(f, copy_line_file(&s->lines[i]), &sz))
 			{
+				*FileSize = total;      /* the sum so far stays (Windows 98 SE, measured) */
 				SetLastError(ERROR_LINE_NOT_FOUND);
 				return FALSE;
 			}
@@ -555,7 +570,7 @@ X95 BOOL WINAPI x95_SetupGetSourceFileSizeA(HINF InfHandle, PINFCONTEXT InfConte
 				SetLastError(ERROR_INVALID_PARAMETER);
 				return FALSE;
 			}
-			FileName = copy_source(l);
+			FileName = copy_line_file(l);
 		}
 		if (!FileName || !file_size_of(f, FileName, &sz))
 		{
@@ -667,7 +682,7 @@ static BOOL get_inf_information(LPCVOID InfSpec, DWORD SearchControl, PSP_INF_IN
 	char path[MAX_PATH];
 	char** files;
 	int nfiles, i;
-	DWORD need, style, n;
+	DWORD need, style, n, e = GetLastError();
 	inf_file* f = NULL;
 	if (!InfSpec || SearchControl < INFINFO_INF_SPEC_IS_HINF || SearchControl > INFINFO_INF_PATH_LIST_SEARCH)
 	{
@@ -699,6 +714,9 @@ static BOOL get_inf_information(LPCVOID InfSpec, DWORD SearchControl, PSP_INF_IN
 			return FALSE;
 		style = f->style;
 		inf_free(f);
+		/* what Windows 98 SE leaves as the error code after reading a file (measured; it looks for the
+		   [Version] signature) */
+		e = style == INF_STYLE_WIN4 ? NO_ERROR : ERROR_LINE_NOT_FOUND;
 		f = NULL;
 		files = (char**) xalloc(sizeof(char*));
 		files[0] = path;
@@ -718,12 +736,13 @@ static BOOL get_inf_information(LPCVOID InfSpec, DWORD SearchControl, PSP_INF_IN
 	}
 	if (!f)
 		xfree(files);
-	if (!ReturnBuffer || ReturnBufferSize < need)
+	/* Windows 98 SE (measured): a NULL buffer asks for the size (TRUE); success leaves the error code as it was */
+	if (ReturnBuffer && ReturnBufferSize < need)
 	{
 		SetLastError(ERROR_INSUFFICIENT_BUFFER);
 		return FALSE;
 	}
-	SetLastError(NO_ERROR);
+	SetLastError(e);
 	return TRUE;
 }
 
@@ -768,7 +787,7 @@ X95 BOOL WINAPI x95_SetupQueryInfFileInformationA(PSP_INF_INFORMATION InfInforma
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	return out_a(p, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	return outq_a(p, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
 }
 
 X95 BOOL WINAPI x95_SetupQueryInfFileInformationW(PSP_INF_INFORMATION InfInformation, UINT InfIndex, PWSTR ReturnBuffer,
@@ -780,10 +799,11 @@ X95 BOOL WINAPI x95_SetupQueryInfFileInformationW(PSP_INF_INFORMATION InfInforma
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	return out_w(p, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	return outq_w(p, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
 }
 
-/* one key's value; without a key all of them as a multi-string "key=value" */
+/* one key's value; without a key all of them as a multi-string of keys and values, "key\0value\0...\0" (Windows 98
+   SE, measured) */
 static char* version_value(PSP_INF_INFORMATION info, UINT index, const char* key, BOOL* multi)
 {
 	const char* p = info ? inf_entry(info, index) : NULL;
@@ -803,10 +823,18 @@ static char* version_value(PSP_INF_INFORMATION info, UINT index, const char* key
 			return xstrdup(v);
 		if (!key)
 		{
-			DWORD l = lstrlenA(p) + lstrlenA(v) + 2;
-			all = (char*) xrealloc(all, n + l + 1);
-			sprintf(all + n, "%s=%s", p, v);
-			n += l;
+			DWORD lk = lstrlenA(p) + 1, lv = lstrlenA(v) + 1;
+			char* na = (char*) xrealloc(all, n + lk + lv + 1);
+			if (!na)
+			{
+				xfree(all);
+				SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+				return NULL;
+			}
+			all = na;
+			memcpy(all + n, p, lk);
+			memcpy(all + n + lk, v, lv);
+			n += lk + lv;
 			all[n] = 0;
 		}
 		p = v + lstrlenA(v) + 1;
@@ -824,7 +852,8 @@ X95 BOOL WINAPI x95_SetupQueryInfVersionInformationA(PSP_INF_INFORMATION InfInfo
 	char* v = version_value(InfInformation, InfIndex, Key, &multi);
 	if (!v)
 		return FALSE;
-	r = multi ? out_multi_a(v, ReturnBuffer, ReturnBufferSize, RequiredSize) : out_a(v, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	r = multi ? outq_multi_a(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE) :
+			outq_a(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 	xfree(v);
 	return r;
 }
@@ -837,7 +866,8 @@ X95 BOOL WINAPI x95_SetupQueryInfVersionInformationW(PSP_INF_INFORMATION InfInfo
 	xfree(k);
 	if (!v)
 		return FALSE;
-	r = multi ? out_multi_w(v, ReturnBuffer, ReturnBufferSize, RequiredSize) : out_w(v, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	r = multi ? outq_multi_w(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE) :
+			outq_w(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 	xfree(v);
 	return r;
 }
@@ -871,7 +901,7 @@ static char* inf_file_list(const char* dir, DWORD styles)
 			continue;
 		lstrcpyA(full, path);
 		path_cat(full, fd.cFileName, sizeof(full));
-		if (!(f = inf_load(full)))
+		if (!(f = inf_read(full)))          /* listed by style, syntax errors or not (Windows 98 SE, measured) */
 			continue;
 		if (f->style & styles)
 		{
@@ -903,7 +933,7 @@ X95 BOOL WINAPI x95_SetupGetInfFileListA(PCSTR DirectoryPath, DWORD InfStyle, PS
 		return FALSE;
 	}
 	l = inf_file_list(DirectoryPath, InfStyle);
-	r = out_multi_a(l, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	r = outq_multi_a(l, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
 	xfree(l);
 	return r;
 }
@@ -920,7 +950,7 @@ X95 BOOL WINAPI x95_SetupGetInfFileListW(PCWSTR DirectoryPath, DWORD InfStyle, P
 	}
 	d = w2a(DirectoryPath);
 	l = inf_file_list(d, InfStyle);
-	r = out_multi_w(l, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	r = outq_multi_w(l, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
 	xfree(d);
 	xfree(l);
 	return r;

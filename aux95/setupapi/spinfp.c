@@ -187,18 +187,32 @@ static char* substitute(inf_file* f, const char* s)
 	return xstrdup(out);
 }
 
-static BOOL parse_inf(inf_file* f, char* text)
+/* f->synerr and f->synline (1-based) for the first syntax error Windows 98 SE refuses (measured): a line before the
+   first section (ERROR_EXPECTED_SECTION_NAME), a section line without "]" (ERROR_BAD_SECTION_NAME_LINE). Such lines
+   are skipped and the rest is read, so the file's style is known. */
+static void syntax_error(inf_file* f, DWORD err, UINT line)
+{
+	if (!f->synerr)
+	{
+		f->synerr = err;
+		f->synline = line;
+	}
+}
+
+static void parse_inf(inf_file* f, char* text)
 {
 	inf_section* cur = NULL;
 	char* p = text;
 	char line[8192];
 	const char* sig;
 	int i, j, k;
+	UINT lineno = 1, start;
 	while (*p)
 	{
 		/* one logical line: comments cut, a trailing backslash continues it */
 		int o = 0;
 		BOOL q = FALSE, more;
+		start = lineno;
 		do
 		{
 			BOOL comment = FALSE;
@@ -223,6 +237,8 @@ static BOOL parse_inf(inf_file* f, char* text)
 					o--;
 				more = TRUE;
 			}
+			if (*p == '\r' || *p == '\n')
+				lineno++;
 			if (*p == '\r')
 				p++;
 			if (*p == '\n')
@@ -242,14 +258,21 @@ static BOOL parse_inf(inf_file* f, char* text)
 			if (*t == '[')
 			{
 				char* e = strchr(t, ']');
-				if (e)
+				char* name;
+				if (!e)
 				{
-					char* name;
-					*e = 0;
-					name = clean_field(t + 1, e);
-					cur = add_section(f, name);
-					xfree(name);
+					syntax_error(f, ERROR_BAD_SECTION_NAME_LINE, start);
+					continue;
 				}
+				*e = 0;
+				name = clean_field(t + 1, e);
+				cur = add_section(f, name);
+				xfree(name);
+				continue;
+			}
+			if (!cur)
+			{
+				syntax_error(f, ERROR_EXPECTED_SECTION_NAME, start);
 				continue;
 			}
 			add_line(cur, t);
@@ -281,7 +304,6 @@ static BOOL parse_inf(inf_file* f, char* text)
 	sig = inf_value(f, "Version", "Signature");
 	f->style = (sig && (!lstrcmpiA(sig, "$Chicago$") || !lstrcmpiA(sig, "$Windows NT$") || !lstrcmpiA(sig, "$Windows 95$"))) ?
 			INF_STYLE_WIN4 : INF_STYLE_OLDNT;
-	return TRUE;
 }
 
 void inf_free(inf_file* f)
@@ -320,8 +342,9 @@ const char* inf_value(inf_file* f, const char* section, const char* key)
 	return NULL;
 }
 
-/* read and parse one file; NULL with CreateFile's error when it cannot be opened */
-inf_file* inf_load(const char* path)
+/* read and parse one file; NULL with CreateFile's error when it cannot be opened, ERROR_FILE_INVALID for an empty
+   file (Windows 98 SE, measured) */
+inf_file* inf_read(const char* path)
 {
 	HANDLE h;
 	DWORD size, got;
@@ -331,6 +354,12 @@ inf_file* inf_load(const char* path)
 	if (h == INVALID_HANDLE_VALUE)
 		return NULL;
 	size = GetFileSize(h, NULL);
+	if (!size)
+	{
+		CloseHandle(h);
+		SetLastError(ERROR_FILE_INVALID);
+		return NULL;
+	}
 	text = (char*) xalloc(size + 2);
 	f = (inf_file*) xalloc(sizeof(inf_file));
 	if (!text || !f || !ReadFile(h, text, size, &got, NULL))
@@ -343,6 +372,12 @@ inf_file* inf_load(const char* path)
 	}
 	CloseHandle(h);
 	text[got] = 0;
+	{
+		/* Ctrl+Z ends the text (Windows 98 SE reads a file of only that as empty, measured) */
+		char* z = (char*) memchr(text, 0x1A, got);
+		if (z)
+			*z = 0;
+	}
 	if (!GetFullPathNameA(path, sizeof(full), full, &fp))
 		lstrcpynA(full, path, sizeof(full));
 	f->magic = INF_MAGIC;
@@ -353,6 +388,29 @@ inf_file* inf_load(const char* path)
 	parse_inf(f, text);
 	xfree(text);
 	return f;
+}
+
+/* as inf_read, and a syntax error fails (its line in *errline) */
+inf_file* inf_load_ex(const char* path, UINT* errline)
+{
+	inf_file* f = inf_read(path);
+	if (errline)
+		*errline = 0;
+	if (f && f->synerr)
+	{
+		DWORD e = f->synerr;
+		if (errline)
+			*errline = f->synline;
+		inf_free(f);
+		SetLastError(e);
+		return NULL;
+	}
+	return f;
+}
+
+inf_file* inf_load(const char* path)
+{
+	return inf_load_ex(path, NULL);
 }
 
 /* a plain name is looked for in the INF folder */
@@ -372,16 +430,36 @@ X95 HINF WINAPI x95_SetupOpenInfFileA(PCSTR FileName, PCSTR InfClass, DWORD InfS
 {
 	char path[MAX_PATH];
 	inf_file* f;
-	if (ErrorLine)
-		*ErrorLine = 0;
+	UINT el;
+	/* Windows 98 SE (measured): *ErrorLine is written only when the call fails (0, or a syntax error's line) */
 	if (!FileName)
 	{
+		if (ErrorLine)
+			*ErrorLine = 0;
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return INVALID_HANDLE_VALUE;
 	}
 	inf_search(FileName, path);
-	if (!(f = inf_load(path)))
+	if (!(f = inf_read(path)))
+	{
+		if (ErrorLine)
+			*ErrorLine = 0;
 		return INVALID_HANDLE_VALUE;
+	}
+	/* a file of another style than asked for is refused (a [Version] signature makes it WIN4, else OLDNT), before
+	   syntax errors are reported */
+	el = 0;
+	if (!(f->style & InfStyle) || f->synerr)
+	{
+		DWORD e = (f->style & InfStyle) ? f->synerr : ERROR_WRONG_INF_STYLE;
+		if (e != ERROR_WRONG_INF_STYLE)
+			el = f->synline;
+		inf_free(f);
+		if (ErrorLine)
+			*ErrorLine = el;
+		SetLastError(e);
+		return INVALID_HANDLE_VALUE;
+	}
 	if (InfClass && *InfClass)
 	{
 		/* the file must be of that class ([Version] Class=) */
@@ -395,6 +473,8 @@ X95 HINF WINAPI x95_SetupOpenInfFileA(PCSTR FileName, PCSTR InfClass, DWORD InfS
 		if (!ok)
 		{
 			inf_free(f);
+			if (ErrorLine)
+				*ErrorLine = 0;
 			SetLastError(ERROR_CLASS_MISMATCH);
 			return INVALID_HANDLE_VALUE;
 		}
@@ -405,7 +485,7 @@ X95 HINF WINAPI x95_SetupOpenInfFileA(PCSTR FileName, PCSTR InfClass, DWORD InfS
 /* appending: the other file is parsed alone (its own [Strings]) and its sections join the first file's - a
    section both have continues with the appended file's lines, so lookups, line counts and line indexes run over
    all files in the order they were opened, as documented for appended INF files */
-static BOOL append_file(inf_file* f, const char* name)
+static BOOL append_file(inf_file* f, const char* name, PUINT ErrorLine)
 {
 	char path[MAX_PATH], *p;
 	inf_file* a;
@@ -422,8 +502,18 @@ static BOOL append_file(inf_file* f, const char* name)
 	}
 	if (!path[0])
 		inf_search(name, path);
-	if (!(a = inf_load(path)))
+	if (!(a = inf_read(path)))
 		return FALSE;
+	if (a->style != INF_STYLE_WIN4 || a->synerr)
+	{
+		/* Windows 98 SE appends only WIN4 files (measured); then syntax errors */
+		DWORD e = a->style != INF_STYLE_WIN4 ? ERROR_WRONG_INF_STYLE : a->synerr;
+		if (ErrorLine && e != ERROR_WRONG_INF_STYLE)
+			*ErrorLine = a->synline;
+		inf_free(a);
+		SetLastError(e);
+		return FALSE;
+	}
 	for (i = 0 ; i < a->n ; i++)
 	{
 		inf_section* s = add_section(f, a->sec[i].name);
@@ -461,6 +551,12 @@ X95 BOOL WINAPI x95_SetupOpenAppendInfFileA(PCSTR FileName, HINF InfHandle, PUIN
 		SetLastError(ERROR_INVALID_HANDLE);
 		return FALSE;
 	}
+	if (f->style != INF_STYLE_WIN4)
+	{
+		/* nothing is appended to an old-style INF (Windows 98 SE, measured) */
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
 	if (!FileName)
 	{
 		/* the LayoutFile entries of [Version] */
@@ -476,7 +572,7 @@ X95 BOOL WINAPI x95_SetupOpenAppendInfFileA(PCSTR FileName, HINF InfHandle, PUIN
 			{
 				char name[MAX_PATH];
 				lstrcpynA(name, l->fields[k], sizeof(name));
-				if (!append_file(f, name))
+				if (!append_file(f, name, ErrorLine))
 					return FALSE;
 				any = TRUE;
 				v = find_section(f, "Version");     /* appending may move the sections */
@@ -491,7 +587,7 @@ X95 BOOL WINAPI x95_SetupOpenAppendInfFileA(PCSTR FileName, HINF InfHandle, PUIN
 		SetLastError(NO_ERROR);
 		return TRUE;
 	}
-	if (!append_file(f, FileName))
+	if (!append_file(f, FileName, ErrorLine))
 		return FALSE;
 	SetLastError(NO_ERROR);
 	return TRUE;
@@ -698,8 +794,14 @@ X95 BOOL WINAPI x95_SetupGetStringFieldA(PINFCONTEXT Context, DWORD FieldIndex, 
 	inf_line* l = ctx_line(Context);
 	const char* s = l ? line_field(l, FieldIndex) : NULL;
 	if (!s)
-		return FALSE;               /* Windows 98 sets no error code here */
-	return out_a(s, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	{
+		/* a field past the end: FALSE with NO_ERROR (Windows 98 SE, measured); no context: no error code set (wine's
+		   two version settings disagree on 98 SE's answer, so left as it was) */
+		if (l)
+			SetLastError(NO_ERROR);
+		return FALSE;
+	}
+	return outq_a(s, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 X95 BOOL WINAPI x95_SetupGetStringFieldW(PINFCONTEXT Context, DWORD FieldIndex, PWSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
@@ -707,8 +809,12 @@ X95 BOOL WINAPI x95_SetupGetStringFieldW(PINFCONTEXT Context, DWORD FieldIndex, 
 	inf_line* l = ctx_line(Context);
 	const char* s = l ? line_field(l, FieldIndex) : NULL;
 	if (!s)
+	{
+		if (l)
+			SetLastError(NO_ERROR);
 		return FALSE;
-	return out_w(s, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	}
+	return outq_w(s, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 X95 BOOL WINAPI x95_SetupGetIntField(PINFCONTEXT Context, DWORD FieldIndex, PINT IntegerValue)
@@ -788,7 +894,8 @@ X95 BOOL WINAPI x95_SetupGetLineTextA(PINFCONTEXT Context, HINF InfHandle, PCSTR
 	char t[4096];
 	if (!line_text(Context, InfHandle, Section, Key, t, sizeof(t)))
 		return FALSE;
-	return out_a(t, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	/* the error code stays for a context, a line looked up by section and key clears it (Windows 98 SE, measured) */
+	return outq_a(t, ReturnBuffer, ReturnBufferSize, RequiredSize, Context != NULL);
 }
 
 X95 BOOL WINAPI x95_SetupGetLineTextW(PINFCONTEXT Context, HINF InfHandle, PCWSTR Section, PCWSTR Key, PWSTR ReturnBuffer,
@@ -798,7 +905,7 @@ X95 BOOL WINAPI x95_SetupGetLineTextW(PINFCONTEXT Context, HINF InfHandle, PCWST
 	BOOL r = line_text(Context, InfHandle, s, k, t, sizeof(t));
 	xfree(s);
 	xfree(k);
-	return r ? out_w(t, ReturnBuffer, ReturnBufferSize, RequiredSize) : FALSE;
+	return r ? outq_w(t, ReturnBuffer, ReturnBufferSize, RequiredSize, Context != NULL) : FALSE;
 }
 
 X95 BOOL WINAPI x95_SetupGetMultiSzFieldA(PINFCONTEXT Context, DWORD FieldIndex, PSTR ReturnBuffer, DWORD ReturnBufferSize, LPDWORD RequiredSize)
@@ -814,7 +921,9 @@ X95 BOOL WINAPI x95_SetupGetMultiSzFieldA(PINFCONTEXT Context, DWORD FieldIndex,
 		n += lstrlenA(l->fields[i - 1]) + 1;
 	if (RequiredSize)
 		*RequiredSize = n;
-	if (!ReturnBuffer || ReturnBufferSize < n)
+	if (!ReturnBuffer)
+		return TRUE;                /* the size only; the error code stays (Windows 98 SE, measured) */
+	if (ReturnBufferSize < n)
 	{
 		SetLastError(ERROR_INSUFFICIENT_BUFFER);
 		return FALSE;
@@ -826,7 +935,6 @@ X95 BOOL WINAPI x95_SetupGetMultiSzFieldA(PINFCONTEXT Context, DWORD FieldIndex,
 		n += lstrlenA(l->fields[i - 1]) + 1;
 	}
 	ReturnBuffer[n] = 0;
-	SetLastError(NO_ERROR);
 	return TRUE;
 }
 
@@ -855,7 +963,7 @@ X95 BOOL WINAPI x95_SetupGetMultiSzFieldW(PINFCONTEXT Context, DWORD FieldIndex,
 		o += lstrlenA(l->fields[i - 1]) + 1;
 	}
 	a[o] = 0;
-	r = out_multi_w(a, ReturnBuffer, ReturnBufferSize, RequiredSize);
+	r = outq_multi_w(a, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
 	xfree(a);
 	return r;
 }
@@ -872,7 +980,9 @@ X95 BOOL WINAPI x95_SetupGetBinaryField(PINFCONTEXT Context, DWORD FieldIndex, P
 	n = (int) FieldIndex <= l->nfields ? l->nfields - FieldIndex + 1 : 0;
 	if (RequiredSize)
 		*RequiredSize = n;
-	if (!ReturnBuffer || ReturnBufferSize < n)
+	if (!ReturnBuffer)
+		return TRUE;                /* the size only; the error code stays (Windows 98 SE, measured) */
+	if (ReturnBufferSize < n)
 	{
 		SetLastError(ERROR_INSUFFICIENT_BUFFER);
 		return FALSE;
@@ -888,7 +998,6 @@ X95 BOOL WINAPI x95_SetupGetBinaryField(PINFCONTEXT Context, DWORD FieldIndex, P
 		}
 		ReturnBuffer[i] = (BYTE) v;
 	}
-	SetLastError(NO_ERROR);
-	return TRUE;
+	return TRUE;                    /* the error code stays (Windows 98 SE, measured) */
 }
 

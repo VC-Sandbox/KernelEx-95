@@ -12,7 +12,8 @@
  *  and lists), compressed files (SZDD, a cabinet), a file queue with every notification, installing an INF section
  *  (files, AddReg/DelReg/UpdateInis under HKCU\Software\K98DEV, removed again), disk space and source lists,
  *  argument checks (NULL handles and contexts), file logs, SetupCopyOEMInf (the oem<n>.inf files it makes in the INF
- *  folder are removed again), the internal helpers (pSetupGuidFromString, ...).
+ *  folder are removed again), the internal helpers (pSetupGuidFromString, ...), INF styles and syntax errors, the
+ *  source lookups of copy lines, NULL buffers (size requests) and the error code each function leaves.
  *  Files go to the TEMP folder. Output k98dev.log in the current directory. Build (no SSE, Windows 4.0):
  *    i686-w64-mingw32-gcc -O1 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98dev.exe k98dev.c
  *      -lcfgmgr32 -lsetupapi -ladvapi32 -luser32 -lkernel32   (cfgmgr32 first: mingw's libsetupapi also has CM_*)
@@ -1117,6 +1118,224 @@ static void t_inf2(void)
 	}
 }
 
+/******************************** INF styles, syntax, sources, NULL buffers ********************************/
+
+static const char* const x_files[] = { "K98XNOV.INF", "K98XBSG.INF", "K98XNSG.INF", "K98XIDN.INF", "K98XWNT.INF",
+		"K98XW95.INF", "K98XEMP.INF", "K98XCMT.INF", "K98XBLK.INF", "K98XGRB.INF", "K98XGR2.INF", "K98XSEC.INF",
+		"K98XCTZ.INF", "K98XBS1.INF", "K98XBS2.INF", "K98XBDQ.INF", "K98XS.INF", "K98XL.INF", NULL };
+static const char* const x_texts[] = {
+	"[Main]\r\na=1\r\n",
+	"[Version]\r\nSignature=\"$Foo$\"\r\n[Main]\r\na=1\r\n",
+	"[Version]\r\nClass=X\r\n[Main]\r\na=1\r\n",
+	"[Identification]\r\nOptionType=X\r\n[Main]\r\na=1\r\n",
+	"[Version]\r\nSignature=\"$Windows NT$\"\r\n",
+	"[Version]\r\nSignature=\"$Windows 95$\"\r\n",
+	"",
+	"; only a comment\r\n",
+	"\r\n\r\n   \r\n",
+	"garbage line\r\n",
+	"garbage line\r\n[Main]\r\na=1\r\n",
+	"[Main]\r\n",
+	"\x1a",
+	"[Main\r\na=1\r\n",
+	"[Version]\r\nSignature=$CHICAGO$\r\n[Main\r\na=1\r\n",
+	"[Version]\r\nSignature=$CHICAGO$\r\n[Main]\r\na=\"unterminated\r\nb=2\r\n",
+	"[Version]\r\nSignature=$CHICAGO$\r\nLayoutFile=K98XL.INF\r\n[SourceDisksNames]\r\n1=\"D1\",T1,,\\SUB1\r\n4=\"D4\"\r\n"
+		"[SourceDisksFiles]\r\nA.TXT=1,SA,100\r\nA2.TXT=4,,200\r\n[Copy]\r\nA2.TXT,A.TXT\r\nB.TXT,A2.TXT\r\nA.TXT\r\n"
+		"[Main]\r\nm=1\r\nbin=01,02,ff\r\nk=hello,world\r\n",
+	"[Version]\r\nSignature=$CHICAGO$\r\n[Main]\r\nfromlay=1\r\nfromlay2=2\r\n[SourceDisksNames]\r\n9=\"D9\"\r\n"
+		"[SourceDisksFiles]\r\nL.TXT=9\r\n",
+	NULL };
+
+static void x_path(char* out, const char* name)
+{
+	sprintf(out, "%s%s", tmpdir, name);
+}
+
+#define XQ(call) do { DWORD req_ = 4321; BOOL r_; SetLastError(0xdead); r_ = call; \
+		P("  %s = %d err %lx req %lu", #call, r_, GetLastError(), req_); } while (0)
+
+/* each result with its error code (also after success: 98 SE leaves it as it was in some functions) */
+static void t_inf3(void)
+{
+	char p[MAX_PATH], buf[512], b4[4];
+	BYTE info[4096];
+	PSP_INF_INFORMATION ii = (PSP_INF_INFORMATION) info;
+	static const DWORD styles[] = { INF_STYLE_WIN4, INF_STYLE_OLDNT, INF_STYLE_WIN4 | INF_STYLE_OLDNT, 0, 4 };
+	HINF h, h2;
+	INFCONTEXT c;
+	DWORD req, i, k, size;
+	UINT id, el;
+	BOOL r;
+	GUID cg;
+	P("[INF styles, syntax, sources, NULL buffers]");
+	for (i = 0 ; x_files[i] ; i++)
+		write_file(x_files[i], x_texts[i], lstrlenA(x_texts[i]));
+	/* styles: [Version] Signature $Chicago$/$Windows NT$/$Windows 95$ is WIN4, anything else OLDNT; *ErrorLine only
+	   written on failure; syntax errors with their line */
+	for (i = 0 ; i < 16 ; i++)
+	{
+		x_path(p, x_files[i]);
+		for (k = 0 ; k < 5 ; k++)
+		{
+			el = 77;
+			SetLastError(0xdead);
+			h = SetupOpenInfFileA(p, NULL, styles[k], &el);
+			P("open %s style %lu = %s err %lx line %u lines(Main) %ld", x_files[i], styles[k],
+					h != INVALID_HANDLE_VALUE ? "ok" : "FAIL", h != INVALID_HANDLE_VALUE ? 0 : GetLastError(), el,
+					h != INVALID_HANDLE_VALUE ? SetupGetLineCountA(h, "Main") : -2);
+			if (h != INVALID_HANDLE_VALUE)
+				SetupCloseInfFile(h);
+		}
+		size = 0;
+		SetLastError(0xdead);
+		r = SetupGetInfInformationA(p, INFINFO_INF_NAME_IS_ABSOLUTE, ii, sizeof(info), &size);
+		P("  SetupGetInfInformationA = %d err %lx style %lu", r, GetLastError(), r ? ii->InfStyle : 0);
+		SetLastError(0xdead);
+		r = SetupDiGetINFClassA(p, &cg, buf, sizeof(buf), NULL);
+		P("  SetupDiGetINFClassA = %d err %lx", r, GetLastError());
+	}
+	/* sources: a copy line's first field is the file looked up */
+	x_path(p, "K98XS.INF");
+	h = SetupOpenInfFileA(p, NULL, INF_STYLE_WIN4, NULL);
+	P("open K98XS = %s", h != INVALID_HANDLE_VALUE ? "ok" : "FAIL");
+	if (h == INVALID_HANDLE_VALUE)
+		return;
+	for (i = 0 ; i < 3 ; i++)
+	{
+		SetupGetLineByIndexA(h, "Copy", i, &c);
+		id = 99;
+		buf[0] = 0;
+		req = 0;
+		SetLastError(0xdead);
+		r = SetupGetSourceFileLocationA(h, &c, NULL, &id, buf, sizeof(buf), &req);
+		P("SetupGetSourceFileLocationA(Copy line %lu) = %d err %lx id %u \"%s\" req %lu", i, r, r ? 0 : GetLastError(), id,
+				buf, req);
+		req = 0;
+		SetLastError(0xdead);
+		r = SetupGetSourceFileSizeA(h, &c, NULL, NULL, &req, 0);
+		P("SetupGetSourceFileSizeA(Copy line %lu) = %d err %lx size %lu", i, r, r ? 0 : GetLastError(), req);
+	}
+	req = 0;
+	SetLastError(0xdead);
+	r = SetupGetSourceFileSizeA(h, NULL, NULL, "Copy", &req, 0);
+	P("SetupGetSourceFileSizeA(section Copy) = %d err %lx size %lu", r, r ? 0 : GetLastError(), req);
+	for (i = 1 ; i <= 9 ; i += 2)
+		for (k = 1 ; k <= 4 ; k++)
+		{
+			strcpy(buf, "unchanged");
+			req = 1234;
+			SetLastError(0xdead);
+			r = SetupGetSourceInfoA(h, i, k, buf, sizeof(buf), &req);
+			P("SetupGetSourceInfoA(%lu, %lu) = %d err %lx \"%s\" req %lu", i, k, r, r ? 0 : GetLastError(), buf, req);
+		}
+	/* a NULL buffer asks for the size */
+	P("NULL buffers:");
+	SetupFindFirstLineA(h, "Main", "k", &c);
+	XQ(SetupGetStringFieldA(&c, 1, NULL, 0, &req_));
+	XQ(SetupGetStringFieldA(&c, 1, NULL, 5, &req_));
+	XQ(SetupGetStringFieldA(&c, 1, b4, 4, &req_));
+	XQ(SetupGetStringFieldA(&c, 1, buf, sizeof(buf), &req_));
+	XQ(SetupGetLineTextA(&c, NULL, NULL, NULL, NULL, 0, &req_));
+	XQ(SetupGetLineTextA(&c, NULL, NULL, NULL, b4, 4, &req_));
+	XQ(SetupGetLineTextA(&c, NULL, NULL, NULL, buf, sizeof(buf), &req_));
+	XQ(SetupGetLineTextA(NULL, h, "Main", "k", NULL, 5, &req_));
+	XQ(SetupGetMultiSzFieldA(&c, 1, NULL, 0, &req_));
+	XQ(SetupGetMultiSzFieldA(&c, 1, buf, sizeof(buf), &req_));
+	SetupFindFirstLineA(h, "Main", "bin", &c);
+	XQ(SetupGetBinaryField(&c, 1, NULL, 0, &req_));
+	XQ(SetupGetBinaryField(&c, 1, (PBYTE) b4, 1, &req_));
+	XQ(SetupGetSourceFileLocationA(h, NULL, "A.TXT", &id, NULL, 0, &req_));
+	XQ(SetupGetSourceFileLocationA(h, NULL, "A.TXT", &id, b4, 2, &req_));
+	XQ(SetupGetSourceInfoA(h, 1, 1, NULL, 0, &req_));
+	XQ(SetupGetSourceInfoA(h, 1, 1, b4, 2, &req_));
+	XQ(SetupGetSourceInfoA(h, 3, 1, NULL, 0, &req_));
+	XQ(SetupGetSourceInfoA(h, 3, 1, buf, sizeof(buf), &req_));
+	XQ(SetupGetSourceInfoA(h, 1, 1, buf, sizeof(buf), &req_));
+	XQ(SetupGetTargetPathA(h, NULL, "Main", NULL, 0, &req_));
+	XQ(SetupGetTargetPathA(h, NULL, "Main", b4, 2, &req_));
+	XQ(SetupGetTargetPathA(h, NULL, "Main", buf, sizeof(buf), &req_));
+	XQ(SetupDiGetActualSectionToInstallA(h, "Main", NULL, 0, &req_, NULL));
+	XQ(SetupDiGetActualSectionToInstallA(h, "Main", b4, 2, &req_, NULL));
+	XQ(SetupDiGetINFClassA(p, &cg, NULL, 0, &req_));
+	XQ(SetupGetInfFileListA(tmpdir, INF_STYLE_WIN4, NULL, 0, &req_) && req_ > 1);
+	XQ(SetupGetInfFileListA(tmpdir, INF_STYLE_WIN4, b4, 3, &req_) || req_ < 2);
+	XQ(SetupGetInfInformationA(h, INFINFO_INF_SPEC_IS_HINF, NULL, 0, NULL));
+	XQ(SetupGetInfInformationA(h, INFINFO_INF_SPEC_IS_HINF, NULL, 0, &req_) && req_ > 20);
+	XQ(SetupGetInfInformationA(h, INFINFO_INF_SPEC_IS_HINF, ii, 8, &req_) || req_ < 20);
+	XQ(SetupGetInfInformationA(h, INFINFO_INF_SPEC_IS_HINF, ii, sizeof(info), &req_) && req_ > 20);
+	XQ(SetupQueryInfFileInformationA(ii, 0, NULL, 0, &req_) && req_ > 5);
+	XQ(SetupQueryInfFileInformationA(ii, 0, b4, 2, &req_) || req_ < 5);
+	XQ(SetupQueryInfVersionInformationA(ii, 0, NULL, NULL, 0, &req_));
+	XQ(SetupQueryInfVersionInformationA(ii, 0, NULL, b4, 4, &req_));
+	XQ(SetupQueryInfVersionInformationA(ii, 0, "Signature", NULL, 0, &req_));
+	XQ(SetupQueryInfVersionInformationA(ii, 0, "Nope", NULL, 0, &req_));
+	memset(buf, 'x', sizeof(buf));
+	req = 0;
+	r = SetupQueryInfVersionInformationA(ii, 0, NULL, buf, sizeof(buf), &req);
+	for (i = 0 ; i + 1 < req && i < sizeof(buf) ; i++)
+		if (!buf[i])
+			buf[i] = '|';
+	P("SetupQueryInfVersionInformationA(no key) = %d req %lu \"%.*s\" last %d", r, req, (int) (req ? req - 1 : 0), buf,
+			req && req <= sizeof(buf) ? buf[req - 1] : -1);
+	/* appending: the lines of an appended file have contexts of their own (CurrentInf, Line in that file) */
+	r = SetupOpenAppendInfFileA(NULL, h, NULL);
+	P("SetupOpenAppendInfFileA(LayoutFile) = %d", r);
+	for (i = 0 ; i < 4 ; i++)
+	{
+		BOOL r2;
+		SetLastError(0xdead);
+		r = SetupGetLineByIndexA(h, "Main", i, &c);
+		buf[0] = 0;
+		if (r)
+			SetupGetLineTextA(&c, NULL, NULL, NULL, buf, sizeof(buf), NULL);
+		P("Main[%lu] = %d err %lx line %u same Inf %d \"%s\"", i, r, r ? 0 : GetLastError(), r ? c.Line : 0,
+				r && c.Inf == c.CurrentInf, buf);
+		if (r)
+		{
+			INFCONTEXT d;
+			r2 = SetupFindNextLine(&c, &d);
+			P("  next %d line %u same Inf %d", r2, r2 ? d.Line : 0, r2 && d.Inf == d.CurrentInf);
+		}
+	}
+	id = 0;
+	r = SetupGetSourceFileLocationA(h, NULL, "L.TXT", &id, buf, sizeof(buf), &req);
+	P("SetupGetSourceFileLocationA(L.TXT, appended) = %d id %u", r, id);
+	strcpy(buf, "x");
+	r = SetupGetSourceInfoA(h, 9, SRCINFO_DESCRIPTION, buf, sizeof(buf), &req);
+	P("SetupGetSourceInfoA(9, appended) = %d \"%s\"", r, buf);
+	SetupCloseInfFile(h);
+	/* which files can be appended to which */
+	x_path(p, "K98XS.INF");
+	h2 = SetupOpenInfFileA(p, NULL, INF_STYLE_WIN4, NULL);
+	x_path(buf, "K98XIDN.INF");
+	SetLastError(0xdead);
+	r = SetupOpenAppendInfFileA(buf, h2, NULL);
+	P("append OLDNT to WIN4 = %d err %lx", r, GetLastError());
+	x_path(buf, "K98XBS2.INF");
+	el = 77;
+	SetLastError(0xdead);
+	r = SetupOpenAppendInfFileA(buf, h2, &el);
+	P("append a WIN4 file with a syntax error = %d err %lx line %u", r, GetLastError(), el);
+	SetupCloseInfFile(h2);
+	x_path(buf, "K98XIDN.INF");
+	h2 = SetupOpenInfFileA(buf, NULL, INF_STYLE_OLDNT, NULL);
+	SetLastError(0xdead);
+	r = SetupOpenAppendInfFileA(p, h2, NULL);
+	P("append WIN4 to OLDNT = %d err %lx", r, GetLastError());
+	x_path(buf, "K98XNOV.INF");
+	SetLastError(0xdead);
+	r = SetupOpenAppendInfFileA(buf, h2, NULL);
+	P("append OLDNT to OLDNT = %d err %lx", r, GetLastError());
+	if (h2 != INVALID_HANDLE_VALUE)
+		SetupCloseInfFile(h2);
+	for (i = 0 ; x_files[i] ; i++)
+	{
+		x_path(p, x_files[i]);
+		DeleteFileA(p);
+	}
+}
+
 /******************************** files ********************************/
 
 /* "ABCABCABC" in SZDD: three literals, then a match of 6 at the window start (4080) */
@@ -2019,6 +2238,7 @@ int main(void)
 	t_machine();
 	t_sets();
 	t_inf2();
+	t_inf3();
 #ifndef K98DEV_NO_FILES          /* -DK98DEV_NO_FILES: without the file queue part (under wine Windows 98 SE's
 	                                   DLL waits in a prompt there) */
 	t_files();
