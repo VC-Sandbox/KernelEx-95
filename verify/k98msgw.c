@@ -7,7 +7,8 @@
  *  EnumChildWindows see, whether sent, posted and broadcast messages arrive, ShowWindow, child windows,
  *  SetParent back to the desktop, and DestroyWindow. Then (second part) the style, size and client size of more
  *  styles, sizes and extended styles, SetWindowLong on the style, which window FindWindowEx(NULL)/FindWindowEx(desktop)
- *  return first when a top-level and a message-only window share the class, EnumThreadWindows.
+ *  return first when a top-level and a message-only window share the class, EnumThreadWindows; the work area and
+ *  the default (CW_USEDEFAULT) rectangle of two hidden top-level windows, to compare with the message-only ones.
  *  Windows 98 SE faults in USER.EXE on message-only windows with WS_CHILD (GP fault at 0005:280E when one is created
  *  with WS_CHILD or a child of one is destroyed): those cases only run with the argument "child", at the end.
  *    k98msgw [child]            (log k98msgw.log beside the EXE)
@@ -149,6 +150,24 @@ static void second_part(GETANCESTOR ga)
 			fprintf(g, "GetAncestor(PARENT) is desktop %d, its class found by FindWindow %d\n",
 				ga(h, GA_PARENT) == GetDesktopWindow(), ga(h, GA_PARENT) != NULL);
 		DestroyWindow(h);
+	}
+	/* for the CW_USEDEFAULT cases above: the work area and what a hidden top-level window gets (twice) */
+	{
+		RECT wa, r;
+		int i;
+		SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0);
+		fprintf(g, "work area %ld,%ld-%ld,%ld screen %dx%d\n", wa.left, wa.top, wa.right, wa.bottom,
+			GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+		for (i = 0; i < 2; i++) {
+			h = CreateWindowExA(0, "K98MW", "toplevel", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+				CW_USEDEFAULT, NULL, NULL, GetModuleHandleA(0), NULL);
+			if (h) {
+				GetWindowRect(h, &r);
+				fprintf(g, "top-level CW_USEDEFAULT %d: rect %ld,%ld %ldx%ld\n", i, r.left, r.top, r.right - r.left,
+					r.bottom - r.top);
+				DestroyWindow(h);
+			}
+		}
 	}
 }
 

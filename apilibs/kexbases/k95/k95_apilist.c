@@ -312,6 +312,8 @@ UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmW, 0x03); /* as on Windows 98 */
 extern "C" void k95sym_RegDeleteValueA(void) __asm__("_k95_RegDeleteValueA@8");
 extern "C" void k95sym_RegEnumValueA(void) __asm__("_k95_RegEnumValueA@32");
 extern "C" void k95sym_RegQueryInfoKeyA(void) __asm__("_k95_RegQueryInfoKeyA@48");
+extern "C" void k95sym_RegQueryMultipleValuesA(void) __asm__("_k95_RegQueryMultipleValuesA@20");
+extern "C" void k95sym_RegQueryValueA(void) __asm__("_k95_RegQueryValueA@16");
 extern "C" void k95sym_RegQueryValueExA(void) __asm__("_k95_RegQueryValueExA@24");
 extern "C" void k95sym_RegSetValueA(void) __asm__("_k95_RegSetValueA@20");
 UNIMPL_FUNC(ADVAPI32_SetEntriesInAccessListA, 0xe6); /* as on Windows 98 */
@@ -390,6 +392,8 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("RegDeleteValueA", k95sym_RegDeleteValueA),
 	DECL_API("RegEnumValueA", k95sym_RegEnumValueA),
 	DECL_API("RegQueryInfoKeyA", k95sym_RegQueryInfoKeyA),
+	DECL_API("RegQueryMultipleValuesA", k95sym_RegQueryMultipleValuesA),
+	DECL_API("RegQueryValueA", k95sym_RegQueryValueA),
 	DECL_API("RegQueryValueExA", k95sym_RegQueryValueExA),
 	DECL_API("RegSetValueA", k95sym_RegSetValueA),
 	DECL_API("SetEntriesInAccessListA", ADVAPI32_SetEntriesInAccessListA_stub),
@@ -409,7 +413,7 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("TrusteeAccessToObjectW", ADVAPI32_TrusteeAccessToObjectW_stub),
 };
 /* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffooooofffffffffffffff";
+static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffooooooofffffffffffffff";
 
 UNIMPL_FUNC(SHELL32_Control_RunDLLA, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(SHELL32_Control_RunDLLW, 4); /* real on Windows 98 - not implemented on 95 */
@@ -2082,6 +2086,8 @@ extern "C" const int k95_kept_apis_size = 914;
  *   ADVAPI32.RegDeleteValueA: k95/*.c
  *   ADVAPI32.RegEnumValueA: k95/*.c
  *   ADVAPI32.RegQueryInfoKeyA: k95/*.c
+ *   ADVAPI32.RegQueryMultipleValuesA: k95/*.c
+ *   ADVAPI32.RegQueryValueA: k95/*.c
  *   ADVAPI32.RegQueryValueExA: k95/*.c
  *   ADVAPI32.RegSetValueA: k95/*.c
  *   SHELL32.Control_FillCache_RunDLLA: left out (no argument count)

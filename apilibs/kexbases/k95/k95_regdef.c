@@ -9,22 +9,29 @@
  *
  *  Emulation, Windows 95 only, for programs KernelEx runs: a typed default value lives in the same key as a named
  *  value K95_REG_DEFAULT ("KernelEx.DefaultValue") with its own type and data - 95 stores any type under a name.
- *    RegSetValueExA/W, default name, type other than REG_SZ -> the named value is written and 95's own (string)
- *                       default is deleted, so the key has one default as on 98
+ *    RegSetValueExA/W, default name, type other than REG_SZ -> the named value is written; 95's own (string) default
+ *                       stays where it is (an empty one is written first when the key lists none): 98 replaces its
+ *                       default in place, so it keeps the default's place in the enumeration
  *                       (Advapi32/RegSetValueExA_fix.c calls k95_reg_set_default; RegSetValueExW goes through it)
  *    ... REG_SZ          -> 95's own default as before; a named value of an earlier typed default is deleted
- *    RegSetValueA        -> 95's own; the subkey's named value is deleted
+ *    RegSetValueA        -> 95's own; the (sub)key's named value is deleted
  *    RegQueryValueExA/W, default name -> the named value when there is one, else 95's own default
- *    RegEnumValueA/W     -> the named value is listed with an empty name (at its own place in 95's order)
+ *    RegEnumValueA/W     -> the named value is listed with an empty name at the place of 95's own default value
+ *                           when 95 lists one, else at its own place; 95's default and the named value themselves are
+ *                           left out
+ *    RegQueryValueA      -> a (sub)key's typed default: its data and length, as 98 gives them
+ *    RegQueryMultipleValuesA -> with a typed default among the names, read through RegQueryValueExA above
  *    RegDeleteValueA, default name -> both are deleted
- *    RegQueryInfoKeyA    -> the longest value name leaves the named value out (the count is right: it stands for
- *                           the default, and 95's own default was deleted when it was written)
+ *    RegQueryInfoKeyA    -> value count, longest name and longest data as RegEnumValueA above lists the values
+ *  Measured on 98 SE with verify/k98regd.c: 98's order is "first", default, "second" for a default written between
+ *  them, also after it became typed; RegQueryValueA gives the typed data ("xV4", length 4 for a DWORD);
+ *  RegQueryMultipleValuesA gives type, length and total of the typed value.
  *  Limits (WIN95.md): programs that KernelEx does not run (REGEDIT, the shell, 95's own components) see the named
- *  value as it is: REGEDIT shows and exports "KernelEx.DefaultValue"=dword:... where 98's REGEDIT shows (Default),
- *  and a .reg file with @=dword:... is still refused by 95's REGEDIT. RegQueryValueA (the old function) reads only
- *  95's string default. A string default written later by such a program leaves the named value, which then still
- *  wins. The W functions MSLU serves (RegDeleteValueW, RegQueryInfoKeyW, RegSetValueW, RegQueryMultipleValuesW) are
- *  not covered here.
+ *  value and 95's own (old) string default as they are: REGEDIT shows and exports "KernelEx.DefaultValue"=dword:...
+ *  where 98's REGEDIT shows (Default), and a .reg file with @=dword:... is still refused by 95's REGEDIT. A string
+ *  default written later by such a program leaves the named value, which then still wins. The W functions MSLU
+ *  serves (RegDeleteValueW, RegQueryInfoKeyW, RegSetValueW, RegQueryValueW, RegQueryMultipleValuesW) are not
+ *  covered here.
  *  Probe: verify/k98regd.c.
  */
 
@@ -36,6 +43,53 @@
 static BOOL is_default(LPCSTR name)
 {
 	return !name || !name[0];
+}
+
+/* a key with a typed default: where its named value (*named) and 95's own default value "" (*def, -1 when 95 lists none)
+ * stand in RegEnumValueA's order; FALSE when the key has no named value */
+static BOOL find_default(HKEY hKey, DWORD* named, DWORD* def)
+{
+	char name[sizeof(K95_REG_DEFAULT) + 1];
+	DWORD i, n;
+	LONG r;
+	BOOL found = FALSE;
+	if (RegQueryValueExA(hKey, K95_REG_DEFAULT, NULL, NULL, NULL, NULL) != ERROR_SUCCESS)
+		return FALSE;
+	*def = (DWORD) -1;
+	for (i = 0 ; ; i++)
+	{
+		n = sizeof(name);
+		r = RegEnumValueA(hKey, i, name, &n, NULL, NULL, NULL, NULL);
+		if (r == ERROR_MORE_DATA)   /* a longer name: neither */
+			continue;
+		if (r != ERROR_SUCCESS)
+			break;
+		if (!name[0])
+			*def = i;
+		else if (!lstrcmpiA(name, K95_REG_DEFAULT))
+		{
+			*named = i;
+			found = TRUE;
+		}
+	}
+	return found;
+}
+
+/* RegEnumValueA lists a default value of 95's own (empty name) */
+static BOOL lists_default(HKEY hKey)
+{
+	char name[2];
+	DWORD i, n;
+	LONG r;
+	for (i = 0 ; ; i++)
+	{
+		n = sizeof(name);
+		r = RegEnumValueA(hKey, i, name, &n, NULL, NULL, NULL, NULL);
+		if (r == ERROR_SUCCESS && !name[0])
+			return TRUE;
+		if (r != ERROR_SUCCESS && r != ERROR_MORE_DATA)
+			return FALSE;
+	}
 }
 
 /* RegSetValueExA with the default name on Windows 95 (the caller has checked lpData/cbData and replaced a NULL
@@ -51,10 +105,12 @@ extern "C" LONG k95_reg_set_default(HKEY hKey, LPCSTR lpValueName, DWORD Reserve
 			RegDeleteValueA(hKey, K95_REG_DEFAULT);
 		return r;
 	}
-	r = RegSetValueExA(hKey, K95_REG_DEFAULT, Reserved, dwType, lpData ? lpData : (CONST BYTE*) "", cbData);
-	if (r == ERROR_SUCCESS)
-		RegDeleteValueA(hKey, "");
-	return r;
+	/* 95's own default stays where it is: it keeps the default's place in the enumeration, as 98 replaces its
+	 * default in place (measured with verify/k98regd.c). A key that lists no default of 95's own gets an empty one
+	 * first, so a later string default takes that place too (98 writes it where the typed one was). */
+	if (RegQueryValueExA(hKey, K95_REG_DEFAULT, NULL, NULL, NULL, NULL) != ERROR_SUCCESS && !lists_default(hKey))
+		RegSetValueExA(hKey, "", 0, REG_SZ, (CONST BYTE*) "", 1);
+	return RegSetValueExA(hKey, K95_REG_DEFAULT, Reserved, dwType, lpData ? lpData : (CONST BYTE*) "", cbData);
 }
 
 /* also called by RegQueryValueExW (Advapi32/uniadvapi32.c) on all systems */
@@ -70,21 +126,30 @@ K95API("ADVAPI32", LONG, RegQueryValueExA, 24, (HKEY hKey, LPCSTR lpValueName, L
 	return RegQueryValueExA(hKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
 }
 
-/* also called by RegEnumValueW (Advapi32/uniadvapi32.c) on all systems */
+/* also called by RegEnumValueW (Advapi32/uniadvapi32.c) on all systems.
+ * With a typed default the named value is left out of the order and stands at the place of 95's own default value
+ * when 95 lists one (the place 98 gives the default), else at its own place. */
 K95API("ADVAPI32", LONG, RegEnumValueA, 32, (HKEY hKey, DWORD dwIndex, LPSTR lpValueName, LPDWORD lpcValueName,
 	LPDWORD lpReserved, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData))
 {
 	char name[sizeof(K95_REG_DEFAULT) + 1];
-	DWORD n = sizeof(name);
+	DWORD n, named, def;
 	LONG r;
-	/* only a name of the right length can be the named value; a longer one gives ERROR_MORE_DATA here */
-	if (!k95_is_win95() || RegEnumValueA(hKey, dwIndex, name, &n, NULL, NULL, NULL, NULL) != ERROR_SUCCESS ||
-			lstrcmpiA(name, K95_REG_DEFAULT))
+	if (!k95_is_win95() || !find_default(hKey, &named, &def))
+		return RegEnumValueA(hKey, dwIndex, lpValueName, lpcValueName, lpReserved, lpType, lpData, lpcbData);
+	if (def != (DWORD) -1)
+	{
+		if (dwIndex >= named && dwIndex != (DWORD) -1)
+			dwIndex++;
+		if (dwIndex != def)
+			return RegEnumValueA(hKey, dwIndex, lpValueName, lpcValueName, lpReserved, lpType, lpData, lpcbData);
+	}
+	else if (dwIndex != named)
 		return RegEnumValueA(hKey, dwIndex, lpValueName, lpcValueName, lpReserved, lpType, lpData, lpcbData);
 	if (!lpValueName || !lpcValueName)
 		return ERROR_INVALID_PARAMETER;
 	n = sizeof(name);
-	r = RegEnumValueA(hKey, dwIndex, name, &n, lpReserved, lpType, lpData, lpcbData);
+	r = RegEnumValueA(hKey, named, name, &n, lpReserved, lpType, lpData, lpcbData);
 	if (r == ERROR_SUCCESS || r == ERROR_MORE_DATA)
 	{
 		if (*lpcValueName < 1)
@@ -93,6 +158,69 @@ K95API("ADVAPI32", LONG, RegEnumValueA, 32, (HKEY hKey, DWORD dwIndex, LPSTR lpV
 		*lpcValueName = 0;
 	}
 	return r;
+}
+
+/* the old function reads a (sub)key's default value; 98 gives a typed default's data as it is, with its length */
+K95API("ADVAPI32", LONG, RegQueryValueA, 16, (HKEY hKey, LPCSTR lpSubKey, LPSTR lpValue, PLONG lpcbValue))
+{
+	HKEY k = hKey;
+	LONG r;
+	DWORD n;
+	if (!k95_is_win95() || !lpcbValue)
+		return RegQueryValueA(hKey, lpSubKey, lpValue, lpcbValue);
+	if (lpSubKey && lpSubKey[0] && RegOpenKeyExA(hKey, lpSubKey, 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS)
+		return RegQueryValueA(hKey, lpSubKey, lpValue, lpcbValue);
+	n = (DWORD) *lpcbValue;
+	r = RegQueryValueExA(k, K95_REG_DEFAULT, NULL, NULL, (LPBYTE) lpValue, &n);
+	if (k != hKey)
+		RegCloseKey(k);
+	if (r == ERROR_FILE_NOT_FOUND)
+		return RegQueryValueA(hKey, lpSubKey, lpValue, lpcbValue);
+	if (r == ERROR_SUCCESS || r == ERROR_MORE_DATA)
+		*lpcbValue = (LONG) n;
+	return r;
+}
+
+/* with a typed default among the names: read each value through RegQueryValueExA above, packed one after the other
+ * into the buffer as ADVAPI32 does; else 95's own */
+K95API("ADVAPI32", LONG, RegQueryMultipleValuesA, 20, (HKEY hKey, PVALENTA val_list, DWORD num_vals, LPSTR lpValueBuf,
+	LPDWORD ldwTotsize))
+{
+	DWORD i, total = 0, type, len;
+	LONG r;
+	BOOL typed = FALSE;
+	if (k95_is_win95() && val_list && ldwTotsize &&
+			RegQueryValueExA(hKey, K95_REG_DEFAULT, NULL, NULL, NULL, NULL) == ERROR_SUCCESS)
+		for (i = 0 ; i < num_vals ; i++)
+			if (is_default(val_list[i].ve_valuename))
+				typed = TRUE;
+	if (!typed)
+		return RegQueryMultipleValuesA(hKey, val_list, num_vals, lpValueBuf, ldwTotsize);
+	for (i = 0 ; i < num_vals ; i++)
+	{
+		len = 0;
+		r = k95_RegQueryValueExA(hKey, val_list[i].ve_valuename, NULL, &type, NULL, &len);
+		if (r != ERROR_SUCCESS)
+			return r;
+		val_list[i].ve_valuelen = len;
+		val_list[i].ve_type = type;
+		val_list[i].ve_valueptr = lpValueBuf ? (DWORD_PTR) (lpValueBuf + total) : 0;
+		total += len;
+	}
+	if (!lpValueBuf || total > *ldwTotsize)
+	{
+		*ldwTotsize = total;
+		return ERROR_MORE_DATA;
+	}
+	for (i = 0 ; i < num_vals ; i++)
+	{
+		len = val_list[i].ve_valuelen;
+		r = k95_RegQueryValueExA(hKey, val_list[i].ve_valuename, NULL, &type, (LPBYTE) val_list[i].ve_valueptr, &len);
+		if (r != ERROR_SUCCESS)
+			return r;
+	}
+	*ldwTotsize = total;
+	return ERROR_SUCCESS;
 }
 
 K95API("ADVAPI32", LONG, RegDeleteValueA, 8, (HKEY hKey, LPCSTR lpValueName))
@@ -123,28 +251,41 @@ K95API("ADVAPI32", LONG, RegQueryInfoKeyA, 48, (HKEY hKey, LPSTR lpClass, LPDWOR
 	LPDWORD lpcSubKeys, LPDWORD lpcMaxSubKeyLen, LPDWORD lpcMaxClassLen, LPDWORD lpcValues, LPDWORD lpcMaxValueNameLen,
 	LPDWORD lpcMaxValueLen, LPDWORD lpcbSecurityDescriptor, PFILETIME lpftLastWriteTime))
 {
+	DWORD named, def;
 	LONG r = RegQueryInfoKeyA(hKey, lpClass, lpcClass, lpReserved, lpcSubKeys, lpcMaxSubKeyLen, lpcMaxClassLen, lpcValues,
 		lpcMaxValueNameLen, lpcMaxValueLen, lpcbSecurityDescriptor, lpftLastWriteTime);
-	if (r == ERROR_SUCCESS && lpcMaxValueNameLen && *lpcMaxValueNameLen >= sizeof(K95_REG_DEFAULT) - 1 &&
-			k95_is_win95() && RegQueryValueExA(hKey, K95_REG_DEFAULT, NULL, NULL, NULL, NULL) == ERROR_SUCCESS)
+	if (r == ERROR_SUCCESS && (lpcValues || lpcMaxValueNameLen || lpcMaxValueLen) && k95_is_win95() &&
+			find_default(hKey, &named, &def))
 	{
-		/* the longest name without the named value */
+		/* the values as RegEnumValueA above lists them */
 		char name[1024];
-		DWORD i, n, longest = 0;
+		BYTE data[1024];   /* a data buffer: the length is then the stored one (a larger value gives ERROR_MORE_DATA
+		                    * and its length) */
+		DWORD i, n, d, longest = 0, longdata = 0;
 		LONG e;
 		for (i = 0 ; ; i++)
 		{
 			n = sizeof(name);
-			if ((e = RegEnumValueA(hKey, i, name, &n, NULL, NULL, NULL, NULL)) != ERROR_SUCCESS)
+			d = sizeof(data);
+			e = k95_RegEnumValueA(hKey, i, name, &n, NULL, NULL, data, &d);
+			if (e == ERROR_MORE_DATA && n < sizeof(name))
+				e = ERROR_SUCCESS;
+			if (e != ERROR_SUCCESS)
 				break;
-			if (!lstrcmpiA(name, K95_REG_DEFAULT))
-				continue;
-			n = lstrlenA(name);
 			if (n > longest)
 				longest = n;
+			if (d > longdata)
+				longdata = d;
 		}
 		if (e == ERROR_NO_MORE_ITEMS)   /* else (a name longer than the buffer) 95's answer stays */
-			*lpcMaxValueNameLen = longest;
+		{
+			if (lpcValues)
+				*lpcValues = i;
+			if (lpcMaxValueNameLen)
+				*lpcMaxValueNameLen = longest;
+			if (lpcMaxValueLen)
+				*lpcMaxValueLen = longdata;
+		}
 	}
 	return r;
 }

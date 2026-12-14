@@ -36,16 +36,17 @@ SHSTDAPI_(BOOL) SHGetSpecialFolderPath(HWND hwndOwner, LPSTR lpszPath, int nFold
 
 
 /* win95 port: CSIDL_INTERNET. Windows 98 SE's SHELL32 4.72 answers it with S_OK and the PIDL of the desktop's
- * Internet Explorer item - a "registered item" ID: 14h bytes, type 1Fh, sort order 68h, CLSID_Internet
- * {871C5380-42A0-1069-A2EA-08002B30309D} - whose path SHGetPathFromIDList cannot give (measured with verify/k98fold.c:
- * "01 loc 00000000 pidl set path 0"; 98 SE always has Internet Explorer's namespace). Windows 95's SHELL32 4.00 does
- * not know CSIDL_INTERNET (E_INVALIDARG). The same ID is built here, also without Internet Explorer, as 98's shell
- * builds it without looking at the registry; the sort order 68h is the one the shell gives this item on the desktop
- * (ReactOS's shell32 uses it too) - verify/k98csint.c prints 98's bytes to confirm it. A newer SHELL32 (Internet
- * Explorer 4's desktop update) answers itself. */
+ * Internet Explorer item - a "registered item" ID: 14h bytes, type 1Fh, sort order 1Eh, CLSID_Internet
+ * {871C5380-42A0-1069-A2EA-08002B30309D} - whose path SHGetPathFromIDList cannot give (measured with verify/k98fold.c
+ * and verify/k98csint.c, which prints 98's bytes: 14 00 1f 1e 80 53 1c 87 ...; 98 SE always has Internet Explorer's
+ * namespace). With CSIDL_FLAG_CREATE 98 answers E_INVALIDARG and no PIDL. Windows 95's SHELL32 4.00 does not know
+ * CSIDL_INTERNET (E_INVALIDARG). The same ID is built here, also without Internet Explorer. Its name and attributes
+ * come from the desktop folder, which needs Internet Explorer 4 or later registered (HKCR\CLSID\{871C5380-...}); 95
+ * with Internet Explorer 3 has no such registration. A newer SHELL32 (Internet Explorer 4's desktop update) answers
+ * itself. */
 static HRESULT k95_internet_pidl(LPITEMIDLIST* ppidl)
 {
-	static const BYTE id[22] = { 0x14, 0x00, 0x1F, 0x68, 0x80, 0x53, 0x1C, 0x87, 0xA0, 0x42, 0x69, 0x10, 0xA2, 0xEA,
+	static const BYTE id[22] = { 0x14, 0x00, 0x1F, 0x1E, 0x80, 0x53, 0x1C, 0x87, 0xA0, 0x42, 0x69, 0x10, 0xA2, 0xEA,
 		0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D, 0x00, 0x00 };
 	LPMALLOC m;
 	void* p;
@@ -72,7 +73,16 @@ HRESULT WINAPI SHGetSpecialFolderLocation_fix(HWND hwndOwner, int nFolder, LPVOI
 	/* win95 port: the folders only SHELL32 4.72 knows, as Windows 98 SE gives them (Firefox finds its profile in
 	 * CSIDL_APPDATA); folders SHELL32 4.00 knows keep its answer */
 	if (FAILED(hr) && ppidl && (kexGetVersion() & 0x8000ffff) == 0x80000004 && (nFolder & ~CSIDL_FLAG_MASK) == CSIDL_INTERNET)
-		hr = k95_internet_pidl(ppidl);
+	{
+		/* 98 SE refuses CSIDL_INTERNET | CSIDL_FLAG_CREATE: E_INVALIDARG, no PIDL (verify/k98csint.c) */
+		if (nFolder & CSIDL_FLAG_CREATE)
+		{
+			hr = E_INVALIDARG;
+			*ppidl = NULL;
+		}
+		else
+			hr = k95_internet_pidl(ppidl);
+	}
 	else if (FAILED(hr) && ppidl && (kexGetVersion() & 0x8000ffff) == 0x80000004)
 	{
 		char path[MAX_PATH];

@@ -118,13 +118,17 @@ Other Windows 95 differences in the API libraries:
   state - no My Documents, Favorites or NetHood folder yet, the desktop folder spelled DESKTOP. CSIDL_INTERNET (the
   Internet Explorer namespace), which SHELL32 4.00 refuses with E_INVALIDARG: 98 SE always answers S_OK with a PIDL
   that has no path (98 SE always has Internet Explorer's namespace). On 95 SHGetSpecialFolderLocation now gives the
-  same kind of PIDL, with or without Internet Explorer: the desktop's registered item for CLSID_Internet
-  {871C5380-42A0-1069-A2EA-08002B30309D} (14h bytes, type 1Fh, sort order 68h); SHGetSpecialFolderPath stays FALSE
-  as on 98, and a SHELL32 with Internet Explorer 4's desktop update answers itself. The sort order byte is the one
-  the shell gives this item on the desktop, not yet measured on 98: `verify/k98csint.c` prints 98's PIDL bytes, what
-  the desktop folder says about the item and the registry keys of the namespace, so 98 with and without IE's
-  registration can be compared with 95 (without Internet Explorer 4 or later installed, binding to the item fails on
-  95, as on a system without CLSID_Internet).
+  same PIDL as 98, with or without Internet Explorer: the desktop's registered item for CLSID_Internet
+  {871C5380-42A0-1069-A2EA-08002B30309D} (14h bytes, type 1Fh, sort order 1Eh - measured on 98 SE with
+  `verify/k98csint.c`); CSIDL_INTERNET | CSIDL_FLAG_CREATE gives E_INVALIDARG and no PIDL, as on 98;
+  SHGetSpecialFolderPath stays FALSE as on 98, and a SHELL32 with Internet Explorer 4's desktop update answers itself.
+  What the desktop folder says about the item (its name "Internet Explorer", attributes, BindToObject) and
+  ParseDisplayName("::{871C5380-...}") come from 95's own SHELL32 and Internet Explorer's registration
+  (HKCR\CLSID\{871C5380-...}, InProcServer32 SHDOCVW.DLL): the 95 test system has Internet Explorer 3 ("The
+  Internet", {FBF23B42-...}) and no such key, so there they fail with E_INVALIDARG (machine state; 98 SE always has
+  Internet Explorer 5). The PIDLs of My Computer and Network Neighborhood, which 95's SHELL32 4.00 builds itself, carry
+  sort order 0 where 98's 4.72 writes 0Fh and 2Dh (95's own shell, left as it is: its desktop enumerates its items
+  with these IDs).
 
 ## Windows 98 API level on Windows 95
 
@@ -160,10 +164,18 @@ on the build machine - three seeds, 60000 cases, all equal - and the same progra
 98's log line for line. GetCPInfoExA's CodePageName: 98 names code pages from its own resources, the number
 left-aligned in 6 columns and the name in parentheses (measured: `1252  (ANSI - Latin I)`,
 `437   (OEM - United States)`, `850   (OEM - Multilingual Latin I)`); Windows 95 has no such strings and KernelEx-95
-gave only the number. It now has a table of 67 code pages (`common/k95imp.c`, `k95_cp_names`): the three measured names, the others as Windows NT
-4/2000 name the same code pages (the measured three are identical there), so the names of code pages 98 SE installs
-in other languages are not measured yet - `verify/k98cpn.c` logs every code page GetCPInfoExA accepts with its name and
-bytes, to check the table on 98; a code page without an entry keeps the bare number.
+gave only the number. It now has a table of 98 code pages (`common/k95imp.c`, `k95_cp_names`) with 98 SE's own
+strings: the 94 code page names of the string table of 98 SE's KERNEL32.DLL, read as data (e.g. `852   (OEM - Slovak
+Latin II)`, `1250  (ANSI - Eastern Europe)`, `28593 (ISO 8859-3 Turkish)`, `20000  (CNS - Taiwan)` with one space
+more), and for 858, 10021, 21866 and 28605, which 98 cannot install, Windows 2000's names; a code page without an
+entry keeps the bare number. `verify/k98cpn.c` on 98 SE and on 95: every name of the code pages both have installed
+is now the same. The lists of EnumSystemCodePagesA in the probe's first lines still differ (95: 850 after 775, and
+CP_SUPPORTED lists 1255 1256 1361 862 864 874 932 936 949 950 too; 98: CP_SUPPORTED = CP_INSTALLED): that is 95's
+own function, which KernelEx does not replace, reading the machine's registry - the probe now also prints the
+values of HKLM\System\CurrentControlSet\Control\Nls\CodePage in registry order, to tell the two apart. 28593 and
+28594: GetCPInfoExA calls 95's own GetCPInfo for them, and 95's accepts them where 98's refuses - most likely their
+NLS files or registry entries exist on the 95 test system only (machine state), not yet proven (the probe's new
+registry line, once measured on both, shows it).
 
 **CT_CTYPE3** (`apilibs/kexbases/Kernel32/locale_ctype3.h`). In the NT modes KernelEx's GetStringTypeW and
 GetStringTypeExW answer CT_CTYPE3 with SHLWAPI 5.0's GetStringType3ExW (ordinal 35), as on 98 SE; Windows 95 without
@@ -220,20 +232,26 @@ or REG_MULTI_SZ fails with ERROR_INVALID_PARAMETER, and REGEDIT drops such lines
 stored as REG_SZ instead, because 95 and 98 both cut REG_SZ data at the first zero byte. Real Alternative 2.0.1's
 setup writes one and stopped ("RegSetValueEx failed; code 87"). For programs KernelEx runs on 95, such a value is now
 kept as a named value `KernelEx.DefaultValue` of the same key, with its own type and data (95 stores any type under a
-name), and 95's string default is deleted, so the key has one default as on 98. RegSetValueExA/W with the default
-name and another type write it; RegQueryValueExA/W of the default name read it; RegEnumValueA/W list it with an empty
-name; RegDeleteValueA deletes both; a REG_SZ default (RegSetValueExA/W, RegSetValueA) deletes it; RegQueryInfoKeyA
-leaves its name out of the longest value name. Checked on the build machine: `tools/regdeftest.c` runs
-`verify/k98regd.c` under Wine against this code with Wine's registry made to refuse typed defaults as 95's does, and
-the log equals the probe's plain Wine log (which stores them, as 98 does) for every line of these functions, except
-the place in the enumeration order. Limits: the value is listed where 95 put it (after the values that existed when
-it was written, where 98 may keep the default's old place - `verify/k98regd.c` shows 98's order); programs KernelEx
-does not run (REGEDIT, the shell, 95's own components) see the named value as it is - 95's REGEDIT shows and exports
+name). 95's own string default value is left where it is (an empty one is written first when the key lists none):
+98 replaces its default in place, so the typed default keeps the default's place in the enumeration (measured on 98
+SE: "first", default, "second"), and so does a string default written over it later.
+RegSetValueExA/W with the default name and another type write it; RegQueryValueExA/W of the default name read it;
+RegEnumValueA/W list it with an empty name at the place of 95's default (else at its own place) and leave the named
+value and 95's hidden string default out; RegQueryInfoKeyA counts the values and takes the longest name and data as
+that enumeration lists them; the old RegQueryValueA (also for a subkey) gives the typed data and its length as 98
+does; RegQueryMultipleValuesA reads a typed default (packed into the buffer one value after the other); RegDeleteValueA
+deletes both; a REG_SZ default (RegSetValueExA/W, RegSetValueA) writes 95's default in place and deletes the named
+value. Measured: `verify/k98regd.c` on 98 SE and on 95 with the earlier version - the same except RegQueryValueA,
+RegQueryMultipleValuesA and the enumeration order, which this version changes; checked on the build machine:
+`tools/regdeftest.c` runs the probe under Wine against this code with Wine's registry made to refuse typed defaults
+as 95's does, and every RegQueryValueA/RegQueryMultipleValuesA/RegQueryInfoKeyA line equals 98's log (Wine sorts
+value names, so its order is no test of 95's; on 95 the order relies on 95 keeping a rewritten default value where it
+is - not yet measured on 95). Limits: programs KernelEx does not run (REGEDIT, the shell, 95's own components) see
+the named value and 95's own (old) string default as they are - 95's REGEDIT shows and exports
 `"KernelEx.DefaultValue"=dword:...` where 98's shows (Default), and still refuses `@=dword:...` lines in .reg files;
-the old RegQueryValueA and RegQueryMultipleValuesA read only 95's string default, and the W functions MSLU serves
-(RegDeleteValueW, RegQueryInfoKeyW, RegSetValueW, RegQueryMultipleValuesW) are not covered; a string default that
-such a program writes later leaves the named value, which still wins. 98's answers are not measured yet:
-`verify/k98regd.c` (every type, A and W, short buffers, enumeration order, the old functions, under HKCU and HKLM).
+the W functions MSLU serves (RegDeleteValueW, RegQueryInfoKeyW, RegSetValueW, RegQueryValueW,
+RegQueryMultipleValuesW) are not covered; a string default that such a program writes later leaves the named value,
+which still wins.
 
 **DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (no Still
 Image service on 95: StiCreateInstance gives no object and STIERR_UNSUPPORTED; enough for programs that only import it,
@@ -395,10 +413,10 @@ with this build:
 | `verify/k98psapi.c` (KernelEx's PSAPI: EnumProcesses, EnumProcessModules, module names, GetProcessId) | reference | identical (before: GetProcessId wrong, this process's first module PSAPI.DLL) |
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |
-| `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), the size, FindWindowEx with a NULL parent and EnumChildWindows of the desktop - all four now answered as 98 (not yet measured on 95; the probe has a second part with more styles, sizes, SetWindowLong and FindWindowEx order, and runs the WS_CHILD cases, on which 98 faults, only with the argument `child`) |
-| `verify/k98cpn.c` (GetCPInfoExA's name of every code page) | to be measured | - |
-| `verify/k98csint.c` (CSIDL_INTERNET: PIDL bytes, the desktop's answers, registry) | to be measured | - |
-| `verify/k98regd.c` (typed default registry values) | to be measured | the emulation gives Wine's (= 98-like) answers on the build machine (`tools/regdeftest.c`) |
+| `verify/k98msgw.c` (message-only windows) | reference | measured: the same except SetParent(HWND_MESSAGE) (95 refused it), the size of a WS_EX_TOOLWINDOW window (held to the minimum tracking size; now held only to twice its sizing border, which leaves 98's 10x10 as it is - the first round-2 version still counted the caption and gave 10x42 under Wine), FindWindowEx(NULL/desktop) after the last top-level match (went on into the message-only windows) - all three now as 98 (checked under Wine with `tools/msgwtest.c`, not yet on 95); still different: the value IsWindow returns after DestroyWindow (nonzero on both, a USER-internal address), and the size and place of CW_USEDEFAULT message-only windows (98: 0,0 then 22,22, 480x321; 95: 0,0 and the minimum size) - the probe now prints the work area and two top-level CW_USEDEFAULT windows to find 98's rule |
+| `verify/k98cpn.c` (GetCPInfoExA's name of every code page) | reference | names: three differed (852, 1250, 28592), all now 98's strings; EnumSystemCodePagesA lists and 28593/28594: 95's own function and machine state (above) |
+| `verify/k98csint.c` (CSIDL_INTERNET: PIDL bytes, the desktop's answers, registry) | reference | PIDL sort order and CSIDL_FLAG_CREATE now as 98; the desktop's answers about the item: 95 test system without Internet Explorer 4+ (machine state); My Computer/Network PIDL sort bytes: 95's SHELL32 4.00 |
+| `verify/k98regd.c` (typed default registry values) | reference | measured: the same except RegQueryValueA, RegQueryMultipleValuesA and the enumeration order - all three changed to 98's answers (Wine harness `tools/regdeftest.c`; not yet on 95) |
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.
 
