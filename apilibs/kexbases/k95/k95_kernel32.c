@@ -547,3 +547,116 @@ K95API("KERNEL32", DWORD, ExpandEnvironmentStringsA, 12, (LPCSTR lpSrc, LPSTR lp
 		return ExpandEnvironmentStringsA(lpSrc, &none, 0);
 	return ExpandEnvironmentStringsA(lpSrc, lpDst, nSize);
 }
+
+/* ---- FreeLibrary: when a DLL is unloaded, Windows 98 calls its DLL_PROCESS_DETACH while the DLLs it imports still hold
+ * its references, and detaches them after it. Windows 95 drops those references first, so a balanced
+ * LoadLibrary/FreeLibrary pair inside the DLL's own detach code unloads one of its imports there and then
+ * (verify/k98fl.c: on 95 DOB's detach runs inside DRA's detach, on 98 after it). MDAC 2.8's MSADO15.DLL runs its C
+ * runtime exit handlers in its detach and calls MSDART.DLL from them: on 95 MSDART was gone by then (page fault in
+ * DASETUP, MDAC 2.8's setup); 98 frees the same DLL cleanly. On 95 every module the freed one imports, directly or
+ * through others, gets one more reference before the real FreeLibrary, so the module detaches with all of them
+ * present; the extra references are then dropped importers first, which gives 98's order (a module detaches before
+ * what it imports). When FreeLibrary does not unload the module, the extra references only come and go. ---- */
+#define K95FL_MAX 96
+
+/* the import closure of h (h itself not included), loaded modules only, KERNEL32 left out (never unloaded) */
+static int k95fl_imports(HMODULE h, HMODULE* out, int max, int n, HMODULE k32, HMODULE root)
+{
+	IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*) h;
+	IMAGE_NT_HEADERS* nt;
+	IMAGE_IMPORT_DESCRIPTOR* d;
+	DWORD rva;
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return n;
+	nt = (IMAGE_NT_HEADERS*) ((BYTE*) h + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE)
+		return n;
+	rva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+	if (!rva || !nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size)
+		return n;
+	for (d = (IMAGE_IMPORT_DESCRIPTOR*) ((BYTE*) h + rva); d->Name && n < max; d++)
+	{
+		HMODULE dep = GetModuleHandleA((LPCSTR) ((BYTE*) h + d->Name));
+		int i;
+		if (!dep || dep == root || dep == k32)
+			continue;
+		for (i = 0; i < n && out[i] != dep; i++);
+		if (i < n)
+			continue;
+		out[n++] = dep;
+		if (root)	/* closure: follow the new module's imports too */
+			n = k95fl_imports(dep, out, max, n, k32, root);
+	}
+	return n;
+}
+
+K95API("KERNEL32", BOOL, FreeLibrary, 4, (HMODULE hLibModule))
+{
+	HMODULE m[K95FL_MAX], direct[K95FL_MAX];
+	unsigned char edge[K95FL_MAX][K95FL_MAX];	/* edge[i][j]: m[i] imports m[j]; per call (DllMain code may call FreeLibrary) */
+	char held[K95FL_MAX], path[MAX_PATH];
+	HMODULE k32 = GetModuleHandleA("KERNEL32.DLL");
+	int i, j, k, n, nd, left;
+	BOOL ret;
+	if (!hLibModule || ((DWORD) hLibModule & 0xffff) || IsBadReadPtr(hLibModule, sizeof(IMAGE_DOS_HEADER)))
+		return FreeLibrary(hLibModule);	/* not a module base: as Windows answers it */
+	n = k95fl_imports(hLibModule, m, K95FL_MAX, 0, k32, hLibModule);
+	for (i = 0; i < n; i++)
+	{
+		HMODULE got;
+		held[i] = 0;
+		if (!GetModuleFileNameA(m[i], path, sizeof(path)))
+			continue;
+		got = LoadLibraryA(path);
+		if (got == m[i])
+			held[i] = 1;
+		else if (got)
+			FreeLibrary(got);
+	}
+	for (i = 0; i < n; i++)
+	{
+		nd = k95fl_imports(m[i], direct, K95FL_MAX, 0, k32, NULL);
+		for (j = 0; j < n; j++)
+		{
+			edge[i][j] = 0;
+			for (k = 0; k < nd; k++)
+				if (direct[k] == m[j] && j != i)
+					edge[i][j] = 1;
+		}
+	}
+	ret = FreeLibrary(hLibModule);
+	for (left = 0, i = 0; i < n; i++)
+		left += held[i];
+	while (left > 0)
+	{
+		int progress = 0;
+		for (i = 0; i < n; i++)
+		{
+			if (!held[i])
+				continue;
+			for (j = 0; j < n && !(held[j] && edge[j][i]); j++);
+			if (j < n)	/* still imported by a module that holds its reference */
+				continue;
+			held[i] = 0;
+			left--;
+			progress = 1;
+			FreeLibrary(m[i]);
+		}
+		if (!progress)	/* modules that import each other: the rest in import order */
+			for (i = 0; i < n; i++)
+				if (held[i])
+				{
+					held[i] = 0;
+					left--;
+					FreeLibrary(m[i]);
+				}
+	}
+	return ret;
+}
+
+/* FreeLibraryAndExitThread frees inside KERNEL32 (not through the FreeLibrary above), so it gets the same order */
+K95API("KERNEL32", VOID, FreeLibraryAndExitThread, 8, (HMODULE hLibModule, DWORD dwExitCode))
+{
+	k95_FreeLibrary(hLibModule);
+	ExitThread(dwExitCode);
+}

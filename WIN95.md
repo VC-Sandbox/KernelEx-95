@@ -240,6 +240,16 @@ and Firefox 8 did not add its folder to PATH. On 95 the size is asked with an em
 as 98. `verify/k98env.c` (both functions, sizes 0 to result+2, unknown variables, lone and doubled '%') gives 98's
 log on 95; only a NULL source differs - 98 expands whatever lies at address 0.
 
+**Unloading order (FreeLibrary).** When FreeLibrary unloads a DLL, Windows 98 SE calls its DLL_PROCESS_DETACH while
+the DLLs it imports still hold its references and detaches them after it. Windows 95 drops those references first,
+so a balanced LoadLibrary/FreeLibrary pair in the DLL's own detach code unloads one of its imports right there
+(`verify/k98fl.c`: on 95 the imported DLL's detach ran inside the importer's). MDAC 2.8's setup crashed on 95 so
+(invalid page fault in MSADO15.DLL, also with KernelEx turned off for DASETUP): MSADO15's C runtime exit handlers
+call MSDART.DLL, which 95 had already detached; 98 frees the same DLL cleanly. On 95 KernelEx's FreeLibrary and
+FreeLibraryAndExitThread give every module of the freed DLL's import closure one more reference before Windows
+frees it and drop them afterwards, importers first - 98's order. `verify/k98fl.c` now writes 98's log on 95, and
+MDAC 2.8 installs ("Setup was Successful"). When the DLL stays loaded the extra references only come and go.
+
 **Static TLS in a DLL loaded at run time.** Windows 98 SE ignores the TLS directory of a DLL loaded with LoadLibrary:
 its index variable is not written, no TLS callback runs, and the load succeeds (MSVC's `__declspec(thread)`; Firefox
 8's xul.dll has such a directory). Windows 95 sets up TLS only for the modules present at process start and fails
