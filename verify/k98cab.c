@@ -48,11 +48,46 @@ static unsigned crc_file(const char* path, long* size)
 
 static FNALLOC(m_alloc) { return malloc(cb); }
 static FNFREE(m_free) { free(pv); }
-static FNOPEN(f_open) { return _open(pszFile, oflag, pmode); }
-static FNREAD(f_read) { return _read((int) hf, pv, cb); }
-static FNWRITE(f_write) { return _write((int) hf, pv, cb); }
-static FNCLOSE(f_close) { return _close((int) hf); }
-static FNSEEK(f_seek) { return _lseek((int) hf, dist, seektype); }
+/* io_trace: every callback FDI makes is logged (FDITruncateCabinet: how it reads and rewrites the file) */
+static int io_trace;
+static FNOPEN(f_open)
+{
+	int r = _open(pszFile, oflag, pmode);
+	if (io_trace)
+	{
+		const char* s = strrchr(pszFile, '\\');
+		P("   io open %s oflag %04x pmode %04x = %s", s ? s + 1 : pszFile, oflag, pmode, r == -1 ? "-1" : "handle");
+	}
+	return r;
+}
+static FNREAD(f_read)
+{
+	UINT r = _read((int) hf, pv, cb);
+	if (io_trace)
+		P("   io read %u = %u", cb, r);
+	return r;
+}
+static FNWRITE(f_write)
+{
+	UINT r = _write((int) hf, pv, cb);
+	if (io_trace)
+		P("   io write %u = %u", cb, r);
+	return r;
+}
+static FNCLOSE(f_close)
+{
+	int r = _close((int) hf);
+	if (io_trace)
+		P("   io close = %d", r);
+	return r;
+}
+static FNSEEK(f_seek)
+{
+	long r = _lseek((int) hf, dist, seektype);
+	if (io_trace)
+		P("   io seek %ld %d = %ld", dist, seektype, r);
+	return r;
+}
 
 static const char* nm(const char* s) { return s ? s : "(null)"; }
 
@@ -682,6 +717,26 @@ static void t_embedded(void)
 		copy_set(d, &e2, t[i].cab);
 		DeleteFileA(path);
 	}
+	/* FDI on Quantum folders with a memory outside 10..21 (EMBQ3 with both CFFOLDERs' typeCompress changed;
+	   no reserve, no set names: the CFFOLDERs are at 36 and 44) */
+	for (i = 0 ; i < 4 ; i++)
+	{
+		static const unsigned short qt[4] = { 0x0932, 0x1632, 0x1F32, 0x0C82 };
+		static unsigned char b[sizeof(emb_q3_12)];
+		char path[MAX_PATH];
+		FILE* f;
+		memcpy(b, emb_q3_12, sizeof(b));
+		b[42] = b[50] = (unsigned char) qt[i];
+		b[43] = b[51] = (unsigned char) (qt[i] >> 8);
+		sprintf(path, "%sEMBQBAD.CAB", dir);
+		f = fopen(path, "wb");
+		fwrite(b, 1, sizeof(b), f);
+		fclose(f);
+		P(" EMBQBAD.CAB typeCompress %04x:", qt[i]);
+		memset(&e2, 0x55, sizeof(e2));
+		copy_set(d, &e2, "EMBQBAD.CAB");
+		DeleteFileA(path);
+	}
 	FDIDestroy(d);
 }
 
@@ -722,7 +777,9 @@ static void t_truncate(void)
 		d = FDICreate(m_alloc, m_free, f_open, f_read, f_write, f_close, f_seek, cpuUNKNOWN, &erf);
 		sprintf(path, "%s%s", dir, t[i].cab);
 		memset(&erf, 0x55, sizeof(erf));
+		io_trace = 1;
 		r = FDITruncateCabinet(d, path, (USHORT) t[i].cut);
+		io_trace = 0;
 		P(" FDITruncateCabinet(%s, %d) = %d erf %d %d %d", t[i].cab, t[i].cut, r, erf.erfOper, erf.erfType, erf.fError);
 		crc = crc_of(t[i].cab, &size);
 		P(" %s after: size %ld crc %08x", t[i].cab, size, crc);
