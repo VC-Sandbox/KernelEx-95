@@ -9,6 +9,7 @@ extern "C" void k95sym_CancelWaitableTimer(void) __asm__("_CancelWaitableTimer@4
 UNIMPL_FUNC(KERNEL32_ConvertThreadToFiber, 1); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_CreateFiber(void) __asm__("_CreateFiber@12");
 extern "C" void k95sym_CreateWaitableTimerA(void) __asm__("_CreateWaitableTimerA@12");
+extern "C" void k95sym_DefineDosDeviceA(void) __asm__("_k95_DefineDosDeviceA@12");
 UNIMPL_FUNC(KERNEL32_DeleteFiber, 1); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_EnumCalendarInfoExA(void) __asm__("_k95_EnumCalendarInfoExA@16");
 extern "C" void k95sym_EnumDateFormatsExA(void) __asm__("_k95_EnumDateFormatsExA@12");
@@ -36,7 +37,7 @@ extern "C" void k95sym_RequestWakeupLatency(void) __asm__("_RequestWakeupLatency
 extern "C" void k95sym_ResetWriteWatch(void) __asm__("_k95_ResetWriteWatch@8");
 extern "C" void k95sym_SetCalendarInfoA(void) __asm__("_k95_SetCalendarInfoA@16");
 UNIMPL_FUNC(KERNEL32_SetCriticalSectionSpinCount, 0x02); /* as on Windows 98 */
-UNIMPL_FUNC(KERNEL32_SetMessageWaitingIndicator, 2); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_SetMessageWaitingIndicator(void) __asm__("_k95_SetMessageWaitingIndicator@8");
 UNIMPL_FUNC(KERNEL32_SetProcessAffinityMask, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_SetProcessPriorityBoost, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetThreadExecutionState(void) __asm__("_SetThreadExecutionState@4");
@@ -48,6 +49,7 @@ UNIMPL_FUNC(KERNEL32_SwitchToFiber, 1); /* real on Windows 98 - not implemented 
 UNIMPL_FUNC(KERNEL32_SwitchToThread, 0x00); /* as on Windows 98 */
 extern "C" void k95sym_VirtualAlloc(void) __asm__("_k95_VirtualAlloc@16");
 extern "C" void k95sym_VirtualFree(void) __asm__("_k95_VirtualFree@12");
+extern "C" void k95sym_VirtualUnlock(void) __asm__("_k95_VirtualUnlock@8");
 UNIMPL_FUNC(KERNEL32_WriteFileGather, 0x05); /* as on Windows 98 */
 extern "C" void k95sym_lstrcatW(void) __asm__("_k95_lstrcatW@8");
 extern "C" void k95sym_lstrcpyW(void) __asm__("_k95_lstrcpyW@8");
@@ -60,6 +62,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("ConvertThreadToFiber", KERNEL32_ConvertThreadToFiber_stub),
 	DECL_API("CreateFiber", k95sym_CreateFiber),
 	DECL_API("CreateWaitableTimerA", k95sym_CreateWaitableTimerA),
+	DECL_API("DefineDosDeviceA", k95sym_DefineDosDeviceA),
 	DECL_API("DeleteFiber", KERNEL32_DeleteFiber_stub),
 	DECL_API("EnumCalendarInfoExA", k95sym_EnumCalendarInfoExA),
 	DECL_API("EnumDateFormatsExA", k95sym_EnumDateFormatsExA),
@@ -87,7 +90,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("ResetWriteWatch", k95sym_ResetWriteWatch),
 	DECL_API("SetCalendarInfoA", k95sym_SetCalendarInfoA),
 	DECL_API("SetCriticalSectionSpinCount", KERNEL32_SetCriticalSectionSpinCount_stub),
-	DECL_API("SetMessageWaitingIndicator", KERNEL32_SetMessageWaitingIndicator_stub),
+	DECL_API("SetMessageWaitingIndicator", k95sym_SetMessageWaitingIndicator),
 	DECL_API("SetProcessAffinityMask", KERNEL32_SetProcessAffinityMask_stub),
 	DECL_API("SetProcessPriorityBoost", KERNEL32_SetProcessPriorityBoost_stub),
 	DECL_API("SetThreadExecutionState", k95sym_SetThreadExecutionState),
@@ -99,12 +102,14 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("SwitchToThread", KERNEL32_SwitchToThread_stub),
 	DECL_API("VirtualAlloc", k95sym_VirtualAlloc),
 	DECL_API("VirtualFree", k95sym_VirtualFree),
+	DECL_API("VirtualUnlock", k95sym_VirtualUnlock),
 	DECL_API("WriteFileGather", KERNEL32_WriteFileGather_stub),
 	DECL_API("lstrcatW", k95sym_lstrcatW),
 	DECL_API("lstrcpyW", k95sym_lstrcpyW),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_kernel32_kinds[] = "fffffffffooffffffffffffofffffffffffffffffffoofoo";
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_kernel32_kinds[] = "ffffffsfffooffffffffffffofffffffffffffffffffoosfss";
 
 UNIMPL_FUNC(USER32_AlignRects, 4); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -112,7 +117,7 @@ extern "C" void k95sym_BlockInput(void) __asm__("_k95_BlockInput@4");
 extern "C" void k95sym_BroadcastSystemMessageA(void) __asm__("_BroadcastSystemMessageA@20");
 extern "C" void k95sym_ChangeDisplaySettingsExA(void) __asm__("_ChangeDisplaySettingsExA@20");
 extern "C" void k95sym_CreateWindowExA(void) __asm__("_k95_CreateWindowExA@48");
-UNIMPL_FUNC(USER32_DrawMenuBarTemp, 5); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_DrawMenuBarTemp(void) __asm__("_k95_DrawMenuBarTemp@20");
 extern "C" void k95sym_EndMenu(void) __asm__("_k95_EndMenu@0");
 extern "C" void k95sym_EnumChildWindows(void) __asm__("_k95_EnumChildWindows@12");
 extern "C" void k95sym_EnumDisplayDevicesA(void) __asm__("_EnumDisplayDevicesA@16");
@@ -177,7 +182,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("BroadcastSystemMessageA", k95sym_BroadcastSystemMessageA),
 	DECL_API("ChangeDisplaySettingsExA", k95sym_ChangeDisplaySettingsExA),
 	DECL_API("CreateWindowExA", k95sym_CreateWindowExA),
-	DECL_API("DrawMenuBarTemp", USER32_DrawMenuBarTemp_stub),
+	DECL_API("DrawMenuBarTemp", k95sym_DrawMenuBarTemp),
 	DECL_API("EndMenu", k95sym_EndMenu),
 	DECL_API("EnumChildWindows", k95sym_EnumChildWindows),
 	DECL_API("EnumDisplayDevicesA", k95sym_EnumDisplayDevicesA),
@@ -234,24 +239,26 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("WINNLSGetIMEHotkey", USER32_WINNLSGetIMEHotkey_stub),
 	DECL_API("_SetProcessDefaultLayout", USER32__SetProcessDefaultLayout_stub),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_user32_kinds[] = "fffffoffofffoooofffffffffffoffffffffffffffffffffffffffffffffff";
 
-UNIMPL_FUNC(GDI32_ColorCorrectPalette, 4); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 UNIMPL_FUNC(GDI32_EnableEUDC, 0x01); /* as on Windows 98 */
 UNIMPL_FUNC(GDI32_GetLayout, 0x01); /* as on Windows 98 */
 UNIMPL_FUNC(GDI32_SetLayout, 0x02); /* as on Windows 98 */
-UNIMPL_FUNC(GDI32_SetMagicColors, 3); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_SetMagicColors(void) __asm__("_k95_SetMagicColors@12");
 
 static const apilib_named_api k95_gdi32_named_apis[] =
 {
-	DECL_API("ColorCorrectPalette", GDI32_ColorCorrectPalette_stub),
+	DECL_API("ColorCorrectPalette", k95sym_ColorCorrectPalette),
 	DECL_API("EnableEUDC", GDI32_EnableEUDC_stub),
 	DECL_API("GetLayout", GDI32_GetLayout_stub),
 	DECL_API("SetLayout", GDI32_SetLayout_stub),
-	DECL_API("SetMagicColors", GDI32_SetMagicColors_stub),
+	DECL_API("SetMagicColors", k95sym_SetMagicColors),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_gdi32_kinds[] = "fffff";
 
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameA, 0x05); /* as on Windows 98 */
@@ -311,6 +318,7 @@ UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmA, 0x03); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmW, 0x03); /* as on Windows 98 */
 extern "C" void k95sym_RegDeleteValueA(void) __asm__("_k95_RegDeleteValueA@8");
 extern "C" void k95sym_RegEnumValueA(void) __asm__("_k95_RegEnumValueA@32");
+extern "C" void k95sym_RegNotifyChangeKeyValue(void) __asm__("_k95_RegNotifyChangeKeyValue@20");
 extern "C" void k95sym_RegQueryInfoKeyA(void) __asm__("_k95_RegQueryInfoKeyA@48");
 extern "C" void k95sym_RegQueryMultipleValuesA(void) __asm__("_k95_RegQueryMultipleValuesA@20");
 extern "C" void k95sym_RegQueryValueA(void) __asm__("_k95_RegQueryValueA@16");
@@ -391,6 +399,7 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("ObjectDeleteAuditAlarmW", ADVAPI32_ObjectDeleteAuditAlarmW_stub),
 	DECL_API("RegDeleteValueA", k95sym_RegDeleteValueA),
 	DECL_API("RegEnumValueA", k95sym_RegEnumValueA),
+	DECL_API("RegNotifyChangeKeyValue", k95sym_RegNotifyChangeKeyValue),
 	DECL_API("RegQueryInfoKeyA", k95sym_RegQueryInfoKeyA),
 	DECL_API("RegQueryMultipleValuesA", k95sym_RegQueryMultipleValuesA),
 	DECL_API("RegQueryValueA", k95sym_RegQueryValueA),
@@ -412,18 +421,32 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("TrusteeAccessToObjectA", ADVAPI32_TrusteeAccessToObjectA_stub),
 	DECL_API("TrusteeAccessToObjectW", ADVAPI32_TrusteeAccessToObjectW_stub),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffooooooofffffffffffffff";
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffoosooooofffffffffffffff";
 
-UNIMPL_FUNC(SHELL32_Control_RunDLLA, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_Control_RunDLLW, 4); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_Control_FillCache_RunDLLA(void) __asm__("_k95_Control_FillCache_RunDLLA@16");
+extern "C" void k95sym_Control_FillCache_RunDLLW(void) __asm__("_k95_Control_FillCache_RunDLLW@16");
+extern "C" void k95sym_Control_RunDLLA(void) __asm__("_k95_Control_RunDLLA@16");
+extern "C" void k95sym_Control_RunDLLW(void) __asm__("_k95_Control_RunDLLW@16");
 extern "C" void k95sym_DllCanUnloadNow(void) __asm__("_k95_DllCanUnloadNow@0");
 extern "C" void k95sym_DllGetVersion(void) __asm__("_k95_DllGetVersion@4");
-UNIMPL_FUNC(SHELL32_DllInstall, 2); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_OpenAs_RunDLLA, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_OpenAs_RunDLLW, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_PrintersGetCommand_RunDLLA, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_PrintersGetCommand_RunDLLW, 4); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_DllInstall(void) __asm__("_k95_DllInstall@8");
+extern "C" void k95sym_DuplicateIcon(void) __asm__("_k95_DuplicateIcon@8");
+extern "C" void k95sym_ExtractAssociatedIconExA(void) __asm__("_k95_ExtractAssociatedIconExA@16");
+extern "C" void k95sym_ExtractAssociatedIconW(void) __asm__("_k95_ExtractAssociatedIconW@12");
+extern "C" DWORD WINAPI SHELL32_FindExeDlgProc(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return 0; } /* as on Windows 98: 0, last error kept */
+extern "C" void k95sym_FreeIconList(void) __asm__("_k95_FreeIconList@8");
+extern "C" void k95sym_InternalExtractIconListA(void) __asm__("_k95_InternalExtractIconListA@12");
+extern "C" void k95sym_InternalExtractIconListW(void) __asm__("_k95_InternalExtractIconListW@12");
+extern "C" void k95sym_OpenAs_RunDLLA(void) __asm__("_k95_OpenAs_RunDLLA@16");
+extern "C" void k95sym_OpenAs_RunDLLW(void) __asm__("_k95_OpenAs_RunDLLW@16");
+extern "C" void k95sym_PrintersGetCommand_RunDLLA(void) __asm__("_k95_PrintersGetCommand_RunDLLA@16");
+extern "C" void k95sym_PrintersGetCommand_RunDLLW(void) __asm__("_k95_PrintersGetCommand_RunDLLW@16");
+extern "C" void k95sym_RealShellExecuteA(void) __asm__("_k95_RealShellExecuteA@40");
+extern "C" void k95sym_RealShellExecuteExA(void) __asm__("_k95_RealShellExecuteExA@44");
+extern "C" void k95sym_RealShellExecuteExW(void) __asm__("_k95_RealShellExecuteExW@44");
+extern "C" void k95sym_RealShellExecuteW(void) __asm__("_k95_RealShellExecuteW@40");
 extern "C" void k95sym_SHEmptyRecycleBinA(void) __asm__("_k95_SHEmptyRecycleBinA@12");
 extern "C" void k95sym_SHEmptyRecycleBinW(void) __asm__("_k95_SHEmptyRecycleBinW@12");
 extern "C" void k95sym_SHExitWindowsEx(void) __asm__("_k95_SHExitWindowsEx@16");
@@ -431,26 +454,39 @@ extern "C" void k95sym_SHGetDataFromIDListW(void) __asm__("_k95_SHGetDataFromIDL
 extern "C" void k95sym_SHGetNewLinkInfo(void) __asm__("_k95_SHGetNewLinkInfo@20");
 extern "C" void k95sym_SHGetPathFromIDListW(void) __asm__("_k95_SHGetPathFromIDListW@8");
 extern "C" void k95sym_SHGetSettings(void) __asm__("_k95_SHGetSettings@8");
-UNIMPL_FUNC(SHELL32_SHHelpShortcuts_RunDLLA, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_SHHelpShortcuts_RunDLLW, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_SHInvokePrinterCommandA, 5); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(SHELL32_SHInvokePrinterCommandW, 5); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_SHHelpShortcuts_RunDLLA(void) __asm__("_k95_SHHelpShortcuts_RunDLLA@16");
+extern "C" void k95sym_SHHelpShortcuts_RunDLLW(void) __asm__("_k95_SHHelpShortcuts_RunDLLW@16");
+extern "C" void k95sym_SHInvokePrinterCommandA(void) __asm__("_k95_SHInvokePrinterCommandA@20");
+extern "C" void k95sym_SHInvokePrinterCommandW(void) __asm__("_k95_SHInvokePrinterCommandW@20");
 extern "C" void k95sym_SHQueryRecycleBinA(void) __asm__("_k95_SHQueryRecycleBinA@8");
 extern "C" void k95sym_SHQueryRecycleBinW(void) __asm__("_k95_SHQueryRecycleBinW@8");
 extern "C" void k95sym_SHUpdateRecycleBinIcon(void) __asm__("_k95_SHUpdateRecycleBinIcon@0");
-UNIMPL_FUNC(SHELL32_ShellHookProc, 3); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(SHELL32_ShellHookProc, 0x03); /* as on Windows 98 */
 
 static const apilib_named_api k95_shell32_named_apis[] =
 {
-	DECL_API("Control_RunDLLA", SHELL32_Control_RunDLLA_stub),
-	DECL_API("Control_RunDLLW", SHELL32_Control_RunDLLW_stub),
+	DECL_API("Control_FillCache_RunDLLA", k95sym_Control_FillCache_RunDLLA),
+	DECL_API("Control_FillCache_RunDLLW", k95sym_Control_FillCache_RunDLLW),
+	DECL_API("Control_RunDLLA", k95sym_Control_RunDLLA),
+	DECL_API("Control_RunDLLW", k95sym_Control_RunDLLW),
 	DECL_API("DllCanUnloadNow", k95sym_DllCanUnloadNow),
 	DECL_API("DllGetVersion", k95sym_DllGetVersion),
-	DECL_API("DllInstall", SHELL32_DllInstall_stub),
-	DECL_API("OpenAs_RunDLLA", SHELL32_OpenAs_RunDLLA_stub),
-	DECL_API("OpenAs_RunDLLW", SHELL32_OpenAs_RunDLLW_stub),
-	DECL_API("PrintersGetCommand_RunDLLA", SHELL32_PrintersGetCommand_RunDLLA_stub),
-	DECL_API("PrintersGetCommand_RunDLLW", SHELL32_PrintersGetCommand_RunDLLW_stub),
+	DECL_API("DllInstall", k95sym_DllInstall),
+	DECL_API("DuplicateIcon", k95sym_DuplicateIcon),
+	DECL_API("ExtractAssociatedIconExA", k95sym_ExtractAssociatedIconExA),
+	DECL_API("ExtractAssociatedIconW", k95sym_ExtractAssociatedIconW),
+	DECL_API("FindExeDlgProc", SHELL32_FindExeDlgProc),
+	DECL_API("FreeIconList", k95sym_FreeIconList),
+	DECL_API("InternalExtractIconListA", k95sym_InternalExtractIconListA),
+	DECL_API("InternalExtractIconListW", k95sym_InternalExtractIconListW),
+	DECL_API("OpenAs_RunDLLA", k95sym_OpenAs_RunDLLA),
+	DECL_API("OpenAs_RunDLLW", k95sym_OpenAs_RunDLLW),
+	DECL_API("PrintersGetCommand_RunDLLA", k95sym_PrintersGetCommand_RunDLLA),
+	DECL_API("PrintersGetCommand_RunDLLW", k95sym_PrintersGetCommand_RunDLLW),
+	DECL_API("RealShellExecuteA", k95sym_RealShellExecuteA),
+	DECL_API("RealShellExecuteExA", k95sym_RealShellExecuteExA),
+	DECL_API("RealShellExecuteExW", k95sym_RealShellExecuteExW),
+	DECL_API("RealShellExecuteW", k95sym_RealShellExecuteW),
 	DECL_API("SHEmptyRecycleBinA", k95sym_SHEmptyRecycleBinA),
 	DECL_API("SHEmptyRecycleBinW", k95sym_SHEmptyRecycleBinW),
 	DECL_API("SHExitWindowsEx", k95sym_SHExitWindowsEx),
@@ -458,19 +494,20 @@ static const apilib_named_api k95_shell32_named_apis[] =
 	DECL_API("SHGetNewLinkInfo", k95sym_SHGetNewLinkInfo),
 	DECL_API("SHGetPathFromIDListW", k95sym_SHGetPathFromIDListW),
 	DECL_API("SHGetSettings", k95sym_SHGetSettings),
-	DECL_API("SHHelpShortcuts_RunDLLA", SHELL32_SHHelpShortcuts_RunDLLA_stub),
-	DECL_API("SHHelpShortcuts_RunDLLW", SHELL32_SHHelpShortcuts_RunDLLW_stub),
-	DECL_API("SHInvokePrinterCommandA", SHELL32_SHInvokePrinterCommandA_stub),
-	DECL_API("SHInvokePrinterCommandW", SHELL32_SHInvokePrinterCommandW_stub),
+	DECL_API("SHHelpShortcuts_RunDLLA", k95sym_SHHelpShortcuts_RunDLLA),
+	DECL_API("SHHelpShortcuts_RunDLLW", k95sym_SHHelpShortcuts_RunDLLW),
+	DECL_API("SHInvokePrinterCommandA", k95sym_SHInvokePrinterCommandA),
+	DECL_API("SHInvokePrinterCommandW", k95sym_SHInvokePrinterCommandW),
 	DECL_API("SHQueryRecycleBinA", k95sym_SHQueryRecycleBinA),
 	DECL_API("SHQueryRecycleBinW", k95sym_SHQueryRecycleBinW),
 	DECL_API("SHUpdateRecycleBinIcon", k95sym_SHUpdateRecycleBinIcon),
 	DECL_API("ShellHookProc", SHELL32_ShellHookProc_stub),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_shell32_kinds[] = "ffffffffffffffffffffffff";
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_shell32_kinds[] = "fffffffsssfsssffffssssfffffffffffffff";
 
-UNIMPL_FUNC(COMCTL32_DllInstall, 2); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_DllInstall(void) __asm__("_k95_DllInstall@8");
 extern "C" void k95sym_FlatSB_EnableScrollBar(void) __asm__("_k95_FlatSB_EnableScrollBar@12");
 extern "C" void k95sym_FlatSB_GetScrollInfo(void) __asm__("_k95_FlatSB_GetScrollInfo@12");
 extern "C" void k95sym_FlatSB_GetScrollPos(void) __asm__("_k95_FlatSB_GetScrollPos@8");
@@ -492,7 +529,7 @@ extern "C" void k95sym_UninitializeFlatSB(void) __asm__("_k95_UninitializeFlatSB
 
 static const apilib_named_api k95_comctl32_named_apis[] =
 {
-	DECL_API("DllInstall", COMCTL32_DllInstall_stub),
+	DECL_API("DllInstall", k95sym_DllInstall),
 	DECL_API("FlatSB_EnableScrollBar", k95sym_FlatSB_EnableScrollBar),
 	DECL_API("FlatSB_GetScrollInfo", k95sym_FlatSB_GetScrollInfo),
 	DECL_API("FlatSB_GetScrollPos", k95sym_FlatSB_GetScrollPos),
@@ -512,22 +549,24 @@ static const apilib_named_api k95_comctl32_named_apis[] =
 	DECL_API("InitializeFlatSB", k95sym_InitializeFlatSB),
 	DECL_API("UninitializeFlatSB", k95sym_UninitializeFlatSB),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_comctl32_kinds[] = "ffffffffffffffoffff";
 
-UNIMPL_FUNC(COMDLG32_LoadAlterBitmap, 3); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_LoadAlterBitmap(void) __asm__("_k95_LoadAlterBitmap@12");
 UNIMPL_FUNC(COMDLG32_WantArrows, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(COMDLG32_dwLBSubclass, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(COMDLG32_dwOKSubclass, 4); /* real on Windows 98 - not implemented on 95 */
 
 static const apilib_named_api k95_comdlg32_named_apis[] =
 {
-	DECL_API("LoadAlterBitmap", COMDLG32_LoadAlterBitmap_stub),
+	DECL_API("LoadAlterBitmap", k95sym_LoadAlterBitmap),
 	DECL_API("WantArrows", COMDLG32_WantArrows_stub),
 	DECL_API("dwLBSubclass", COMDLG32_dwLBSubclass_stub),
 	DECL_API("dwOKSubclass", COMDLG32_dwOKSubclass_stub),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_comdlg32_kinds[] = "ffff";
 
 extern "C" void k95sym_ImmAssociateContextEx(void) __asm__("_k95_ImmAssociateContextEx@12");
@@ -546,7 +585,8 @@ static const apilib_named_api k95_imm32_named_apis[] =
 	DECL_API("ImmRequestMessageA", k95sym_ImmRequestMessageA),
 	DECL_API("ImmRequestMessageW", k95sym_ImmRequestMessageW),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_imm32_kinds[] = "ffffff";
 
 extern "C" void k95sym_RasConnectionNotificationA(void) __asm__("_k95_RasConnectionNotificationA@12");
@@ -557,7 +597,8 @@ static const apilib_named_api k95_rasapi32_named_apis[] =
 	DECL_API("RasConnectionNotificationA", k95sym_RasConnectionNotificationA),
 	DECL_API("RasConnectionNotificationW", k95sym_RasConnectionNotificationW),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_rasapi32_kinds[] = "ff";
 
 extern "C" void k95sym_AssocCreate(void) __asm__("_k95_AssocCreate@24");
@@ -908,7 +949,8 @@ static const apilib_named_api k95_shlwapi_named_apis[] =
 	DECL_API("wvnsprintfA", k95sym_wvnsprintfA),
 	DECL_API("wvnsprintfW", k95sym_wvnsprintfW),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_shlwapi_kinds[] = "ffffffffffffffoooooooffooooffoffffffooffffoooffffffoffoooooooooooffffffffffffffffffffofffffffofffffffffffffffffffffffffffoffffffoffoffofffffffffffffffffffffffffffffffffffff";
 
 extern "C" void k95sym_NtCreateFile(void) __asm__("_k95_NtCreateFile@44");
@@ -927,7 +969,8 @@ static const apilib_named_api k95_ntdll_named_apis[] =
 	DECL_API("NtSetSystemPowerState", k95sym_NtSetSystemPowerState),
 	DECL_API("RtlNtStatusToDosError", k95sym_RtlNtStatusToDosError),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_ntdll_kinds[] = "ffffff";
 
 UNIMPL_FUNC(WININET_CreateUrlCacheContainerA, 8); /* real on Windows 98 - not implemented on 95 */
@@ -979,7 +1022,7 @@ UNIMPL_FUNC(WININET_InternetDial, 5); /* real on Windows 98 - not implemented on
 UNIMPL_FUNC(WININET_InternetDialA, 5); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetDialW, 5); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetFortezzaCommand, 3); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(WININET_InternetGetCertByURLA, 3); /* real on Windows 98 - not implemented on 95 */
+extern "C" DWORD WINAPI WININET_InternetGetCertByURLA(DWORD a0, DWORD a1, DWORD a2) { return 0; } /* as on Windows 98: 0, last error kept */
 extern "C" void k95sym_InternetGetConnectedState(void) __asm__("_k95_InternetGetConnectedState@8");
 extern "C" void k95sym_InternetGetConnectedStateEx(void) __asm__("_k95_InternetGetConnectedStateEx@16");
 extern "C" void k95sym_InternetGetConnectedStateExA(void) __asm__("_k95_InternetGetConnectedStateExA@16");
@@ -992,7 +1035,7 @@ UNIMPL_FUNC(WININET_InternetInitializeAutoProxyDll, 1); /* real on Windows 98 - 
 UNIMPL_FUNC(WININET_InternetLockRequestFile, 2); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetQueryFortezzaStatus, 2); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetReadFileExA, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(WININET_InternetReadFileExW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetReadFileExW, 0x04); /* as on Windows 98 */
 UNIMPL_FUNC(WININET_InternetSecurityProtocolToStringA, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetSecurityProtocolToStringW, 4); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetSetDialState, 3); /* real on Windows 98 - not implemented on 95 */
@@ -1008,8 +1051,8 @@ UNIMPL_FUNC(WININET_InternetTimeFromSystemTimeW, 4); /* real on Windows 98 - not
 UNIMPL_FUNC(WININET_InternetTimeToSystemTimeA, 3); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetTimeToSystemTimeW, 3); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_InternetUnlockRequestFile, 1); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(WININET_InternetWriteFileExA, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(WININET_InternetWriteFileExW, 4); /* real on Windows 98 - not implemented on 95 */
+UNIMPL_FUNC(WININET_InternetWriteFileExA, 0x04); /* as on Windows 98 */
+UNIMPL_FUNC(WININET_InternetWriteFileExW, 0x04); /* as on Windows 98 */
 UNIMPL_FUNC(WININET_IsHostInProxyBypassList, 3); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_IsUrlCacheEntryExpiredA, 3); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_IsUrlCacheEntryExpiredW, 3); /* real on Windows 98 - not implemented on 95 */
@@ -1079,7 +1122,7 @@ static const apilib_named_api k95_wininet_named_apis[] =
 	DECL_API("InternetDialA", WININET_InternetDialA_stub),
 	DECL_API("InternetDialW", WININET_InternetDialW_stub),
 	DECL_API("InternetFortezzaCommand", WININET_InternetFortezzaCommand_stub),
-	DECL_API("InternetGetCertByURLA", WININET_InternetGetCertByURLA_stub),
+	DECL_API("InternetGetCertByURLA", WININET_InternetGetCertByURLA),
 	DECL_API("InternetGetConnectedState", k95sym_InternetGetConnectedState),
 	DECL_API("InternetGetConnectedStateEx", k95sym_InternetGetConnectedStateEx),
 	DECL_API("InternetGetConnectedStateExA", k95sym_InternetGetConnectedStateExA),
@@ -1128,7 +1171,8 @@ static const apilib_named_api k95_wininet_named_apis[] =
 	DECL_API("UpdateUrlCacheContentPath", WININET_UpdateUrlCacheContentPath_stub),
 	DECL_API("UrlZonesDetach", WININET_UrlZonesDetach_stub),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_wininet_kinds[] = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 extern "C" DWORD WINAPI SETUPAPI_DoesUserHavePrivilege(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
@@ -1639,7 +1683,8 @@ static const apilib_named_api k95_setupapi_named_apis[] =
 	DECL_API("pSetupMakeSurePathExists", SETUPAPI_pSetupMakeSurePathExists),
 	DECL_API("pSetupStringFromGuid", SETUPAPI_pSetupStringFromGuid),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_setupapi_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 extern "C" DWORD WINAPI CFGMGR32_CM_Add_Empty_Log_Conf(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
@@ -1930,7 +1975,8 @@ static const apilib_named_api k95_cfgmgr32_named_apis[] =
 	DECL_API("CM_Unregister_Device_Interface_ExA", CFGMGR32_CM_Unregister_Device_Interface_ExA),
 	DECL_API("CM_Unregister_Device_Interface_ExW", CFGMGR32_CM_Unregister_Device_Interface_ExW),
 };
-/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_cfgmgr32_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };
@@ -1976,9 +2022,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[914];
-apilib_named_api k95_kept_apis[914];
-extern "C" const int k95_kept_apis_size = 914;
+extern "C" apilib_named_api k95_kept_apis[932];
+apilib_named_api k95_kept_apis[932];
+extern "C" const int k95_kept_apis_size = 932;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -1987,6 +2033,7 @@ extern "C" const int k95_kept_apis_size = 914;
  *   KERNEL32.ConvertThreadToFiber: not implemented on 95
  *   KERNEL32.CreateFiber: k95imp.c
  *   KERNEL32.CreateWaitableTimerA: k95imp.c
+ *   KERNEL32.DefineDosDeviceA: k95/*.c
  *   KERNEL32.DeleteFiber: not implemented on 95
  *   KERNEL32.EnumCalendarInfoExA: k95/*.c
  *   KERNEL32.EnumDateFormatsExA: k95/*.c
@@ -2012,13 +2059,14 @@ extern "C" const int k95_kept_apis_size = 914;
  *   KERNEL32.ResetNLSUserInfoCache: left out (no argument count)
  *   KERNEL32.ResetWriteWatch: k95/*.c
  *   KERNEL32.SetCalendarInfoA: k95/*.c
- *   KERNEL32.SetMessageWaitingIndicator: not implemented on 95
+ *   KERNEL32.SetMessageWaitingIndicator: k95/*.c
  *   KERNEL32.SetThreadExecutionState: k95imp.c
  *   KERNEL32.SetWaitableTimer: k95imp.c
  *   KERNEL32.SignalSysMsgHandlers: left out (no argument count)
  *   KERNEL32.SwitchToFiber: not implemented on 95
  *   KERNEL32.VirtualAlloc: k95/*.c
  *   KERNEL32.VirtualFree: k95/*.c
+ *   KERNEL32.VirtualUnlock: k95/*.c
  *   KERNEL32.lstrcatW: k95/*.c
  *   KERNEL32.lstrcpyW: k95/*.c
  *   USER32.AlignRects: not implemented on 95
@@ -2027,7 +2075,7 @@ extern "C" const int k95_kept_apis_size = 914;
  *   USER32.BroadcastSystemMessageA: k95imp.c
  *   USER32.ChangeDisplaySettingsExA: k95imp.c
  *   USER32.CreateWindowExA: k95/*.c
- *   USER32.DrawMenuBarTemp: not implemented on 95
+ *   USER32.DrawMenuBarTemp: k95/*.c
  *   USER32.EndMenu: k95/*.c
  *   USER32.EnumChildWindows: k95/*.c
  *   USER32.EnumDisplayDevicesA: k95imp.c
@@ -2073,8 +2121,8 @@ extern "C" const int k95_kept_apis_size = 914;
  *   USER32.UserIsSystemResumeAutomatic: left out (no argument count)
  *   USER32.UserSetDeviceHoldState: left out (no argument count)
  *   USER32.UserTickleTimer: left out (no argument count)
- *   GDI32.ColorCorrectPalette: not implemented on 95
- *   GDI32.SetMagicColors: not implemented on 95
+ *   GDI32.ColorCorrectPalette: k95/*.c
+ *   GDI32.SetMagicColors: k95/*.c
  *   ADVAPI32.CryptContextAddRef: k95/*.c
  *   ADVAPI32.CryptDuplicateHash: k95/*.c
  *   ADVAPI32.CryptDuplicateKey: k95/*.c
@@ -2085,23 +2133,33 @@ extern "C" const int k95_kept_apis_size = 914;
  *   ADVAPI32.CryptSetProviderExA: k95/*.c
  *   ADVAPI32.RegDeleteValueA: k95/*.c
  *   ADVAPI32.RegEnumValueA: k95/*.c
+ *   ADVAPI32.RegNotifyChangeKeyValue: k95/*.c
  *   ADVAPI32.RegQueryInfoKeyA: k95/*.c
  *   ADVAPI32.RegQueryMultipleValuesA: k95/*.c
  *   ADVAPI32.RegQueryValueA: k95/*.c
  *   ADVAPI32.RegQueryValueExA: k95/*.c
  *   ADVAPI32.RegSetValueA: k95/*.c
- *   SHELL32.Control_FillCache_RunDLLA: left out (no argument count)
- *   SHELL32.Control_FillCache_RunDLLW: left out (no argument count)
- *   SHELL32.Control_RunDLLA: not implemented on 95
- *   SHELL32.Control_RunDLLW: not implemented on 95
+ *   SHELL32.Control_FillCache_RunDLLA: k95/*.c
+ *   SHELL32.Control_FillCache_RunDLLW: k95/*.c
+ *   SHELL32.Control_RunDLLA: k95/*.c
+ *   SHELL32.Control_RunDLLW: k95/*.c
  *   SHELL32.DllCanUnloadNow: k95/*.c
  *   SHELL32.DllGetVersion: k95/*.c
- *   SHELL32.DllInstall: not implemented on 95
- *   SHELL32.FindExeDlgProc: left out (no argument count)
- *   SHELL32.OpenAs_RunDLLA: not implemented on 95
- *   SHELL32.OpenAs_RunDLLW: not implemented on 95
- *   SHELL32.PrintersGetCommand_RunDLLA: not implemented on 95
- *   SHELL32.PrintersGetCommand_RunDLLW: not implemented on 95
+ *   SHELL32.DllInstall: k95/*.c
+ *   SHELL32.DuplicateIcon: k95/*.c
+ *   SHELL32.ExtractAssociatedIconExA: k95/*.c
+ *   SHELL32.ExtractAssociatedIconW: k95/*.c
+ *   SHELL32.FreeIconList: k95/*.c
+ *   SHELL32.InternalExtractIconListA: k95/*.c
+ *   SHELL32.InternalExtractIconListW: k95/*.c
+ *   SHELL32.OpenAs_RunDLLA: k95/*.c
+ *   SHELL32.OpenAs_RunDLLW: k95/*.c
+ *   SHELL32.PrintersGetCommand_RunDLLA: k95/*.c
+ *   SHELL32.PrintersGetCommand_RunDLLW: k95/*.c
+ *   SHELL32.RealShellExecuteA: k95/*.c
+ *   SHELL32.RealShellExecuteExA: k95/*.c
+ *   SHELL32.RealShellExecuteExW: k95/*.c
+ *   SHELL32.RealShellExecuteW: k95/*.c
  *   SHELL32.SHEmptyRecycleBinA: k95/*.c
  *   SHELL32.SHEmptyRecycleBinW: k95/*.c
  *   SHELL32.SHExitWindowsEx: k95/*.c
@@ -2109,15 +2167,17 @@ extern "C" const int k95_kept_apis_size = 914;
  *   SHELL32.SHGetNewLinkInfo: k95/*.c
  *   SHELL32.SHGetPathFromIDListW: k95/*.c
  *   SHELL32.SHGetSettings: k95/*.c
- *   SHELL32.SHHelpShortcuts_RunDLLA: not implemented on 95
- *   SHELL32.SHHelpShortcuts_RunDLLW: not implemented on 95
- *   SHELL32.SHInvokePrinterCommandA: not implemented on 95
- *   SHELL32.SHInvokePrinterCommandW: not implemented on 95
+ *   SHELL32.SHHelpShortcuts_RunDLLA: k95/*.c
+ *   SHELL32.SHHelpShortcuts_RunDLLW: k95/*.c
+ *   SHELL32.SHInvokePrinterCommandA: k95/*.c
+ *   SHELL32.SHInvokePrinterCommandW: k95/*.c
  *   SHELL32.SHQueryRecycleBinA: k95/*.c
  *   SHELL32.SHQueryRecycleBinW: k95/*.c
  *   SHELL32.SHUpdateRecycleBinIcon: k95/*.c
- *   SHELL32.ShellHookProc: not implemented on 95
- *   COMCTL32.DllInstall: not implemented on 95
+ *   SHELL32.ExtractIconResInfoA: real on Windows 98 - Windows 95 has only a stub
+ *   SHELL32.ExtractIconResInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   SHELL32.ExtractVersionResource16W: real on Windows 98 - Windows 95 has only a stub
+ *   COMCTL32.DllInstall: k95/*.c
  *   COMCTL32.FlatSB_EnableScrollBar: k95/*.c
  *   COMCTL32.FlatSB_GetScrollInfo: k95/*.c
  *   COMCTL32.FlatSB_GetScrollPos: k95/*.c
@@ -2136,7 +2196,7 @@ extern "C" const int k95_kept_apis_size = 914;
  *   COMCTL32.InitMUILanguage: k95/*.c
  *   COMCTL32.InitializeFlatSB: k95/*.c
  *   COMCTL32.UninitializeFlatSB: k95/*.c
- *   COMDLG32.LoadAlterBitmap: not implemented on 95
+ *   COMDLG32.LoadAlterBitmap: k95/*.c
  *   COMDLG32.WantArrows: not implemented on 95
  *   COMDLG32.dwLBSubclass: not implemented on 95
  *   COMDLG32.dwOKSubclass: not implemented on 95
@@ -2381,7 +2441,6 @@ extern "C" const int k95_kept_apis_size = 914;
  *   WININET.InternetDialA: not implemented on 95
  *   WININET.InternetDialW: not implemented on 95
  *   WININET.InternetFortezzaCommand: not implemented on 95
- *   WININET.InternetGetCertByURLA: not implemented on 95
  *   WININET.InternetGetConnectedState: k95/*.c
  *   WININET.InternetGetConnectedStateEx: k95/*.c
  *   WININET.InternetGetConnectedStateExA: k95/*.c
@@ -2394,7 +2453,6 @@ extern "C" const int k95_kept_apis_size = 914;
  *   WININET.InternetLockRequestFile: not implemented on 95
  *   WININET.InternetQueryFortezzaStatus: not implemented on 95
  *   WININET.InternetReadFileExA: not implemented on 95
- *   WININET.InternetReadFileExW: not implemented on 95
  *   WININET.InternetSecurityProtocolToStringA: not implemented on 95
  *   WININET.InternetSecurityProtocolToStringW: not implemented on 95
  *   WININET.InternetSetDialState: not implemented on 95
@@ -2410,8 +2468,6 @@ extern "C" const int k95_kept_apis_size = 914;
  *   WININET.InternetTimeToSystemTimeA: not implemented on 95
  *   WININET.InternetTimeToSystemTimeW: not implemented on 95
  *   WININET.InternetUnlockRequestFile: not implemented on 95
- *   WININET.InternetWriteFileExA: not implemented on 95
- *   WININET.InternetWriteFileExW: not implemented on 95
  *   WININET.IsHostInProxyBypassList: not implemented on 95
  *   WININET.IsUrlCacheEntryExpiredA: not implemented on 95
  *   WININET.IsUrlCacheEntryExpiredW: not implemented on 95
@@ -2429,6 +2485,34 @@ extern "C" const int k95_kept_apis_size = 914;
  *   WININET.UnlockUrlCacheEntryFileW: not implemented on 95
  *   WININET.UpdateUrlCacheContentPath: not implemented on 95
  *   WININET.UrlZonesDetach: not implemented on 95
+ *   WININET.CommitUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.CreateUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.FindFirstUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.FindNextUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.FreeUrlCacheSpaceW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GetUrlCacheConfigInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GetUrlCacheEntryInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherCreateLocatorW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherFindFirstFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherGetLocatorTypeW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherOpenFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCanonicalizeUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCombineUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetConnectW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCrackUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCreateUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetFindNextFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetGetCookieW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetGetLastResponseInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetOpenUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetOpenW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetQueryOptionW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetSetCookieW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetSetOptionExW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetSetOptionW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.RetrieveUrlCacheEntryFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.RetrieveUrlCacheEntryStreamW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.SetUrlCacheEntryInfoW: real on Windows 98 - Windows 95 has only a stub
  *   SETUPAPI.AcquireSCMLock: left out (not in aux95)
  *   SETUPAPI.AddMiniIconToList: left out (not in aux95)
  *   SETUPAPI.AddTagToGroupOrderListEntry: left out (not in aux95)

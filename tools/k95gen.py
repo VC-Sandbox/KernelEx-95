@@ -18,8 +18,13 @@ argument counts and the return value of Windows 98's own "not implemented" stubs
 Argument counts of real functions come from the llvm-mingw import libraries (_Name@N); a name without one is left
 out (the program then reports it missing, as before).
 
+Windows 98 functions that only fail (error 120) or only return 0 in SHELL32/ADVAPI32's own way (push 78h / call
+SetLastError / xor eax,eax / ret N, or xor eax,eax / ret N) are reproduced the same way.
+
 Each entry is marked: 'o' (override) when the Windows 95 DLL has the function too - a K95API that deliberately
-replaces 95's own - or 'f' (fill-in) when only 98 has it. kexbases keeps a fill-in only while the DLL installed on
+replaces 95's own -, 's' when the Windows 95 DLL exports it only as a "not implemented" stub (kept only while the
+installed DLL's export still is one: Internet Explorer 4's shell update brings real ones), or 'f' (fill-in) when
+only 98 has it. kexbases keeps a fill-in only while the DLL installed on
 the machine lacks that export (fill_apitable): Internet Explorer and Microsoft's 95 updates bring newer SHLWAPI,
 WININET, COMCTL32, SETUPAPI, ... whose real functions must win, as they do on Windows 98. OPTIONAL DLLs are ones
 Windows 95 itself does not have (KernelEx-95 serves its own from aux95 while none is installed)."""
@@ -50,10 +55,30 @@ def pe_exports(path):
     return out
 
 def stub_cl(code):
-    """CL of a Windows 98 'not implemented' stub: 33 C0 (xor eax,eax) B1 nn (mov cl,nn) E9/EB (jmp)."""
+    """CL of a Windows 98 'not implemented' stub: 33 C0 (xor eax,eax) B1 nn (mov cl,nn) E9/EB (jmp) - KERNEL32's
+    common stub; or 6A 78 (push 120) FF 15 xx xx xx xx (call [SetLastError]) 33 C0 (xor eax,eax) C2 nn 00 (ret nn) -
+    the same failure (error 120, 0) written out, as SHELL32 and ADVAPI32 have them: CL = argument count."""
     if code and code[0:2] == b'\x33\xc0' and code[2] == 0xb1 and code[4] in (0xe9, 0xeb):
         return code[3]
+    if code and code[0:4] == b'\x6a\x78\xff\x15' and code[8:11] == b'\x33\xc0\xc2' and code[12] == 0 \
+            and code[11] % 4 == 0 and code[11] // 4 < 16:
+        return code[11] // 4
     return None
+
+def stub_zero(code):
+    """argument count of a Windows 98 function that only returns 0 and leaves the last error alone:
+    33 C0 (xor eax,eax) C2 nn 00 (ret nn) - SHELL32 has a few (FindExeDlgProc, InternalExtractIconListA, ...)."""
+    if code and code[0:3] == b'\x33\xc0\xc2' and code[4] == 0 and code[3] % 4 == 0:
+        return code[3] // 4
+    return None
+
+def kind(e95, nm):
+    """'f' fill-in (only 98 has it), 's' replaces a 'not implemented' stub the Windows 95 DLL exports (kept only while
+    the installed DLL's export is still such a stub), 'o' replaces a real Windows 95 function (always kept)"""
+    if nm not in e95:
+        return 'f'
+    va, code, fwd = e95[nm]
+    return 's' if not fwd and (stub_cl(code) is not None or stub_zero(code) is not None) else 'o'
 
 def find_dll(d, name):
     for f in os.listdir(d):
@@ -66,8 +91,14 @@ def k95api_names(folder):
     for f in sorted(os.listdir(folder)):
         if f.endswith('.c') and f != 'k95_apilist.c':
             txt = open(os.path.join(folder, f)).read()
-            for m in re.finditer(r'K95API\("(\w+)",\s*[\w*]+,\s*(\w+),\s*(\d+),', txt):
+            found = 0
+            # the DLL may be a list ("SHELL32|COMCTL32"): one function serving the same name in several DLLs
+            for m in re.finditer(r'K95API\("([\w|]+)",\s*[\w*]+,\s*(\w+),\s*(\d+),', txt):
                 out[m.group(2)] = (m.group(1).upper(), int(m.group(3)))
+                found += 1
+            # every K95API must be written out: one built by a macro (name##A) would silently stay a failing stub
+            if found != len(re.findall(r'\bK95API\(', txt)):
+                raise SystemExit('%s: a K95API this script cannot read (built by a macro?) - write each one out' % f)
             for m in re.finditer(r'K95CDECL\("(\w+)",\s*(\w+)\)', txt):     # cdecl: symbol _k95_<name>
                 out[m.group(2)] = (m.group(1).upper(), None)
     return out
@@ -115,7 +146,7 @@ def main():
         e95 = {} if dll in OPTIONAL else pe_exports(find_dll(dir95, dll + '.DLL'))
         sizes = stdcall_sizes(dll); entries = []
         auxdef, auxstub = aux95_stubs(here, dll) if dll in OPTIONAL else ({}, {})
-        own = {nm for nm, (d, n) in api.items() if d == dll}
+        own = {nm for nm, (d, n) in api.items() if dll in d.split('|')}
         # an export whose name is decorated ("_SHGetInstanceExplorer@4") is implemented under the bare name
         undec = {nm: re.sub(r'@\d+$', '', nm) for nm in set(e98) - set(e95) if re.search(r'@\d+$', nm)}
         for nm, bare in undec.items():
@@ -150,10 +181,22 @@ def main():
             if cl is not None:
                 lines.append('UNIMPL_FUNC(%s_%s, 0x%02x); /* as on Windows 98 */' % (dll, nm, cl))
                 entries.append((nm, '%s_%s_stub' % (dll, nm))); continue
+            nz = None if fwd else stub_zero(code)
+            if nz is not None:
+                lines.append('extern "C" DWORD WINAPI %s_%s(%s) { return 0; } /* as on Windows 98: 0, last error kept */'
+                             % (dll, nm, ', '.join('DWORD a%d' % i for i in range(nz)) or 'void'))
+                entries.append((nm, '%s_%s' % (dll, nm))); continue
             if nm in sizes and sizes[nm] % 4 == 0 and sizes[nm] // 4 < 16:
                 lines.append('UNIMPL_FUNC(%s_%s, %d); /* real on Windows 98 - not implemented on 95 */' % (dll, nm, sizes[nm] // 4))
                 entries.append((nm, '%s_%s_stub' % (dll, nm))); report.append('%s.%s: not implemented on 95' % (dll, nm)); continue
             report.append('%s.%s: left out (no argument count)' % (dll, nm))
+        # names Windows 95 exports only as a "not implemented" stub while Windows 98's are real: no table entry is
+        # generated for them (95 has the name), so a K95API must replace them; list the ones still without one
+        for nm in sorted(set(e95) & set(e98)):
+            if nm in own or nm in kex.get(dll, ()) or e95[nm][2] or e98[nm][2]:
+                continue
+            if kind(e95, nm) == 's' and stub_cl(e98[nm][1]) is None and stub_zero(e98[nm][1]) is None:
+                report.append('%s.%s: real on Windows 98 - Windows 95 has only a stub' % (dll, nm))
         if entries:
             lines.append('')
             lines.append('static const apilib_named_api k95_%s_named_apis[] =' % dll.lower())
@@ -161,8 +204,9 @@ def main():
             for nm, fn in sorted(entries):
                 lines.append('\tDECL_API("%s", %s),' % (nm, fn))
             lines.append('};')
-            lines.append('/* per entry: o = override (95 has it too), f = fill-in (dropped while the installed DLL has it) */')
-            lines.append('static const char k95_%s_kinds[] = "%s";' % (dll.lower(), ''.join('o' if nm in e95 else 'f' for nm, fn in sorted(entries))))
+            lines.append('/* per entry: o = override (95 has it too), s = replaces 95\'s "not implemented" stub (dropped once the installed')
+            lines.append(' * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */')
+            lines.append('static const char k95_%s_kinds[] = "%s";' % (dll.lower(), ''.join(kind(e95, nm) for nm, fn in sorted(entries))))
             lines.append('')
             tables.append(dll); total += len(entries)
     lines.append('static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };')

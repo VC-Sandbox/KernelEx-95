@@ -7,7 +7,10 @@
  *  SHLWAPI, WININET, COMCTL32, ... and install SETUPAPI 4.00, and their real functions must be the ones programs
  *  get, as on Windows 98. With no such DLL in the system folder at all the fill-ins go too (for SETUPAPI and the
  *  other aux95 names KernelEx-95 then serves its own complete DLL). Override entries - K95API functions that
- *  deliberately replace Windows 95's own - always stay.
+ *  deliberately replace Windows 95's own - always stay. Stub entries replace a function the Windows 95 DLL exports
+ *  only as a "not implemented" stub (VirtualUnlock, RegNotifyChangeKeyValue, SHELL32's RealShellExecuteA, ...):
+ *  they stay while the installed DLL's export still is such a stub, and go when an update made it real (Internet
+ *  Explorer 4's shell update brings SHELL32 4.72).
  *  The export names are read from the file (nothing is loaded): sections, export directory, name table.
  */
 
@@ -25,6 +28,9 @@ typedef struct
 	DWORD size;
 	const DWORD* names;       /* RVAs of the export names, in ascending order */
 	DWORD count;
+	const WORD* ordinals;     /* per name: index into funcs */
+	const DWORD* funcs;       /* RVAs of the functions */
+	DWORD nfuncs;
 	const IMAGE_SECTION_HEADER* sec;
 	WORD nsec;
 } k95_exports;
@@ -109,6 +115,11 @@ static BOOL exports_read(const char* sysdir, const char* dll, k95_exports* e)
 	if (e->count && (!off || e->count > (e->size - off) / sizeof(DWORD)))
 		goto bad;
 	e->names = (const DWORD*) (e->file + off);
+	off = e->count ? rva_to_offset(e, ex->AddressOfNameOrdinals) : 0;
+	e->ordinals = off && e->count <= (e->size - off) / sizeof(WORD) ? (const WORD*) (e->file + off) : NULL;
+	e->nfuncs = ex->NumberOfFunctions;
+	off = e->nfuncs ? rva_to_offset(e, ex->AddressOfFunctions) : 0;
+	e->funcs = off && e->nfuncs <= (e->size - off) / sizeof(DWORD) ? (const DWORD*) (e->file + off) : NULL;
 	return TRUE;
 bad:
 	exports_free(e);
@@ -123,8 +134,9 @@ static int byte_cmp(const char* a, const char* b)
 	return (unsigned char) *a - (unsigned char) *b;
 }
 
-/* the export table's names are sorted (the PE format requires it for the loader's binary search) */
-static BOOL exports_has(const k95_exports* e, const char* name)
+/* the export table's names are sorted (the PE format requires it for the loader's binary search); the index of
+ * the name, or -1 */
+static int exports_find(const k95_exports* e, const char* name)
 {
 	DWORD lo = 0, hi = e->count;
 	while (lo < hi)
@@ -133,20 +145,46 @@ static BOOL exports_has(const k95_exports* e, const char* name)
 		const char* n = export_name(e, mid);
 		int c;
 		if (!n)
-			return FALSE;
+			return -1;
 		c = byte_cmp(n, name);
 		if (!c)
-			return TRUE;
+			return (int) mid;
 		if (c < 0)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
-	return FALSE;
+	return -1;
 }
 
-/* fill dst (room for max) with the k95 tables, each keeping its override entries and the fill-ins the installed
- * DLL lacks; returns the number of tables */
+static BOOL exports_has(const k95_exports* e, const char* name)
+{
+	return exports_find(e, name) >= 0;
+}
+
+/* TRUE when the DLL does not export the name, or exports it as a "not implemented" stub as Windows 95 has them:
+ * KERNEL32's "xor eax,eax / mov cl,N / jmp CommonUnimpStub", the "push 78h / call [SetLastError] / xor eax,eax /
+ * ret N" of SHELL32 and ADVAPI32, or "xor eax,eax / ret N" (the patterns tools/k95gen.py looks for) */
+static BOOL exports_stub(const k95_exports* e, const char* name)
+{
+	int i = exports_find(e, name);
+	DWORD off;
+	const BYTE* c;
+	if (i < 0)
+		return TRUE;
+	if (!e->ordinals || !e->funcs || e->ordinals[i] >= e->nfuncs)
+		return FALSE;
+	off = rva_to_offset(e, e->funcs[e->ordinals[i]]);
+	if (!off || off > e->size - 16)
+		return FALSE;
+	c = e->file + off;
+	return (c[0] == 0x33 && c[1] == 0xc0 && c[2] == 0xb1 && (c[4] == 0xe9 || c[4] == 0xeb))
+			|| (c[0] == 0x6a && c[1] == 0x78 && c[2] == 0xff && c[3] == 0x15 && c[8] == 0x33 && c[9] == 0xc0 && c[10] == 0xc2)
+			|| (c[0] == 0x33 && c[1] == 0xc0 && c[2] == 0xc2);
+}
+
+/* fill dst (room for max) with the k95 tables, each keeping its override entries, the stub entries whose export
+ * the installed DLL still has as a stub and the fill-ins the installed DLL lacks; returns the number of tables */
 extern "C" int k95_fit_tables(apilib_api_table* dst, int max)
 {
 	char sysdir[MAX_PATH];
@@ -162,7 +200,8 @@ extern "C" int k95_fit_tables(apilib_api_table* dst, int max)
 		int first = used;
 		for (int i = 0 ; i < src->named_apis_count && used < k95_kept_apis_size ; i++)
 		{
-			if (kinds[i] == 'o' || (have && !exports_has(&e, src->named_apis[i].name)))
+			if (kinds[i] == 'o' || (kinds[i] == 's' && (!have || exports_stub(&e, src->named_apis[i].name)))
+					|| (kinds[i] == 'f' && have && !exports_has(&e, src->named_apis[i].name)))
 				k95_kept_apis[used++] = src->named_apis[i];
 		}
 		if (have)
