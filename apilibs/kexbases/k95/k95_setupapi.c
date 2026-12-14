@@ -10,10 +10,12 @@
 
 #include "k95.h"
 
-/* setupapi.h: APPLICATION_ERROR_MASK | ERROR_SEVERITY_ERROR | 0x220 - what aux95 answers for a remote machine */
-#define K95_ERROR_INVALID_MACHINENAME 0xE0000220
+#define DIGCF_ALLCLASSES 0x00000004
+#define DIGCF_DEVICEINTERFACE 0x00000010
 
 typedef HANDLE (WINAPI *GetClassDevsA_t)(const GUID*, LPCSTR, HWND, DWORD);
+typedef DWORD (WINAPI *CM_Connect_MachineA_t)(LPCSTR, HANDLE*);
+typedef DWORD (WINAPI *CM_Disconnect_Machine_t)(HANDLE);
 
 /* SETUPAPI's own SetupDiGetClassDevsA - the process imports SETUPAPI, so it is loaded */
 static GetClassDevsA_t get_class_devs(void)
@@ -22,17 +24,63 @@ static GetClassDevsA_t get_class_devs(void)
 	return h ? (GetClassDevsA_t) GetProcAddress(h, "SetupDiGetClassDevsA") : NULL;
 }
 
-/* MachineName: as aux95, only the local machine; DeviceInfoSet: 4.00 cannot add to an existing set */
+/* a machine name, as Windows 98 SE's SETUPAPI (and aux95's) handles it: any non-NULL one goes to CFGMGR32's
+   CM_Connect_MachineA; Windows 98 SE's (and aux95's) answers CR_CALL_NOT_IMPLEMENTED, reported as
+   ERROR_CALL_NOT_IMPLEMENTED. Another CFGMGR32 that connects: 4.00's SetupDiGetClassDevsA reads only this machine,
+   so a connected name is refused. FALSE with the error set. */
+static BOOL connect_machine(LPCSTR name)
+{
+	HMODULE m = GetModuleHandleA("CFGMGR32.DLL");
+	CM_Connect_MachineA_t conn;
+	HANDLE hm = NULL;
+	DWORD cr;
+	if (!m)
+		m = LoadLibraryA("CFGMGR32.DLL");
+	conn = m ? (CM_Connect_MachineA_t) GetProcAddress(m, "CM_Connect_MachineA") : NULL;
+	if (!conn)
+	{
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+		return FALSE;
+	}
+	cr = conn(name, &hm);
+	if (cr)
+	{
+		switch (cr)
+		{
+		case 0x2F: SetLastError(0xE0000220); break;         /* CR_INVALID_MACHINENAME: ERROR_INVALID_MACHINENAME */
+		case 0x30: SetLastError(0xE0000221); break;         /* CR_REMOTE_COMM_FAILURE: ERROR_REMOTE_COMM_FAILURE */
+		case 0x31: SetLastError(0xE0000222); break;         /* CR_MACHINE_UNAVAILABLE: ERROR_MACHINE_UNAVAILABLE */
+		case 0x32: SetLastError(0xE0000223); break;         /* CR_NO_CM_SERVICES: ERROR_NO_CONFIGMGR_SERVICES */
+		case 0x33: SetLastError(ERROR_ACCESS_DENIED); break;            /* CR_ACCESS_DENIED */
+		case 0x34: SetLastError(ERROR_CALL_NOT_IMPLEMENTED); break;     /* CR_CALL_NOT_IMPLEMENTED */
+		default: SetLastError(ERROR_INVALID_DATA); break;
+		}
+		return FALSE;
+	}
+	if (hm)
+	{
+		CM_Disconnect_Machine_t disc = (CM_Disconnect_Machine_t) GetProcAddress(m, "CM_Disconnect_Machine");
+		if (disc)
+			disc(hm);
+		SetLastError(0xE0000220);                           /* ERROR_INVALID_MACHINENAME */
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* Windows 98 SE's order: Reserved, then a missing class, then the machine */
 static HANDLE class_devs_ex(const GUID* ClassGuid, LPCSTR Enumerator, HWND hwndParent, DWORD Flags,
-		HANDLE DeviceInfoSet, BOOL remote)
+		LPCSTR machine, PVOID Reserved)
 {
 	GetClassDevsA_t f = get_class_devs();
-	if (remote)
+	if (Reserved || (!ClassGuid && !(Flags & (DIGCF_ALLCLASSES | DIGCF_DEVICEINTERFACE))))
 	{
-		SetLastError(K95_ERROR_INVALID_MACHINENAME);
+		SetLastError(ERROR_INVALID_PARAMETER);
 		return INVALID_HANDLE_VALUE;
 	}
-	if (!f || DeviceInfoSet)
+	if (machine && !connect_machine(machine))
+		return INVALID_HANDLE_VALUE;
+	if (!f)
 	{
 		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
 		return INVALID_HANDLE_VALUE;
@@ -40,21 +88,23 @@ static HANDLE class_devs_ex(const GUID* ClassGuid, LPCSTR Enumerator, HWND hwndP
 	return f(ClassGuid, Enumerator, hwndParent, Flags);
 }
 
-K95API("SETUPAPI", HANDLE, SetupDiGetClassDevsExA, 28, (const GUID* ClassGuid, LPCSTR Enumerator, HWND hwndParent,
-		DWORD Flags, HANDLE DeviceInfoSet, LPCSTR MachineName, PVOID Reserved))
+/* 6 arguments, as in Windows 98 SE (the DeviceInfoSet parameter came with Windows 2000) */
+K95API("SETUPAPI", HANDLE, SetupDiGetClassDevsExA, 24, (const GUID* ClassGuid, LPCSTR Enumerator, HWND hwndParent,
+		DWORD Flags, LPCSTR MachineName, PVOID Reserved))
 {
-	return class_devs_ex(ClassGuid, Enumerator, hwndParent, Flags, DeviceInfoSet, MachineName && *MachineName);
+	return class_devs_ex(ClassGuid, Enumerator, hwndParent, Flags, MachineName, Reserved);
 }
 
-K95API("SETUPAPI", HANDLE, SetupDiGetClassDevsExW, 28, (const GUID* ClassGuid, LPCWSTR Enumerator, HWND hwndParent,
-		DWORD Flags, HANDLE DeviceInfoSet, LPCWSTR MachineName, PVOID Reserved))
+K95API("SETUPAPI", HANDLE, SetupDiGetClassDevsExW, 24, (const GUID* ClassGuid, LPCWSTR Enumerator, HWND hwndParent,
+		DWORD Flags, LPCWSTR MachineName, PVOID Reserved))
 {
-	char e[MAX_PATH];
+	char e[MAX_PATH], m[MAX_PATH + 8];
 	if (Enumerator && !WideCharToMultiByte(CP_ACP, 0, Enumerator, -1, e, sizeof(e), NULL, NULL))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return INVALID_HANDLE_VALUE;
 	}
-	return class_devs_ex(ClassGuid, Enumerator ? e : NULL, hwndParent, Flags, DeviceInfoSet,
-			MachineName && *MachineName);
+	if (MachineName && !WideCharToMultiByte(CP_ACP, 0, MachineName, -1, m, sizeof(m), NULL, NULL))
+		m[sizeof(m) - 1] = 0;           /* a longer name: still a name, CM_Connect_MachineA refuses it */
+	return class_devs_ex(ClassGuid, Enumerator ? e : NULL, hwndParent, Flags, MachineName ? m : NULL, Reserved);
 }
