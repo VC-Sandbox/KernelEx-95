@@ -493,13 +493,56 @@ K95IMP("KERNEL32", BOOL, CancelIo, 4, (HANDLE hFile), (hFile))
 	return TRUE;
 }
 
+/* GetCPInfoExA's CodePageName as Windows 98 SE writes it: the number, left-aligned in 6 columns, then the name in
+ * parentheses. Measured on 98 SE (verify/k98utf.c): "1252  (ANSI - Latin I)", "437   (OEM - United States)",
+ * "850   (OEM - Multilingual Latin I)". The other names are the ones Windows NT 4/2000 give the same code pages (the
+ * three measured ones are identical there); verify/k98cpn.c logs every code page 98 SE names, so the table can be
+ * checked against 98. A code page without an entry keeps the bare number. */
+static const struct { WORD cp; const char* name; } k95_cp_names[] =
+{
+	{ 37, "IBM EBCDIC - U.S./Canada" }, { 437, "OEM - United States" }, { 500, "IBM EBCDIC - International" },
+	{ 708, "Arabic - ASMO" }, { 720, "Arabic - Transparent ASMO" }, { 737, "OEM - Greek 437G" },
+	{ 775, "OEM - Baltic" }, { 850, "OEM - Multilingual Latin I" }, { 852, "OEM - Latin II" },
+	{ 855, "OEM - Cyrillic" }, { 857, "OEM - Turkish" }, { 858, "OEM - Multilingual Latin I + Euro" },
+	{ 860, "OEM - Portuguese" }, { 861, "OEM - Icelandic" }, { 862, "OEM - Hebrew" },
+	{ 863, "OEM - Canadian French" }, { 864, "OEM - Arabic" }, { 865, "OEM - Nordic" }, { 866, "OEM - Russian" },
+	{ 869, "OEM - Modern Greek" }, { 870, "IBM EBCDIC - Multilingual/ROECE (Latin-2)" }, { 874, "ANSI/OEM - Thai" },
+	{ 875, "IBM EBCDIC - Modern Greek" }, { 932, "ANSI/OEM - Japanese Shift-JIS" },
+	{ 936, "ANSI/OEM - Simplified Chinese GBK" }, { 949, "ANSI/OEM - Korean" },
+	{ 950, "ANSI/OEM - Traditional Chinese Big5" }, { 1026, "IBM EBCDIC - Turkish (Latin-5)" },
+	{ 1250, "ANSI - Central Europe" }, { 1251, "ANSI - Cyrillic" }, { 1252, "ANSI - Latin I" },
+	{ 1253, "ANSI - Greek" }, { 1254, "ANSI - Turkish" }, { 1255, "ANSI - Hebrew" }, { 1256, "ANSI - Arabic" },
+	{ 1257, "ANSI - Baltic" }, { 1258, "ANSI/OEM - Viet Nam" }, { 1361, "Korean - Johab" },
+	{ 10000, "MAC - Roman" }, { 10001, "MAC - Japanese" }, { 10002, "MAC - Traditional Chinese Big5" },
+	{ 10003, "MAC - Korean" }, { 10004, "MAC - Arabic" }, { 10005, "MAC - Hebrew" }, { 10006, "MAC - Greek I" },
+	{ 10007, "MAC - Cyrillic" }, { 10008, "MAC - Simplified Chinese GB 2312" }, { 10010, "MAC - Romania" },
+	{ 10017, "MAC - Ukraine" }, { 10021, "MAC - Thai" }, { 10029, "MAC - Latin II" }, { 10079, "MAC - Icelandic" },
+	{ 10081, "MAC - Turkish" }, { 10082, "MAC - Croatia" }, { 20127, "US-ASCII" }, { 20866, "Russian - KOI8" },
+	{ 21866, "Ukrainian - KOI8-U" }, { 28591, "ISO 8859-1 Latin I" }, { 28592, "ISO 8859-2 Central Europe" },
+	{ 28593, "ISO 8859-3 Latin 3" }, { 28594, "ISO 8859-4 Baltic" }, { 28595, "ISO 8859-5 Cyrillic" },
+	{ 28596, "ISO 8859-6 Arabic" }, { 28597, "ISO 8859-7 Greek" }, { 28598, "ISO 8859-8 Hebrew: Visual Ordering" },
+	{ 28599, "ISO 8859-9 Latin 5" }, { 28605, "ISO 8859-15 Latin 9" }
+};
+
+static void k95_cp_name(char* out, UINT cp)
+{
+	int i;
+	for (i = 0 ; i < (int) (sizeof(k95_cp_names) / sizeof(k95_cp_names[0])) ; i++)
+		if (k95_cp_names[i].cp == cp)
+		{
+			wsprintfA(out, "%-6u(%s)", cp, k95_cp_names[i].name);
+			return;
+		}
+	wsprintfA(out, "%u", cp);
+}
+
 K95IMP("KERNEL32", BOOL, GetCPInfoExA, 12, (UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx),
 		(CodePage, dwFlags, lpCPInfoEx))
 {
 	/* as Windows 98 SE (measured, verify/k98utf.c): NULL -> 87, then an unknown code page -> 87, then flags ->
 	 * 1004. CP_UTF8/CP_UTF7 (Windows 95 lacks them; kexbases converts them): the fields are filled, but 98 returns
-	 * FALSE without an error and leaves the name alone. 98 also names other code pages from its own resources
-	 * ("1252  (ANSI - Latin I)"); Windows 95 has no such strings, so the name here is the number. */
+	 * FALSE without an error and leaves the name alone. 98 names the other code pages from its own resources
+	 * ("1252  (ANSI - Latin I)"); Windows 95 has no such strings: k95_cp_names. */
 	CPINFO ci;
 	BOOL utf = CodePage == 65000 || CodePage == 65001;
 	if (!lpCPInfoEx)
@@ -531,7 +574,7 @@ K95IMP("KERNEL32", BOOL, GetCPInfoExA, 12, (UINT CodePage, DWORD dwFlags, LPCPIN
 	lpCPInfoEx->CodePage = CodePage;
 	if (utf)
 		return FALSE;
-	wsprintfA(lpCPInfoEx->CodePageName, "%u", CodePage);
+	k95_cp_name(lpCPInfoEx->CodePageName, CodePage);
 	return TRUE;
 }
 
