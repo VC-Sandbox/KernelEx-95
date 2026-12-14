@@ -217,30 +217,55 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   `cmap` (symbol fonts through U+F0xx, fonts without outlines through their ANSI code page), mirrors brackets in
   right-to-left items, takes Arabic presentation forms, composes Latin letters with combining marks, and fails
   with USP_E_SCRIPT_NOT_IN_FONT for a complex script the font lacks; ScriptPlace takes the widths from
-  GetGlyphOutline with A and C never below zero, as 98 reports them; ScriptTextOut draws glyph indices with
+  GetGlyphOutline with A never below zero; ScriptTextOut draws glyph indices with
   ExtTextOutW. The caret functions (ScriptCPtoX, ScriptXtoCP, ScriptGetLogicalWidths, ScriptJustify,
   ScriptApplyLogicalWidth, ScriptLayout) reproduce 98's arithmetic exactly, its oddities included. The
   ScriptString functions are built on these; ScriptStringOut draws a selection one pixel wider on the right of
-  each selected character, never past the end of the text, as 98 does (`verify/k98usps.c`). Digit
-  substitution: with `fDigitSubstitute` ScriptItemize always takes the bidirectional path and keeps the flag in
-  every item, and European digits become script 6 after Latin or Hebrew letters and Arabic-Indic digits (0x11)
-  after Arabic letters, as measured; without `fContextDigits`, or with it and no letter before them, they take
-  the national digits of `uDefaultLanguage` and stay script 4 when that language has none (as 98's
-  `verify/k98uspf.c` fuzz log shows; `fArabicNumContext` changes nothing there), and ScriptShape draws '0'..'9' of a national digit item as that script's digits (failing
-  like any complex script when the font lacks them). ScriptApplyDigitSubstitution sets the flags for all four
-  DigitSubstitute values. The kashida glyph of ScriptGetFontProperties is the narrowest extender of the font's
-  OpenType JSTF table for 'arab' - what 98 answers for its Arial (glyph 0x467 of five, 2 pixels at 16; GSUB plays
-  no part in it, 98's Arabic forms come from the `cmap` presentation forms) - and the `cmap` glyph of U+0640 for
-  fonts without one. ScriptBreak breaks Thai words without a dictionary at the places the published Thai
-  character cluster rules mark as certain syllable ends (before a leading vowel; after sara a, sara am, mai
-  yamok, paiyannoi). Not measured yet, probes written: `verify/k98uspd.c` (digit substitution for every flag
-  combination and language, and the digit glyphs), `verify/k98uspt.c` (ScriptBreak of Thai texts; 98 has a
-  Thai word breaker whose rules are unknown, so 95 can differ inside Thai words) and `verify/k98uspk.c` (the
-  kashida rule on more fonts and sizes). Still different: a few bidirectional itemizations with overrides,
-  fNumericOverride/fNeutralOverride and format characters (`verify/k98usp.c`'s remaining lines); with
-  `fDigitSubstitute` a digit followed by a combining mark becomes its own item instead of joining 98's combining
-  item, and digits after a right-to-left override and a zero-width non-joiner take script 6 where 98 takes the
-  national digits (one fuzz line each). Windows 95's own
+  each selected character, never past the end of the text, as 98 does (`verify/k98usps.c`). The bidirectional
+  pass also has 98's neutral rule after numbers: neutrals between a number and a right-to-left letter go
+  right-to-left when a right-to-left letter comes before the number (not with `fNeutralOverride`). Thai and
+  Indic digits are left-to-right (level 0 in a left-to-right paragraph), laid out right-to-left after a
+  right-to-left letter. `fArabicNumContext` makes the digits 0..9 before the first letter of the first paragraph
+  Arabic numbers (other digits and later paragraphs keep their class). Digit substitution (`verify/k98uspd.c`,
+  measured with every flag combination and ten languages): with `fDigitSubstitute` ScriptItemize always takes
+  the bidirectional path and keeps the flag in every item. Without `fContextDigits` European digits take the
+  national digits of `uDefaultLanguage` (Arabic, Farsi, Urdu, Thai, Hindi, Tamil...; Bengali has none on 98,
+  English and Hebrew neither) or stay script 4. With it the letters before them decide: Arabic letters give
+  Arabic-Indic digits (0x11, also for Farsi or Urdu), Latin or Hebrew letters script 6, Thai or Indic digits
+  their own digits (and digits that now share the script of the item before them join it); with no letter before
+  them the national digits only when their script runs in the paragraph's direction (Arabic digits in a
+  right-to-left paragraph, Thai or Devanagari digits in a left-to-right one). ScriptShape draws '0'..'9' of a
+  national digit item as that script's digits, and ',' '.' '%' of an Arabic, Farsi or Urdu digit item as U+066C,
+  U+066B, U+066A (failing like any complex script when the font lacks them). ScriptRecordDigitSubstitution gives
+  an installed locale English national digits, its own language as the traditional one and no substitution
+  (`LOCALE_NEUTRAL` is the user's locale); ScriptApplyDigitSubstitution fails on an unknown DigitSubstitute value
+  without changing anything. The kashida glyph of ScriptGetFontProperties is the narrowest extender of the
+  font's OpenType JSTF table for 'arab' (98's Arial: glyph 0x467; GSUB plays no part, 98's Arabic forms come
+  from the `cmap` presentation forms), else the `cmap` glyph of U+0640; a font without outlines that cannot show
+  U+0640 has none (0xFFFF, width 0), and its wgDefault and its ScriptGetCMap answer for a character it lacks
+  (S_FALSE) are its default character. ScriptGetGlyphABCWidth and ScriptPlace keep A at zero or more but leave
+  C negative, as 98 reports Arial 48's extenders (0,11,-1). ScriptBreak: Windows 98 breaks Thai words with a
+  dictionary (`verify/k98uspt.c`: "สวัสดี|ครับ", "ใจ|ดี|มาก", "การ|ทดสอบ|การ|ตัด|คำ|ภาษา|ไทย|ใน|คอมพิวเตอร์",
+  nothing inside "ประเทศ", "โรงเรียน", "กรุงเทพ"); without one, 95 breaks where the log and the Thai character
+  cluster rules agree: before sara ai maimuan and sara ai maimalai after a Thai letter, before a consonant after
+  sara a, sara am, mai yamok or paiyannoi, before digits after Thai. Measured details that now match: after
+  white space a Thai item marks a soft break without word stop; an item of more than one character starts a word
+  whatever comes first (a mark there is invalid), a single character does not; sara am is no character stop; a
+  tone mark or vowel mark after a tone mark and the same vowel mark twice are invalid; in Indic items a letter
+  after a virama is no stop and the same mark twice is invalid; a mark that starts a combining item is no stop.
+  Compared with 98's logs (main session's 95 run against stock 98 SE, and under wine against the 98 logs of
+  `verify/k98usp.c` and the `verify/k98uspf.c` fuzz/real-text runs): every ScriptItemize line of
+  `verify/k98uspd.c` matches. Still different, with the cause: `k98uspd` record 0439 (Windows 95's
+  IsValidLocale says Hindi is not installed, 98's says it is - the line's own `valid=` column differs too);
+  `k98uspt` 20 lines (five texts whose words only a dictionary finds: "สวัสดีครับ", "แม่น้ำ", "ใจดีมาก", the
+  long sentence, and nonsense "เเกไ" where 98 does not break before sara ai maimalai); `k98uspk`: MS Sans
+  Serif's default character is 0x80 in Windows 95's SSERIFE.FON and 0x81 in 98's (read from both disks), and
+  GDI maps the missing "Microsoft Sans Serif" at 48 pixels to Arial on 95 and to Tahoma on 98 (font mapper, not
+  USP10). In the fuzz logs two lines still differ where the old code matched (right-to-left runs of one Indic
+  digit script separated by neutrals: 98 puts the neutral right-to-left, which contradicts the measured Thai
+  digit-space-Devanagari digit case; no single rule fits both), plus the older differences: a few bidirectional
+  itemizations with overrides, fNumericOverride/fNeutralOverride and format characters, Thai words a dictionary
+  splits, and the reserved U+09E4 (98 marks it invalid like a mark). Windows 95's own
   fonts have no Hebrew, Arabic or Greek, so those scripts fail as on a 98 without such fonts.
 
 Exports keep Windows 98's names and ordinals; what is not implemented fails cleanly (`tools/k95dll.py` generates
