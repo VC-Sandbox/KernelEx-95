@@ -25,6 +25,8 @@ def main():
         else: coarse = 'N'
         if coarse == 'R':
             fine = 'AL' if 0x600 <= c <= 0x6ff or 0xfb50 <= c <= 0xfdff or 0xfe70 <= c <= 0xfeff else 'R'
+        elif coarse == 'EN' and unicodedata.bidirectional(chr(c)) == 'L':
+            fine = 'L'                        # Thai and Indic digits: level 0 in a left-to-right paragraph on 98
         elif coarse in ('L', 'AN', 'EN'):
             fine = 'EN' if 0x6f0 <= c <= 0x6f9 else coarse
         elif c == 0x200e or c == 0x200f:
