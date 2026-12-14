@@ -93,6 +93,11 @@ LONG WINAPI RegOpenKeyExW_new(
 	return RegOpenKeyExA(hKey, lpSubKeyA, ulOptions, samDesired, phkResult);
 }
 
+/* win95 port: the A functions with the typed default values of Windows 95 (k95/k95_regdef.c); on 98/ME they call
+ * ADVAPI32's own */
+extern "C" LONG WINAPI k95_RegQueryValueExA(HKEY, LPCSTR, LPDWORD, LPDWORD, LPBYTE, LPDWORD) __asm__("_k95_RegQueryValueExA@24");
+extern "C" LONG WINAPI k95_RegEnumValueA(HKEY, DWORD, LPSTR, LPDWORD, LPDWORD, LPDWORD, LPBYTE, LPDWORD) __asm__("_k95_RegEnumValueA@32");
+
 //MAKE_EXPORT RegQueryValueExW_new=RegQueryValueExW
 LONG WINAPI RegQueryValueExW_new(
 	HKEY hKey,
@@ -115,7 +120,7 @@ LONG WINAPI RegQueryValueExW_new(
 	
 	//try with stack buffer first
 	ALLOC_WtoA(lpValueName);
-	ret = RegQueryValueExA(hKey, lpValueNameA, lpReserved, &type, ptr, &bufsize);
+	ret = k95_RegQueryValueExA(hKey, lpValueNameA, lpReserved, &type, ptr, &bufsize);
 	if (lpType) *lpType = type;
 
 	//retry with dynamic buffer
@@ -126,7 +131,7 @@ LONG WINAPI RegQueryValueExW_new(
 		{
 			return ERROR_NOT_ENOUGH_MEMORY;
 		}
-		ret = RegQueryValueExA(hKey, lpValueNameA, lpReserved, &type, ptr, &bufsize);
+		ret = k95_RegQueryValueExA(hKey, lpValueNameA, lpReserved, &type, ptr, &bufsize);
 	}
 
 	if (ret == ERROR_SUCCESS && lpcbData) //copy data
@@ -185,7 +190,7 @@ LONG WINAPI RegEnumValueW_new(
 	
 	if ((lpData && !lpcbData) || !lpValueName || !lpcValueName) return ERROR_INVALID_PARAMETER;
 
-	ret = RegEnumValueA(hKey, dwIndex, valnamebuf, &valsize, lpReserved, &type, ptr, &bufsize);
+	ret = k95_RegEnumValueA(hKey, dwIndex, valnamebuf, &valsize, lpReserved, &type, ptr, &bufsize);
 	if (lpType) *lpType = type;
 
 	if (ret == ERROR_MORE_DATA) //retry with heap buffer
@@ -195,7 +200,7 @@ LONG WINAPI RegEnumValueW_new(
 		{
 			return ERROR_NOT_ENOUGH_MEMORY;
 		}
-		ret = RegEnumValueA(hKey, dwIndex, valnamebuf, &valsize, lpReserved, &type, ptr, &bufsize);
+		ret = k95_RegEnumValueA(hKey, dwIndex, valnamebuf, &valsize, lpReserved, &type, ptr, &bufsize);
 	}
 	
 	//check if value name buffer is big enough
