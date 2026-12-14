@@ -480,25 +480,22 @@ X95 WORD WINAPI x95_CM_Get_Version(void)
 	return 0x0400;
 }
 
+/* Windows 98 SE's CFGMGR32 has no remote access: CM_Connect_MachineA/W and CM_Disconnect_Machine answer every call
+   (a NULL name and a NULL handle pointer too) with CR_CALL_NOT_IMPLEMENTED and leave *phMachine as it was
+   (measured, verify/k98dev.c). Its SETUPAPI hands every non-NULL machine name to CM_Connect_MachineA. */
 X95 CONFIGRET WINAPI x95_CM_Connect_MachineA(PCSTR UNCServerName, PHMACHINE phMachine)
 {
-	if (!phMachine)
-		return CR_INVALID_POINTER;
-	*phMachine = NULL;
-	return (UNCServerName && *UNCServerName) ? CR_REMOTE_COMM_FAILURE : CR_SUCCESS;   /* local only */
+	return CR_CALL_NOT_IMPLEMENTED;
 }
 
 X95 CONFIGRET WINAPI x95_CM_Connect_MachineW(PCWSTR UNCServerName, PHMACHINE phMachine)
 {
-	if (!phMachine)
-		return CR_INVALID_POINTER;
-	*phMachine = NULL;
-	return (UNCServerName && *UNCServerName) ? CR_REMOTE_COMM_FAILURE : CR_SUCCESS;
+	return CR_CALL_NOT_IMPLEMENTED;
 }
 
 X95 CONFIGRET WINAPI x95_CM_Disconnect_Machine(HMACHINE hMachine)
 {
-	return CR_SUCCESS;
+	return CR_CALL_NOT_IMPLEMENTED;
 }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)

@@ -6,7 +6,7 @@ Every function Windows 98's DLL exports gets an export with the same name and or
   * a function implemented in IMPL.c (declared "X95 <type> WINAPI x95_Name(...)", or
     "X95 <type> __cdecl x95_Name(...)" for the cdecl ones)                             -> that function
   * data implemented in IMPL.c (declared "X95DATA <type> x95_Name")                     -> that data
-  * any other with an argument count in the llvm-mingw import library                    -> a stub that fails the
+  * any other with an argument count in the llvm-mingw import library, or in MEASURED   -> a stub that fails the
     way the DLL reports errors (see FAIL below) and cleans the right number of bytes off the stack
   * one without an argument count is left out (a program importing it fails to load, as without the DLL)
 Only facts are read from Windows 98's DLL: export names and ordinals. Writes OUTDIR/NAME.def and NAME_stubs.c."""
@@ -28,6 +28,26 @@ FAIL = {
     'USP10':    ('0x80004001', None),                  # E_NOTIMPL
     'STI':      ('0x80004001', None),                  # E_NOTIMPL (DllRegisterServer, DllUnregisterServer)
     'STREAMCI': ('0', 'ERROR_CALL_NOT_IMPLEMENTED'),   # all four exports are implemented
+}
+# argument counts the import libraries lack, measured by calling Windows 98 SE's DLL (16 zero arguments pushed,
+# the stack pointer compared before and after the call; SETUPAPI 5.00.1671.1)
+MEASURED = {
+    'SETUPAPI': {'AcquireSCMLock': 2, 'AddMiniIconToList': 2, 'AddTagToGroupOrderListEntry': 3, 'AppendStringToMultiSz': 6,
+                 'AssertFail': 3, 'CaptureAndConvertAnsiArg': 2, 'CaptureStringArg': 2, 'CenterWindowRelativeToParent': 1,
+                 'DelayedMove': 2, 'DelimStringToMultiSz': 3, 'DestroyTextFileReadBuffer': 1, 'DoInstallActionWithParams': 6,
+                 'DuplicateString': 1, 'EnablePrivilege': 2, 'FileExists': 2, 'FreeStringArray': 2, 'GetNewInfName': 5,
+                 'GetSetFileTimestamp': 5, 'GetVersionInfoFromImage': 3, 'InfIsFromOemLocation': 2, 'InstallStop': 1,
+                 'LookUpStringInTable': 3, 'MemoryInitialize': 1, 'MultiByteToUnicode': 2, 'MultiSzFromSearchControl': 4,
+                 'MyGetFileTitle': 1, 'OpenAndMapFileForRead': 5, 'OutOfMemory': 1, 'QueryMultiSzValueToArray': 6,
+                 'QueryRegistryValue': 5, 'ReadAsciiOrUnicodeTextFile': 2, 'RegistryDelnode': 2, 'RetreiveFileSecurity': 2,
+                 'RetrieveServiceConfig': 2, 'SearchForInfFile': 6, 'SetArrayToMultiSzValue': 5, 'ShouldDeviceBeExcluded': 3,
+                 'StampFileSecurity': 2, 'StringTableAddString': 3, 'StringTableAddStringEx': 5, 'StringTableDestroy': 1,
+                 'StringTableDuplicate': 1, 'StringTableEnum': 5, 'StringTableGetExtraData': 4, 'StringTableInitialize': 0,
+                 'StringTableInitializeEx': 2, 'StringTableLookUpString': 3, 'StringTableLookUpStringEx': 5,
+                 'StringTableSetExtraData': 4, 'StringTableStringFromId': 2, 'StringTableTrim': 1, 'TakeOwnershipOfFile': 1,
+                 'UnmapAndCloseFile': 3, 'pSetupDiGetDeviceInfoContext': 3, 'pSetupDiSetDeviceInfoContext': 3,
+                 'pSetupDirectoryIdToPath': 5, 'pSetupGetOsLoaderDriveAndPath': 4, 'pSetupGetVersionDatum': 2,
+                 'pSetupSetSystemSourcePath': 1},
 }
 OVERRIDE = {
     'HID': [(r'^HidP_', '0xC0110020', None)],          # HIDP_STATUS_NOT_IMPLEMENTED
@@ -86,6 +106,8 @@ def main():
         m = re.match(r'^_(\w+)@(\d+)$', fn)
         if fn not in sizes and m:
             sizes[fn] = int(m.group(2))                 # a decorated export name carries its argument size
+        if fn not in sizes and fn in MEASURED.get(name, {}):
+            sizes[fn] = 4 * MEASURED[name][fn]
         if fn not in sizes:
             missing.append(fn)
             continue

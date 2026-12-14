@@ -1186,8 +1186,8 @@ extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDescriptionExA(DWORD a0, DWORD a
 extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDescriptionExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDevPropertySheetsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassDevPropertySheetsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
-extern "C" void k95sym_SetupDiGetClassDevsExA(void) __asm__("_k95_SetupDiGetClassDevsExA@28");
-extern "C" void k95sym_SetupDiGetClassDevsExW(void) __asm__("_k95_SetupDiGetClassDevsExW@28");
+extern "C" void k95sym_SetupDiGetClassDevsExA(void) __asm__("_k95_SetupDiGetClassDevsExA@24");
+extern "C" void k95sym_SetupDiGetClassDevsExW(void) __asm__("_k95_SetupDiGetClassDevsExW@24");
 extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassImageIndex(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassImageList(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupDiGetClassImageListExA(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
