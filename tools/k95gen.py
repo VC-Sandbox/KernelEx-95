@@ -190,6 +190,13 @@ def main():
                 lines.append('UNIMPL_FUNC(%s_%s, %d); /* real on Windows 98 - not implemented on 95 */' % (dll, nm, sizes[nm] // 4))
                 entries.append((nm, '%s_%s_stub' % (dll, nm))); report.append('%s.%s: not implemented on 95' % (dll, nm)); continue
             report.append('%s.%s: left out (no argument count)' % (dll, nm))
+        # names Windows 95 exports only as a "not implemented" stub while Windows 98's are real: no table entry is
+        # generated for them (95 has the name), so a K95API must replace them; list the ones still without one
+        for nm in sorted(set(e95) & set(e98)):
+            if nm in own or nm in kex.get(dll, ()) or e95[nm][2] or e98[nm][2]:
+                continue
+            if kind(e95, nm) == 's' and stub_cl(e98[nm][1]) is None and stub_zero(e98[nm][1]) is None:
+                report.append('%s.%s: real on Windows 98 - Windows 95 has only a stub' % (dll, nm))
         if entries:
             lines.append('')
             lines.append('static const apilib_named_api k95_%s_named_apis[] =' % dll.lower())

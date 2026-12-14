@@ -171,8 +171,9 @@ as "not implemented" stubs (error 120) are real on 98. `lstrcpyW` and `lstrcatW`
 used for KernelEx's own calls - CommandLineToArgvW, SysLink, LookupAccountSidW): Unicode NSIS installers build
 strings with them (Firefox 8's setup failed its version check). Measured with `verify/k98lstr.c`; one deliberate
 difference: `lstrcpyW` with a NULL source gives an empty string, where 98 copies whatever it finds. KERNEL32
-`VirtualUnlock` and `DefineDosDeviceA`, ADVAPI32 `RegNotifyChangeKeyValue` and SHELL32's icon helpers and
-`RealShellExecute*` (real in 98's SHELL32 4.72) are implemented too (`apilibs/kexbases/k95/k95_stubs98.c`,
+`VirtualUnlock` and `DefineDosDeviceA`, ADVAPI32 `RegNotifyChangeKeyValue` and SHELL32's icon helpers (DuplicateIcon,
+ExtractAssociatedIconW/ExA, FreeIconList, InternalExtractIconListA/W) and `RealShellExecute*` (real in 98's SHELL32
+4.72) are implemented too (`apilibs/kexbases/k95/k95_stubs98.c`,
 `k95_regnotify.c`, `k95_shell32.c`), with every other function the generated report listed as "not implemented on
 95" apart from WININET and the ones below that cannot be done. `verify/k98stub.c` logs every answer of these
 (return value, last error, out parameters) and `verify/k98rnot.c` the notification cases, for a line-by-line
@@ -218,6 +219,14 @@ Not possible on 95:
 - **ImageList_SetFlags** (COMCTL32 5.80) - changing the colour depth of an existing image list means rebuilding
   COMCTL32 4.70's internal bitmaps behind the same HIMAGELIST, whose layout is private to that version. As with
   4.70's missing W messages, a program that needs it needs Microsoft's COMCTL32 update on 95. Failing stub.
+- **SHELL32 ExtractIconResInfoA/W, ExtractVersionResource16W** - Windows 95's SHELL32 4.00 exports them as "not
+  implemented" stubs; the generated report used to list only names 95 lacks and missed them (it now also lists such
+  names as "real on Windows 98 - Windows 95 has only a stub": these three and 28 WININET W functions). 98's SHELL32 4.72
+  has real 32-bit code for them (no thunk, and neither 95's nor 98's 16-bit SHELL.DLL exports a function of that
+  name to call instead). They are undocumented Windows 3.1 leftovers: no public specification, and Wine and ReactOS
+  have only stubs. Their behaviour could only come from reading 98's code, which this project does not copy, or
+  from measuring 98: `verify/k98stub.c` logs one call of each. Until a 98 SE log exists they stay 95's own stubs
+  (0, error 120).
 - **COMDLG32 WantArrows, dwLBSubclass, dwOKSubclass** - window procedures COMDLG32 installs on the controls of its
   own dialogs; they pass messages on to the procedure COMDLG32 saved when it subclassed that control. Outside 98's
   COMDLG32 dialogs no such saved procedure exists, so they have no defined behaviour for a program to rely on
@@ -327,7 +336,7 @@ with this build:
 | `verify/k98regv.c` (registry values without data) | reference | identical |
 | `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), position, FindWindowEx with a NULL parent and EnumChildWindows of the desktop |
 | `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | not run yet | not run yet (KernelEx-95's code under wine: `tools/k95stubtest.c`) |
-| `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | not run yet | not run yet (under wine, `tools/k95rntest.c` - this code - writes the same 63 lines as wine's own RegNotifyChangeKeyValue) |
+| `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | not run yet | not run yet (under wine, `tools/k95rntest.c` - this code - writes the same 103 lines as wine's own RegNotifyChangeKeyValue) |
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.
 

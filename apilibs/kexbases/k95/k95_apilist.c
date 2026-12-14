@@ -2141,6 +2141,9 @@ extern "C" const int k95_kept_apis_size = 921;
  *   SHELL32.SHQueryRecycleBinA: k95/*.c
  *   SHELL32.SHQueryRecycleBinW: k95/*.c
  *   SHELL32.SHUpdateRecycleBinIcon: k95/*.c
+ *   SHELL32.ExtractIconResInfoA: real on Windows 98 - Windows 95 has only a stub
+ *   SHELL32.ExtractIconResInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   SHELL32.ExtractVersionResource16W: real on Windows 98 - Windows 95 has only a stub
  *   COMCTL32.DllInstall: k95/*.c
  *   COMCTL32.FlatSB_EnableScrollBar: k95/*.c
  *   COMCTL32.FlatSB_GetScrollInfo: k95/*.c
@@ -2449,6 +2452,34 @@ extern "C" const int k95_kept_apis_size = 921;
  *   WININET.UnlockUrlCacheEntryFileW: not implemented on 95
  *   WININET.UpdateUrlCacheContentPath: not implemented on 95
  *   WININET.UrlZonesDetach: not implemented on 95
+ *   WININET.CommitUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.CreateUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.FindFirstUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.FindNextUrlCacheEntryW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.FreeUrlCacheSpaceW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GetUrlCacheConfigInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GetUrlCacheEntryInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherCreateLocatorW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherFindFirstFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherGetLocatorTypeW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.GopherOpenFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCanonicalizeUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCombineUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetConnectW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCrackUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetCreateUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetFindNextFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetGetCookieW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetGetLastResponseInfoW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetOpenUrlW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetOpenW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetQueryOptionW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetSetCookieW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetSetOptionExW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.InternetSetOptionW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.RetrieveUrlCacheEntryFileW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.RetrieveUrlCacheEntryStreamW: real on Windows 98 - Windows 95 has only a stub
+ *   WININET.SetUrlCacheEntryInfoW: real on Windows 98 - Windows 95 has only a stub
  *   SETUPAPI.AcquireSCMLock: left out (not in aux95)
  *   SETUPAPI.AddMiniIconToList: left out (not in aux95)
  *   SETUPAPI.AddTagToGroupOrderListEntry: left out (not in aux95)
