@@ -447,10 +447,12 @@ static BOOL needs_bidi(const WCHAR* t, int n)
 /* ---- digit substitution ----
    Measured on Windows 98 SE (verify/k98usp.c, fDigitSubstitute with fContextDigits and uDefaultLanguage Arabic):
    European digits after Latin or Hebrew letters become script 6, after Arabic letters script 0x11 (Arabic-Indic
-   digits); levels and fLayoutRTL stay those of the numbers. The rest follows the documented SCRIPT_CONTROL and
-   SCRIPT_STATE fields and is measured by verify/k98uspd.c: without fContextDigits the digits take the national
-   digits of uDefaultLanguage; with it the script of the letters before them (fArabicNumContext: Arabic before
-   the first letter), uDefaultLanguage when there is none. A language or script without digits of its own gives 6. */
+   digits); levels and fLayoutRTL stay those of the numbers. The fuzz log of verify/k98uspf.c on 98 adds: without
+   fContextDigits the digits take the national digits of uDefaultLanguage, and stay script 4 when that language
+   has no digits of its own (Hebrew, English); with fContextDigits and no letter before them they take the
+   national digits too (Hindi with fArabicNumContext set gives Devanagari digits, English gives 4), so
+   fArabicNumContext plays no part there. Left over: in the fuzz log, digits after a right-to-left override and a
+   zero-width non-joiner take the national digits on 98 and script 6 here. verify/k98uspd.c measures the rest. */
 
 static const DWORD props[USC_COUNT][2];
 
@@ -480,10 +482,11 @@ WCHAR usp_digit_zero(int script)
 	return 0;
 }
 
-static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cnt, const SCRIPT_CONTROL* psc,
-		const SCRIPT_STATE* pss)
+static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cnt, const SCRIPT_CONTROL* psc)
 {
 	int i, k, natl = usp_digit_script(psc->uDefaultLanguage);
+	if (natl == USC_DIGIT2)
+		natl = USC_DIGIT;               /* a language without digits of its own leaves them as they are */
 	for (i = 0; i < cnt; i++)
 	{
 		int ds = natl;
@@ -491,7 +494,7 @@ static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cn
 			continue;
 		if (psc->fContextDigits)
 		{
-			/* the letters before the number decide */
+			/* the letters before the number decide, the national digits when there are none */
 			for (k = it[i].start - 1; k >= 0; k--)
 				if (orig[k] == UB_L || orig[k] == UB_R || orig[k] == UB_AL || orig[k] == UB_B)
 					break;
@@ -504,8 +507,6 @@ static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cn
 				if (ds != USC_DIGIT2 && ds != ls + 1)
 					ds = USC_DIGIT2;        /* only the digits that belong to the letters' own script */
 			}
-			else if (pss->fArabicNumContext)
-				ds = natl >= USC_ARABICDIGIT && natl <= USC_ARABICDIGIT + 2 ? natl : USC_ARABICDIGIT;
 		}
 		it[i].script = ds;
 	}
@@ -673,7 +674,7 @@ X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int 
 					break;
 				}
 			if (psState->fDigitSubstitute)
-				substitute_digits(pwcInChars, orig, it, cnt, psControl, psState);
+				substitute_digits(pwcInChars, orig, it, cnt, psControl);
 			for (i = 0; i < cnt; i++)
 				set_item(&pItems[i], it[i].start, it[i].script, it[i].level, num[it[i].start],
 					(WORD) (it[i].start > sep ? stflags & ~0x20 : stflags));
