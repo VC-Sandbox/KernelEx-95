@@ -827,7 +827,9 @@ K95API("USER32", BOOL, UnregisterDeviceNotification, 4, (HANDLE Handle))
  * thread id, at 0,0) and the window becomes its child - so it is invisible, not enumerated and gets no broadcasts.
  * It is created with the style 98 gives it, but WS_CHILD instead of WS_POPUP, and the size 98 gives it; a window
  * property (k95_msgwnd_atom) keeps what differs, so GetWindowLong/SetWindowLong (User32/thuni_layer.c) show and take
- * 98's style. GetParent, GetAncestor (User32/GetAncestor.c), FindWindowA and FindWindowExA give 98's answers, and
+ * 98's style. SetParent(hwnd, HWND_MESSAGE) moves a window under the root the same way and SetParent back takes it
+ * out (User32/SetParent_fix.c). GetParent, GetAncestor (User32/GetAncestor.c), FindWindowA and FindWindowExA give
+ * 98's answers, and
  * EnumWindows, EnumThreadWindows, EnumChildWindows(desktop), FindWindow(Ex) never return the roots themselves.
  * Left different: GetWindow/GetTopWindow walks of the top-level list see the roots, GetWindowInfo (common/k95imp.c)
  * and the CREATESTRUCT of WM_NCCREATE/WM_CREATE show the real child style, hMenu is taken as a control id, and
@@ -992,11 +994,12 @@ extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, L
 			kind |= K95_MW_APPWINDOW;
 		/* a top-level window that is not a popup, or has a sizing frame, is held to the tracking size limits, as
 		 * USER does at creation (98: 100 wide -> 112): with a caption the minimum tracking size, else twice the
-		 * frame (the rule Wine documents; only the captioned case is measured on 98) */
+		 * frame (the rule Wine documents); a tool window's small caption is not held to it (98: WS_EX_TOOLWINDOW
+		 * 10x10 stays 10x10) */
 		if (!(kind & K95_MW_POPUP) || (dwStyle & WS_THICKFRAME))
 		{
 			int minx, miny, maxx = GetSystemMetrics(SM_CXMAXTRACK), maxy = GetSystemMetrics(SM_CYMAXTRACK);
-			if (dwStyle & WS_CAPTION)
+			if ((dwStyle & WS_CAPTION) && !(dwExStyle & WS_EX_TOOLWINDOW))
 			{
 				minx = GetSystemMetrics(SM_CXMINTRACK);
 				miny = GetSystemMetrics(SM_CYMINTRACK);
@@ -1028,6 +1031,68 @@ K95API("USER32", HWND, CreateWindowExA, 48, (DWORD dwExStyle, LPCSTR lpClassName
 			hInstance, lpParam);
 	return CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu,
 		hInstance, lpParam);
+}
+
+/* SetParent(hwnd, HWND_MESSAGE) (User32/SetParent_fix.c, Windows 95): as on 98 (verify/k98msgw.c) the window
+ * becomes message-only - hidden, not enumerated, no broadcasts, its style as it was (98: WS_VISIBLE kept, invisible
+ * all the same) - and the old parent is returned (the desktop for a top-level window). Here it becomes a child of
+ * the root of its thread (else of the calling thread's), with the real style made a child's as at creation. */
+extern "C" HWND k95_msgwnd_to_root(HWND hwnd)
+{
+	char title[16];
+	HWND root = NULL, old;
+	DWORD tid = GetWindowThreadProcessId(hwnd, NULL), kind = K95_MW_ON;
+	LONG st, ex;
+	if (!tid || !k95_msgwnd_atom())
+		return SetParent(hwnd, K95_HWND_MESSAGE);   /* not a window: 95's own answer */
+	if (msgwnd_kind(hwnd))
+		return GetParent(hwnd);   /* already message-only: stays under its root */
+	if (tid != GetCurrentThreadId())
+	{
+		wsprintfA(title, "%08lx", tid);
+		root = FindWindowA(msgroot_class, title);
+	}
+	if (!root && !(root = message_root()))
+		return NULL;
+	st = GetWindowLongA(hwnd, GWL_STYLE);
+	ex = GetWindowLongA(hwnd, GWL_EXSTYLE);
+	if (st & WS_CHILD)
+		kind |= K95_MW_CHILD;
+	else
+	{
+		if (st & WS_POPUP)
+			kind |= K95_MW_POPUP;
+		if (ex & WS_EX_APPWINDOW)
+			kind |= K95_MW_APPWINDOW;
+	}
+	old = SetParent(hwnd, root);
+	if (!old)
+		return NULL;
+	if (!(kind & K95_MW_CHILD))
+	{
+		SetWindowLongA(hwnd, GWL_STYLE, (st & ~WS_POPUP) | WS_CHILD);
+		if (kind & K95_MW_APPWINDOW)
+			SetWindowLongA(hwnd, GWL_EXSTYLE, ex & ~WS_EX_APPWINDOW);
+	}
+	SetPropA(hwnd, MAKEINTATOM(msgwnd_atom), (HANDLE) kind);
+	return old;
+}
+
+/* SetParent of a message-only window to another parent (User32/SetParent_fix.c): its kind before the move, else 0 */
+extern "C" DWORD k95_msgwnd_leaving(HWND hwnd)
+{
+	return msgwnd_kind(hwnd);
+}
+
+/* ... and after it: the window has its own style again, as on 98 (SetParent(hwnd, NULL) returns the root there too) */
+extern "C" void k95_msgwnd_left(HWND hwnd, DWORD kind)
+{
+	RemovePropA(hwnd, MAKEINTATOM(msgwnd_atom));
+	if (kind & K95_MW_CHILD)
+		return;
+	SetWindowLongA(hwnd, GWL_STYLE, msgwnd_virtual(GWL_STYLE, GetWindowLongA(hwnd, GWL_STYLE), kind));
+	if (kind & K95_MW_APPWINDOW)
+		SetWindowLongA(hwnd, GWL_EXSTYLE, GetWindowLongA(hwnd, GWL_EXSTYLE) | WS_EX_APPWINDOW);
 }
 
 K95API("USER32", HWND, GetParent, 4, (HWND hWnd))
@@ -1066,12 +1131,14 @@ K95API("USER32", HWND, FindWindowExA, 16, (HWND hwndParent, HWND hwndChildAfter,
 		r = FindWindowExA(hwndParent, hwndChildAfter, lpszClass, lpszWindow);
 		while (r && k95_is_message_root(r))
 			r = FindWindowExA(hwndParent, r, lpszClass, lpszWindow);
-		if (r)
+		/* 98 looks among the message-only windows only for a search from the start: after a top-level window
+		 * that is the last match it answers NULL (verify/k98msgw.c, "both: FindWindowEx(NULL) first top-level,
+		 * next NULL") */
+		if (r || hwndChildAfter)
 		{
 			SetLastError(err);
 			return r;
 		}
-		hwndChildAfter = NULL;
 	}
 	r = find_message_window(hwndChildAfter, lpszClass, lpszWindow);
 	SetLastError(err);

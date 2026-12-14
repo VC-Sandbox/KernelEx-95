@@ -22,6 +22,7 @@
 #include <windows.h>
 #include "thuni_layer.h"
 #include "asmimp.h" /* clang port: imported functions used in __asm blocks */
+#include "../k95/k95.h"
 ASM_IMPORT(SetParent, 8)
 ASM_IMPORT(SetLastError, 4)
 
@@ -48,9 +49,37 @@ static BOOL WINAPI TestChild(HWND hwnd, HWND hwndNewParent)
 	return ret;
 }
 
+/* win95 port: message-only windows moved to HWND_MESSAGE and back (k95/k95_user32.c) */
+extern "C" HWND k95_msgwnd_to_root(HWND hwnd);
+extern "C" DWORD k95_msgwnd_leaving(HWND hwnd);
+extern "C" void k95_msgwnd_left(HWND hwnd, DWORD kind);
+
+static HWND WINAPI SetParent_check(HWND hWndChild, HWND hWndNewParent);
+
 /* MAKE_EXPORT SetParent_fix=SetParent */
-__declspec(naked)
 HWND WINAPI SetParent_fix(HWND hWndChild, HWND hWndNewParent)
+{
+	if (k95_is_win95())
+	{
+		DWORD kind;
+		HWND r;
+		/* Windows 95 USER rejects HWND_MESSAGE; Windows 98 makes the window message-only */
+		if (hWndNewParent == (HWND) -3 && !((DWORD) hWndChild >= 0x80 && (DWORD) hWndChild <= 0x88))
+			return k95_msgwnd_to_root(hWndChild);
+		/* a message-only window that leaves its root gets its real top-level style back */
+		if ((kind = k95_msgwnd_leaving(hWndChild)) != 0)
+		{
+			r = SetParent_check(hWndChild, hWndNewParent);
+			if (r)
+				k95_msgwnd_left(hWndChild, kind);
+			return r;
+		}
+	}
+	return SetParent_check(hWndChild, hWndNewParent);
+}
+
+__declspec(naked)
+static HWND WINAPI SetParent_check(HWND hWndChild, HWND hWndNewParent)
 {
 __asm {
 
