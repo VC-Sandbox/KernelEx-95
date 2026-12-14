@@ -84,4 +84,16 @@ ULONG __declspec(naked) __cdecl Hook_Device_Service_Prev(ULONG service, ULONG ho
 	}
 }
 
+/* Get_DDB(device id, no name): the device's DDB, 0 when it is not loaded */
+ULONG __declspec(naked) __cdecl Get_DDB_Ptr(ULONG device_id)
+{
+	_asm push edi
+	_asm mov  eax, [esp+8]
+	_asm xor  edi, edi
+	VMMCall(Get_DDB)
+	_asm mov  eax, ecx
+	_asm pop  edi
+	_asm ret
+}
+
 } /* extern "C" */

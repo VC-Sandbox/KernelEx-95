@@ -88,7 +88,10 @@ bool apply_pagelock95(void)
 {
 	if (!KEX_IS_WIN95 || pagelock95_prev)
 		return false;
+	_asm pushfd
+	_asm cli	/* nothing may call the service before pagelock95_prev is set */
 	pagelock95_prev = Hook_Device_Service_Prev(__PageModifyPermissions_id, (ULONG) pagelock95_hook);
+	_asm popfd
 	DBGPRINTF(("pagelock95: _PageModifyPermissions hooked, previous %08x", pagelock95_prev));
 	return pagelock95_prev != 0;
 }

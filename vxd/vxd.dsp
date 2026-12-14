@@ -119,6 +119,10 @@ SOURCE=.\patch_pagelock95.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\patch_dsound95.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\patch_kernel32.cpp
 # End Source File
 # Begin Source File
@@ -152,6 +156,10 @@ SOURCE=.\patch_ifsmgr.h
 # Begin Source File
 
 SOURCE=.\patch_pagelock95.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\patch_dsound95.h
 # End Source File
 # Begin Source File
 

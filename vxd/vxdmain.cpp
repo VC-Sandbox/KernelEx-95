@@ -36,6 +36,7 @@ extern "C" {
 #include "patch_kernel32.h"
 #include "patch_ifsmgr.h"
 #include "patch_pagelock95.h"
+#include "patch_dsound95.h"
 #include "interface.h"
 #ifdef __WATCOMC__
 #include "kexseh_w.h" /* watcom port: SEH frames for __try/__except */
@@ -167,6 +168,7 @@ BOOL _stdcall VKernelEx_Begin_PM_App(HVM hVM)
 	DBGPRINTF(("VMM version %08x", (DWORD) version));
 	kex_vmm_version = version; /* win95 port: selects the KERNEL32 patterns */
 	apply_pagelock95(); /* Windows 95 only: VxD-modified shared pages stay resident */
+	apply_dsound95(); /* Windows 95 only: DirectX 9 DSOUND.VXD uses freed objects */
 
 	if (version >= 0x045A)
 		k32ptr = (void*) 0xBFF60000; //WINME
