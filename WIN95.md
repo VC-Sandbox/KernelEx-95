@@ -220,10 +220,24 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   GetGlyphOutline with A and C never below zero, as 98 reports them; ScriptTextOut draws glyph indices with
   ExtTextOutW. The caret functions (ScriptCPtoX, ScriptXtoCP, ScriptGetLogicalWidths, ScriptJustify,
   ScriptApplyLogicalWidth, ScriptLayout) reproduce 98's arithmetic exactly, its oddities included. The
-  ScriptString functions are built on these. Not done: OpenType tables (98 uses GSUB only for the Arabic
-  kashida glyph), digit substitution, Thai word breaking, and ScriptStringOut's selection drawing is a pixel
-  off 98's. Windows 95's own fonts have no Hebrew, Arabic or Greek, so those scripts fail as on a 98 without
-  such fonts.
+  ScriptString functions are built on these; ScriptStringOut draws a selection one pixel wider on the right of
+  each selected character, never past the end of the text, as 98 does (`verify/k98usps.c`). Digit
+  substitution: with `fDigitSubstitute` ScriptItemize always takes the bidirectional path and keeps the flag in
+  every item, and European digits become script 6 after Latin or Hebrew letters and Arabic-Indic digits (0x11)
+  after Arabic letters, as measured; without `fContextDigits` they take the national digits of
+  `uDefaultLanguage`, and ScriptShape draws '0'..'9' of a national digit item as that script's digits (failing
+  like any complex script when the font lacks them). ScriptApplyDigitSubstitution sets the flags for all four
+  DigitSubstitute values. The kashida glyph of ScriptGetFontProperties is the narrowest extender of the font's
+  OpenType JSTF table for 'arab' - what 98 answers for its Arial (glyph 0x467 of five, 2 pixels at 16; GSUB plays
+  no part in it, 98's Arabic forms come from the `cmap` presentation forms) - and the `cmap` glyph of U+0640 for
+  fonts without one. ScriptBreak breaks Thai words without a dictionary at the places the published Thai
+  character cluster rules mark as certain syllable ends (before a leading vowel; after sara a, sara am, mai
+  yamok, paiyannoi). Not measured yet, probes written: `verify/k98uspd.c` (digit substitution for every flag
+  combination and language, and the digit glyphs), `verify/k98uspt.c` (ScriptBreak of Thai texts; 98 has a
+  Thai word breaker whose rules are unknown, so 95 can differ inside Thai words) and `verify/k98uspk.c` (the
+  kashida rule on more fonts and sizes). Still different: a few bidirectional itemizations with overrides,
+  fNumericOverride/fNeutralOverride and format characters (`verify/k98usp.c`'s remaining lines). Windows 95's own
+  fonts have no Hebrew, Arabic or Greek, so those scripts fail as on a 98 without such fonts.
 
 Exports keep Windows 98's names and ordinals; what is not implemented fails cleanly (`tools/k95dll.py` generates
 those stubs). Core loads them from the KernelEx folder
