@@ -299,7 +299,8 @@ OSR 2.5 with SoftGPU: `DXSETUP.EXE /silent` ends with "Installation succeeded ne
 entries then call 98's WDM stream class installer (STREAMCI.DLL), which 95 does not have; without it Windows shows
 "Error loading streamci" three times at the next start. KernelEx-95 installs a small STREAMCI.DLL
 (`aux95/streamci`) whose StreamingDeviceSetup entries do nothing (the WDM drivers they would set up cannot run on
-95 anyway); not yet tested on a fresh DirectX 9 install.
+95 anyway). Tested: KernelEx-95 setup over the earlier version, DirectX 9 installed as above, restart - the six
+RunOnce entries ran without a message and verify/k98dx9 (with sound) gave 98's results.
 
 SoftGPU (vmdisp9x/vmhal9x) changes code in the shared DDRAW.DLL from ring 0 (its hooks for Direct3D through
 wined3d). On Windows 95 those changed pages did not survive paging: during a program that used Direct3D 9 and
