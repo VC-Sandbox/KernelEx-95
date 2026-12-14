@@ -3,12 +3,13 @@
  *  Windows 95), run under Wine. Wine's registry stores typed defaults as Windows 98 does; here its RegSetValueExA
  *  is made to refuse them as Windows 95's does (ERROR_INVALID_PARAMETER for an empty name and a type other than
  *  REG_SZ), and verify/k98regd.c is compiled against the emulation (RegSetValueExA as kexbases' RegSetValueExA_fix,
- *  the k95 RegQueryValueExA, RegEnumValueA, RegDeleteValueA, RegSetValueA, RegQueryInfoKeyA, and the W functions
- *  over them as Advapi32/uniadvapi32.c does). Its log must equal the log of the plain k98regd.exe under Wine for every
- *  line of the A functions except the enumeration order (Wine sorts value names; the emulation's named value sorts
- *  under K) (Wine's own W functions and RegQueryValueA/RegQueryMultipleValuesA differ by design: the
- *  emulation leaves those to 95; see k95_regdef.c).
- *    i686-w64-mingw32-g++ -O1 -fpermissive -w -o regdeftest.exe tools/regdeftest.c
+ *  the k95 RegQueryValueExA, RegEnumValueA, RegDeleteValueA, RegSetValueA, RegQueryInfoKeyA, RegQueryValueA,
+ *  RegQueryMultipleValuesA, and the W functions over them as Advapi32/uniadvapi32.c does). Its log must equal the
+ *  log of the plain k98regd.exe under Wine for every line of the A functions except the longest data of
+ *  RegQueryInfoKeyA (Wine counts string data in UTF-16 there; the emulation, like 98, does not); Wine sorts value
+ *  names, so the enumeration order is no test of 95's (where the typed default takes the place of 95's own default).
+ *  Its RegQueryValueA, RegQueryMultipleValuesA and RegQueryInfoKeyA lines equal 98 SE's measured log.
+ *    i686-w64-mingw32-g++ -static -O1 -fpermissive -w -o regdeftest.exe tools/regdeftest.c
  *    i686-w64-mingw32-gcc -O1 -o k98regd.exe verify/k98regd.c
  *    (each EXE in its own folder) wine k98regd.exe; wine regdeftest.exe; diff the two k98regd.log
  */
@@ -117,4 +118,6 @@ extern "C" LONG WINAPI t_RegEnumValueW(HKEY k, DWORD i, LPWSTR n, LPDWORD nl, LP
 #define RegDeleteValueA k95_RegDeleteValueA
 #define RegSetValueA k95_RegSetValueA
 #define RegQueryInfoKeyA k95_RegQueryInfoKeyA
+#define RegQueryValueA k95_RegQueryValueA
+#define RegQueryMultipleValuesA k95_RegQueryMultipleValuesA
 #include "../verify/k98regd.c"
