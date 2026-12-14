@@ -215,9 +215,29 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   device properties from `HKLM\Enum`, class GUIDs from a table (95 has none in the registry);
 - SETUPAPI - device information sets over that tree (SetupDiGetClassDevs, ...Enum/Get/SetDeviceRegistryProperty,
   class keys) and INF files (SetupOpenInfFile & the Setup*Line/Field functions, with 98's parsing quirks);
-- CABINET - FDI extracts none/MSZIP/LZX cabinets and cabinet sets, FCI makes cabinets (none or MSZIP; LZX and
-  Quantum requests are written as MSZIP). The decoders are checked on the build machine (`tools/cabtest.c`):
-  all 6949 files of the Windows 98 SE CD cabinets come out byte-identical to 7-Zip's extraction;
+- CABINET - FDI extracts none/MSZIP/LZX/Quantum cabinets and cabinet sets (the Quantum decoder is ported from
+  libmspack, LGPL 2.1, notice in `aux95/cabinet/quantum.c`); FCI makes cabinets with every compression type 98's
+  does: none, MSZIP, LZX (window 2^15..2^21) and Quantum (level 1..7, memory 2^10..2^21), with KernelEx's own
+  compressors (`lzxc.c`, `qtmc.c`, match finder `lzmatch.c`; another compressor than Microsoft's, so the
+  compressed bytes and sizes differ from 98's, the files in them do not); FDITruncateCabinet removes a folder and
+  the ones after it with their files. Checked on the build machine (`tools/cabtest.c`): all 6949 files of the
+  Windows 98 SE CD cabinets come out byte-identical to 7-Zip's extraction; `cabtest -r` makes cabinets of 626
+  files (59 MB: 161 kinds of files from the CD, plus empty, 1-byte, random, zero, pattern and far-repeat files at
+  every window size) with none, MSZIP, LZX 15..21 and Quantum 10..21 (levels 1..7) and FDI, 7-Zip 25.01 and
+  libmspack give back every file byte for byte, also after FDITruncateCabinet at each folder (the compressors
+  keep the window plus hash chains in memory: about 13 MB for a 2 MB LZX or Quantum window, under 1 MB for
+  32 KB). `verify/k98cab.c` with the aux95 DLL under Wine gives every file back with the expected CRC, the
+  LZX/Quantum cabinets made on the build machine included. Still differing or
+  unmeasured: the compressed sizes; LZX without the E8 call translation (a little larger on program files);
+  what 98's FCI does with a Quantum level or memory out of range (taken like a bad LZX window, FCIERR_MCI_FAIL)
+  and how 98's FDITruncateCabinet lays out the file it leaves (here: header and names kept, the remaining
+  folders' data moved up, the file written again; a folder number past the last leaves the cabinet as it is) -
+  `verify/k98cab.c` logs these for the next 98 run. The FCI*.CAB files the probe leaves on 98 are cabinets from
+  Microsoft's own LZX and Quantum compressors: `cabtest OUTDIR FCI*.CAB` on them is the only check of the Quantum
+  decoder against Microsoft's encoder (no Quantum cabinet was at hand). Wine's own FDI (extrac32) fails on
+  Quantum memory 10..14 cabinets from this FCI while 7-Zip, libmspack and this FDI read them (Wine's older
+  cabextract-based decoder assumes a window of at least 32 KB); whether 98's FDI reads them is measured by the
+  FCIQ1A/FCIQ7A/EMBQ3 parts of the probe;
 - OLEACC - Active Accessibility: the standard objects of windows, their frame parts and the common controls
   (names from labels, mnemonics, roles, states, values, default actions, locations, children, focus, hit tests),
   AccessibleObjectFromWindow/Point/Event, AccessibleChildren, and LresultFromObject/ObjectFromLresult through
@@ -310,6 +330,7 @@ with this build:
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
+| `verify/k98cab.c` new parts (FCI with LZX/Quantum: layout and files; LZX/Quantum cabinets from KernelEx's FCI extracted by FDI, also with a Quantum memory outside 10..21; FDITruncateCabinet with every file callback logged; `k98cab qbad 0..3`) | not run yet | not run yet (under Wine with the aux95 DLL: every file extracted with the expected CRC; `qbad` 0..3 FCIERR_MCI_FAIL) |
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |
 | `verify/k98kn.c` (KernelEx-served DLLs vs the program's own copy, own and current folder) | reference | identical |
 | `verify/k98il.c` (ImageList_Read and the flag bits of image-list streams, 8 colour formats) | reference (5.80) | identical for every bit 0x0100-0x1000 and 0x4000-0x8000; 0x2000, which 5.80 reads for lists with a mask, is refused as by 95's 4.70 |

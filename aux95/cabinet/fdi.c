@@ -3,8 +3,9 @@
  *
  *  FDI (file decompression interface) of CABINET.DLL for Windows 95, from the cabinet file format description
  *  (CFHEADER, CFFOLDER, CFFILE, CFDATA) and the documented FDI interface: all file access goes through the
- *  caller's callbacks, files come out one by one with the fdint notifications. Compression: none, MSZIP, LZX
- *  (Quantum is not supported: FDIERROR_BAD_COMPR_TYPE). What Windows 98 SE's CABINET.DLL (5.00) was measured to
+ *  caller's callbacks, files come out one by one with the fdint notifications. Compression: none, MSZIP, LZX,
+ *  Quantum (quantum.c; a Quantum memory outside 10..21 is FDIERROR_BAD_COMPR_TYPE). FDITruncateCabinet removes
+ *  folders and their files from a cabinet. What Windows 98 SE's CABINET.DLL (5.00) was measured to
  *  do is done the same way (verify/k98cab.c):
  *   - fdintENUMERATE before the first file (cb = offset of the file list, iFolder = number of files) and after
  *     the last one (cb = offset after the last CFFILE read, iFolder = 0; not for a cabinet without files);
@@ -31,9 +32,10 @@ typedef struct
 	PFNSEEK seek;
 	k95_FDINOTIFICATION n;          /* kept between notifications */
 	/* the folder being decompressed */
-	int comp;                       /* 0 none, 1 MSZIP, 3 LZX */
+	int comp;                       /* 0 none, 1 MSZIP, 2 Quantum, 3 LZX */
 	mszip_state* mszip;
 	lzx_state* lzx;
+	qtm_state* qtm;
 	u8 *inbuf, *outbuf;
 	unsigned outlen, outpos;        /* the current uncompressed block and how much of it was used */
 	u32 folder_pos;                 /* uncompressed bytes of the folder before outbuf */
@@ -93,6 +95,8 @@ static void free_decomp(fdi_ctx* c)
 {
 	if (c->lzx)
 		lzx_destroy(c->lzx);
+	if (c->qtm)
+		qtm_destroy(c->qtm);
 	if (c->mszip)
 		c->release(c->mszip);
 	if (c->inbuf)
@@ -100,6 +104,7 @@ static void free_decomp(fdi_ctx* c)
 	if (c->outbuf)
 		c->release(c->outbuf);
 	c->lzx = NULL;
+	c->qtm = NULL;
 	c->mszip = NULL;
 	c->inbuf = c->outbuf = NULL;
 }
@@ -241,6 +246,15 @@ static int start_folder(fdi_ctx* c, INT_PTR hf, const cab_hdr* h, int index, int
 		if (!c->lzx)
 			return FDIERROR_ALLOC_FAIL;
 	}
+	else if (c->comp == 2)
+	{
+		int bits = (type >> 8) & 0x1f;
+		if (bits < 10 || bits > 21)
+			return FDIERROR_BAD_COMPR_TYPE;
+		c->qtm = qtm_create(bits, c->alloc, c->release);
+		if (!c->qtm)
+			return FDIERROR_ALLOC_FAIL;
+	}
 	else if (c->comp != 0)
 		return FDIERROR_BAD_COMPR_TYPE;
 	c->outlen = c->outpos = 0;
@@ -284,6 +298,11 @@ static int next_block(fdi_ctx* c)
 	else if (c->comp == 1)
 	{
 		if (mszip_block(c->mszip, c->inbuf, cb, c->outbuf, cbu))
+			return -FDIERROR_CORRUPT_CABINET;
+	}
+	else if (c->comp == 2)
+	{
+		if (qtm_block(c->qtm, c->inbuf, cb, c->outbuf, cbu))
 			return -FDIERROR_CORRUPT_CABINET;
 	}
 	else
@@ -592,8 +611,183 @@ done:
 	return 1;
 }
 
-/* FDITruncateCabinet is not done (FALSE) */
+/******************************** FDITruncateCabinet ********************************/
+
+/* Removes folder iFolderToDelete and the ones after it, with their files, from the cabinet (as the cabinet SDK
+   describes it: "truncate a cabinet, deleting folders from a given folder onward"). The cabinet is read through
+   the FDI callbacks, the part that stays (header with the reserved area and the cabinet names as they were,
+   the folders before iFolderToDelete, their files, their data blocks) is put together in memory, and the file
+   is written again from the start, opened with _O_TRUNC (the FDI callbacks have no other way to make a file
+   shorter). Files continued from the previous cabinet belong to folder 0, files continued into the next one to
+   the last folder. A folder number at or past the number of folders leaves the cabinet as it is (TRUE). What
+   Windows 98 SE's does with these cases is logged by verify/k98cab.c. */
+/* the folder a file is in: continued from the previous cabinet = folder 0, into the next = the last one */
+static unsigned kept_folder(const cab_hdr* h, unsigned folder)
+{
+	if (folder == 0xFFFD)
+		return 0;
+	if (folder == 0xFFFE || folder == 0xFFFF)
+		return h->cFolders - 1;
+	return folder;
+}
+
 int k95_FDITruncateCabinet(HFDI hfdi, char* pszCabinetName, USHORT iFolderToDelete)
 {
-	return 0;
+	fdi_ctx* c = (fdi_ctx*) hfdi;
+	INT_PTR hf;
+	cab_hdr h;
+	cab_file* files = NULL;
+	u8 *img = NULL, *f;
+	u32 hdr_len, size, pos, *data_off = NULL, *data_len = NULL;
+	unsigned i, keep, nfiles = 0, files_len = 0;
+	int e, opened;
+	if (!c || !pszCabinetName)
+		return 0;
+	hf = c->open(pszCabinetName, 0x8000 /* _O_BINARY */, 0);
+	if (hf == -1)
+	{
+		set_err(c, FDIERROR_CABINET_NOT_FOUND);
+		return 0;
+	}
+	opened = 1;
+	e = read_header(c, hf, &h);
+	if (!e)
+		e = load_files(c, hf, &h, &files);
+	if (e)
+		goto fail;
+	if (iFolderToDelete >= h.cFolders)
+	{
+		c->release(files);
+		c->close(hf);
+		return 1;
+	}
+	keep = iFolderToDelete;
+	/* the files that stay, and the size of their entries */
+	for (i = 0 ; i < h.cFiles ; i++)
+	{
+		if (kept_folder(&h, files[i].folder) < keep)
+		{
+			nfiles++;
+			files_len += 16 + strlen(files[i].name) + 1;
+		}
+	}
+	/* the kept folders' data: where it is and how long (walking their CFDATA headers) */
+	data_off = (u32*) c->alloc((keep + 1) * sizeof(u32));
+	data_len = (u32*) c->alloc((keep + 1) * sizeof(u32));
+	if (!data_off || !data_len)
+	{
+		e = FDIERROR_ALLOC_FAIL;
+		goto fail;
+	}
+	size = 0;
+	for (i = 0 ; i < keep ; i++)
+	{
+		u8 fb[8], db[8];
+		unsigned b, blocks;
+		u32 at;
+		if (c->seek(hf, (long) (h.first_folder + i * (8 + h.cbfolder_res)), 0) == -1 || c->read(hf, fb, 8) != 8)
+		{
+			e = FDIERROR_CORRUPT_CABINET;
+			goto fail;
+		}
+		data_off[i] = at = rd32(fb);
+		blocks = rd16(fb + 4);
+		for (b = 0 ; b < blocks ; b++)
+		{
+			if (c->seek(hf, (long) at, 0) == -1 || c->read(hf, db, 8) != 8)
+			{
+				e = FDIERROR_CORRUPT_CABINET;
+				goto fail;
+			}
+			at += 8 + h.cbdata_res + rd16(db + 4);
+		}
+		data_len[i] = at - data_off[i];
+		size += data_len[i];
+	}
+	/* the new cabinet: header as it was (up to the first CFFOLDER), the kept CFFOLDERs, CFFILEs, data */
+	hdr_len = h.first_folder;
+	pos = hdr_len + keep * (8 + h.cbfolder_res) + files_len;
+	size += pos;
+	img = (u8*) c->alloc(size + 1);
+	if (!img)
+	{
+		e = FDIERROR_ALLOC_FAIL;
+		goto fail;
+	}
+	if (c->seek(hf, 0, 0) == -1 || c->read(hf, img, hdr_len) != hdr_len)
+	{
+		e = FDIERROR_CORRUPT_CABINET;
+		goto fail;
+	}
+	img[8] = (u8) size; img[9] = (u8) (size >> 8); img[10] = (u8) (size >> 16); img[11] = (u8) (size >> 24);
+	{
+		u32 coff = hdr_len + keep * (8 + h.cbfolder_res);
+		img[16] = (u8) coff; img[17] = (u8) (coff >> 8); img[18] = (u8) (coff >> 16); img[19] = (u8) (coff >> 24);
+	}
+	img[26] = (u8) keep; img[27] = (u8) (keep >> 8);
+	img[28] = (u8) nfiles; img[29] = (u8) (nfiles >> 8);
+	f = img + hdr_len;
+	for (i = 0 ; i < keep ; i++)
+	{
+		/* the CFFOLDER as it was (reserved bytes included), its data at the new place */
+		if (c->seek(hf, (long) (h.first_folder + i * (8 + h.cbfolder_res)), 0) == -1 ||
+				c->read(hf, f, 8 + h.cbfolder_res) != (UINT) (8 + h.cbfolder_res))
+		{
+			e = FDIERROR_CORRUPT_CABINET;
+			goto fail;
+		}
+		f[0] = (u8) pos; f[1] = (u8) (pos >> 8); f[2] = (u8) (pos >> 16); f[3] = (u8) (pos >> 24);
+		pos += data_len[i];
+		f += 8 + h.cbfolder_res;
+	}
+	for (i = 0 ; i < h.cFiles ; i++)
+	{
+		unsigned n;
+		if (kept_folder(&h, files[i].folder) >= keep)
+			continue;
+		/* the CFFILE as it was */
+		n = files[i].end - (i ? files[i - 1].end : h.coffFiles);
+		if (c->seek(hf, (long) (files[i].end - n), 0) == -1 || c->read(hf, f, n) != n)
+		{
+			e = FDIERROR_CORRUPT_CABINET;
+			goto fail;
+		}
+		f += n;
+	}
+	for (i = 0 ; i < keep ; i++)
+	{
+		if (c->seek(hf, (long) data_off[i], 0) == -1 || c->read(hf, f, data_len[i]) != data_len[i])
+		{
+			e = FDIERROR_CORRUPT_CABINET;
+			goto fail;
+		}
+		f += data_len[i];
+	}
+	c->close(hf);
+	hf = c->open(pszCabinetName, 0x8000 | 0x0002 | 0x0100 | 0x0200, 0x0100 | 0x0080);   /* _O_RDWR|_O_CREAT|_O_TRUNC */
+	if (hf == -1)
+	{
+		opened = 0;
+		e = FDIERROR_TARGET_FILE;
+		goto fail;
+	}
+	if (c->write(hf, img, size) != size)
+		e = FDIERROR_TARGET_FILE;
+fail:
+	if (opened)
+		c->close(hf);
+	if (files)
+		c->release(files);
+	if (data_off)
+		c->release(data_off);
+	if (data_len)
+		c->release(data_len);
+	if (img)
+		c->release(img);
+	if (e)
+	{
+		set_err(c, e);
+		return 0;
+	}
+	return 1;
 }

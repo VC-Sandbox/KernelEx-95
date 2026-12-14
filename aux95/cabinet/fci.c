@@ -4,15 +4,17 @@
  *  FCI (file compression interface) of CABINET.DLL for Windows 95, from the cabinet file format description and
  *  the documented FCI interface. Files are compressed into folders (blocks of 32 KB, in a temporary file the
  *  caller names through pfnfcigtf) and FCIFlushCabinet writes the cabinet: CFHEADER, CFFOLDERs, CFFILEs, CFDATA.
- *  Compression: none, or MSZIP; requests for LZX or Quantum are written as MSZIP (a valid cabinet every reader
- *  takes, only less compressed). A cabinet is never split: everything added before FCIFlushCabinet goes into one
+ *  Compression: none, MSZIP (mszip.c), LZX (lzxc.c, window 2^15..2^21) or Quantum (qtmc.c, level 1..7, memory
+ *  2^10..2^21); the folder's typeCompress in the cabinet is the type with its LZX window or Quantum level and
+ *  memory, as the TCOMP value gives them. A cabinet is never split: everything added before FCIFlushCabinet goes into one
  *  cabinet whatever pccab->cb says; FCIFlushCabinet(TRUE) links it to the next cabinet of the set by name.
  *  As Windows 98 SE's CABINET.DLL (5.00) was measured to do (verify/k98cab.c): files are reported placed when
  *  their folder is flushed; FCIFlushCabinet(TRUE) asks for the next cabinet first; every FCIFlushCabinet writes
  *  a cabinet (an empty one when nothing was added) numbered by the cabinets this context wrote before; the ERF
  *  is written on failures only; compression type 0x000F (tcompBAD) fails with FCIERR_READ_SRC, other unknown
  *  types with FCIERR_BAD_COMPR_TYPE and an LZX window outside 15..21 with FCIERR_MCI_FAIL, both leaving the
- *  context failing.
+ *  context failing. A Quantum level outside 1..7 or memory outside 10..21 is taken the same way as a bad LZX
+ *  window (FCIERR_MCI_FAIL; not measured on 98: verify/k98cab.c logs it last).
  */
 #include "k95fdi.h"
 
@@ -50,7 +52,9 @@ typedef struct
 	unsigned nfiles, cap_files;
 	/* the folder being filled */
 	int active;
-	u16 comp, tcomp;                /* written (0 none, 1 MSZIP) and asked for (a new folder when it changes) */
+	u16 comp, tcomp;                /* written in CFFOLDER and asked for (a new folder when it changes) */
+	lzxc* lzx;                      /* the folder's compressor (LZX, Quantum) */
+	qtmc* qtm;
 	u32 fold_uoff, fold_start;
 	u16 fold_blocks;
 	u8* block;                      /* 32 KB of uncompressed data */
@@ -125,7 +129,7 @@ HFCI k95_FCICreate(k95_ERF* perf, PFNFCIFILEPLACED pfnfcifp, PFNALLOC pfna, PFNF
 	c->ccab = *pccab;
 	c->tmp = -1;
 	c->block = (u8*) pfna(32768);
-	c->packed = (u8*) pfna(32768 + 64);
+	c->packed = (u8*) pfna(COMP_OUT_MAX + 64);
 	c->work = pfna(MSZIP_WORK_SIZE);
 	if (!c->block || !c->packed || !c->work)
 	{
@@ -138,6 +142,14 @@ HFCI k95_FCICreate(k95_ERF* perf, PFNFCIFILEPLACED pfnfcifp, PFNALLOC pfna, PFNF
 		return NULL;
 	}
 	return (HFCI) c;
+}
+
+static void drop_comp(fci_ctx* c)
+{
+	lzxc_destroy(c->lzx);
+	qtmc_destroy(c->qtm);
+	c->lzx = NULL;
+	c->qtm = NULL;
 }
 
 static void drop_temp(fci_ctx* c)
@@ -167,6 +179,7 @@ BOOL k95_FCIDestroy(HFCI hfci)
 	fci_ctx* c = (fci_ctx*) hfci;
 	if (!c)
 		return 0;
+	drop_comp(c);
 	drop_temp(c);
 	drop_lists(c);
 	if (c->files) c->release(c->files);
@@ -205,8 +218,17 @@ static int emit_block(fci_ctx* c, PFNFCISTATUS status)
 	int err = 0;
 	if (!c->fill)
 		return 1;
-	if (c->comp == 1)
+	if ((c->comp & 15) == 1)
 		n = mszip_compress(c->block, c->fill, c->packed, c->work);
+	else if ((c->comp & 15) == 3 || (c->comp & 15) == 2)
+	{
+		n = c->lzx ? lzxc_block(c->lzx, c->block, c->fill, c->packed) : qtmc_block(c->qtm, c->block, c->fill, c->packed);
+		if (!n)
+		{
+			fci_err(c, FCIERR_MCI_FAIL, 0);
+			return 0;
+		}
+	}
 	else
 	{
 		memcpy(c->packed, c->block, c->fill);
@@ -258,6 +280,7 @@ static int flush_folder(fci_ctx* c, PFNFCISTATUS status)
 	c->folders[c->nfolders].comp = c->comp;
 	c->nfolders++;
 	c->active = 0;
+	drop_comp(c);
 	for ( ; c->placed < c->nfiles ; c->placed++)
 		if (c->placed_cb(&c->ccab, c->files[c->placed].name, (long) c->files[c->placed].size, 0, c->pv) == -1)
 		{
@@ -313,14 +336,23 @@ BOOL k95_FCIAddFile(HFCI hfci, char* pszSourceFile, char* pszFileName, BOOL fExe
 		fci_err(c, FCIERR_BAD_COMPR_TYPE, 0);
 		return 0;
 	}
-	if ((typeCompress & 15) == 3 && (((typeCompress >> 8) & 0x1f) < 15 || ((typeCompress >> 8) & 0x1f) > 21))
+	if (((typeCompress & 15) == 3 && (((typeCompress >> 8) & 0x1f) < 15 || ((typeCompress >> 8) & 0x1f) > 21)) ||
+			((typeCompress & 15) == 2 && (((typeCompress >> 8) & 0x1f) < 10 || ((typeCompress >> 8) & 0x1f) > 21 ||
+			((typeCompress >> 4) & 15) < 1 || ((typeCompress >> 4) & 15) > 7)))
 	{
-		/* an LZX window 98's FCI cannot make (it then hangs in the next call; this context just keeps failing) */
+		/* an LZX window 98's FCI cannot make (it then hangs in the next call; this context just keeps failing);
+		   Quantum level or memory out of range taken the same way */
 		c->broken = FCIERR_MCI_FAIL;
 		fci_err(c, FCIERR_MCI_FAIL, 0);
 		return 0;
 	}
-	comp = (typeCompress & 15) ? 1 : 0;
+	switch (typeCompress & 15)
+	{
+	case 0: comp = 0; break;
+	case 1: comp = 1; break;
+	case 2: comp = typeCompress & 0x1FF2; break;   /* Quantum, level, memory */
+	default: comp = typeCompress & 0x1F03; break;  /* LZX, window */
+	}
 	if (c->active && c->tcomp != typeCompress && !flush_folder(c, pfnfcis))
 		return 0;
 	src = pfnfcigoi(pszSourceFile, &date, &time, &attr, &err, c->pv);
@@ -331,6 +363,16 @@ BOOL k95_FCIAddFile(HFCI hfci, char* pszSourceFile, char* pszFileName, BOOL fExe
 	}
 	if (!c->active)
 	{
+		if ((comp & 15) == 3)
+			c->lzx = lzxc_create((comp >> 8) & 0x1f, c->alloc, c->release);
+		else if ((comp & 15) == 2)
+			c->qtm = qtmc_create((comp >> 8) & 0x1f, (comp >> 4) & 15, c->alloc, c->release);
+		if (((comp & 15) == 3 && !c->lzx) || ((comp & 15) == 2 && !c->qtm))
+		{
+			c->close(src, &err, c->pv);
+			fci_err(c, FCIERR_ALLOC_FAIL, 0);
+			return 0;
+		}
 		c->active = 1;
 		c->comp = comp;
 		c->tcomp = typeCompress;

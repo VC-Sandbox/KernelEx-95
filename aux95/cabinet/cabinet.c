@@ -2,7 +2,8 @@
  *  KernelEx - Windows 95 port (GPL v2)
  *
  *  CABINET.DLL for Windows 95 (the cabinet file API: FDI to extract, FCI to make cabinets; Windows 98 SE has it,
- *  Windows 95 only gets it with later Internet Explorer versions). fdi.c, fci.c, mszip.c and lzx.c do the work;
+ *  Windows 95 only gets it with later Internet Explorer versions). fdi.c, fci.c and the codecs (mszip.c, lzx.c, lzxc.c,
+ *  quantum.c, qtmc.c, lzmatch.c) do the work;
  *  here are the exports. FDI/FCI are cdecl as the cabinet SDK declares them. Version: what Windows 98 SE's
  *  CABINET.DLL (5.00.2147.1) reports, measured with verify/k98cab.c.
  */
