@@ -38,6 +38,7 @@ static FARPROC k95_lookup(const char* dll, const char* name)
 		{ "DuplicateIcon", (FARPROC) k95_DuplicateIcon },
 		{ "ExtractAssociatedIconW", (FARPROC) k95_ExtractAssociatedIconW },
 		{ "ExtractAssociatedIconExA", (FARPROC) k95_ExtractAssociatedIconExA },
+		{ "ExtractVersionResource16W", (FARPROC) k95_ExtractVersionResource16W },
 		{ "FreeIconList", (FARPROC) k95_FreeIconList },
 		{ "InternalExtractIconListA", (FARPROC) k95_InternalExtractIconListA },
 		{ "InternalExtractIconListW", (FARPROC) k95_InternalExtractIconListW },

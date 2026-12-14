@@ -12,12 +12,20 @@
  *  what it held when the call was made, twice a second, and sets the event once when it differs (one notification
  *  per call, as on 98): REG_NOTIFY_CHANGE_NAME - the names of the subkeys; REG_NOTIFY_CHANGE_LAST_SET - the values
  *  (name, type, data); bWatchSubtree - the same in every subkey below (up to K95_RN_MAX_KEYS keys per watch).
- *  ATTRIBUTES and SECURITY: Windows 9x keys have neither. Filter bits are not checked and a NULL or bad event gives
- *  ERROR_INVALID_HANDLE, as NT answers (98's answers to bad parameters come from its VMM and are measured by the
- *  probe); the notification cases give NT's (wine's) answers in tools/k95rntest.c. A key that cannot be read any more (closed or deleted)
- *  signals its watches and ends them, as NT does on RegCloseKey. Watches are per process (KernelEx process
- *  storage), and kexbases calls the registry functions it imports itself, so programs see no difference.
- *  verify/k98rnot.c measures the parameter answers and the notification cases on 98 and on 95.
+ *  ATTRIBUTES and SECURITY: Windows 9x keys have neither (98 accepts them and never signals). What 98 answers, as
+ *  verify/k98rnot.c measured it:
+ *  - a filter with a bit above REG_NOTIFY_CHANGE_SECURITY (10h, 80000004h) -> ERROR_INVALID_PARAMETER; filter 0 is
+ *    accepted; a NULL or bad event -> ERROR_INVALID_HANDLE (checked here after the key and the filter; 98's VMM
+ *    order between bad key, bad filter and bad event together was not measured);
+ *  - LAST_SET signals on every value write, also one that stores the same data again: the comparison cannot see
+ *    that, so the writes themselves are reported (k95_rn_written): RegSetValueExA/W through kexbases
+ *    (RegSetValueExA_fix) and RegSetValueA (below) of this process, on the watched key handle itself, or with a
+ *    subkey name on a subtree watch's handle. A write through another handle to the same key, or by another
+ *    process, is seen only when it changes something (9x key handles cannot be compared);
+ *  - RegCloseKey of the watched key does not signal: the watch ends silently (RegCloseKey below). A key that
+ *    cannot be read any more otherwise (deleted) signals its watches and ends them, as NT does (98 not measured).
+ *  The notification cases give NT's (wine's) answers in tools/k95rntest.c. Watches are per process (KernelEx
+ *  process storage), and kexbases calls the registry functions it imports itself, so programs see no difference.
  */
 
 #include "k95.h"
@@ -265,7 +273,10 @@ K95API("ADVAPI32", LONG, RegNotifyChangeKeyValue, 20, (HKEY hKey, BOOL bWatchSub
 	LONG r;
 	DWORD subkeys;
 	r = RegQueryInfoKeyA(hKey, NULL, NULL, NULL, &subkeys, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-	if (r == ERROR_SUCCESS && fAsynchronous)
+	if (r == ERROR_SUCCESS && (dwNotifyFilter & ~(DWORD) (REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_ATTRIBUTES
+			| REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_CHANGE_SECURITY)))
+		r = ERROR_INVALID_PARAMETER;
+	else if (r == ERROR_SUCCESS && fAsynchronous)
 		r = rn_add(hKey, bWatchSubtree, dwNotifyFilter, hEvent);   /* a NULL or bad event: ERROR_INVALID_HANDLE */
 	else if (r == ERROR_SUCCESS)
 	{
@@ -279,4 +290,52 @@ K95API("ADVAPI32", LONG, RegNotifyChangeKeyValue, 20, (HKEY hKey, BOOL bWatchSub
 	}
 	SetLastError(err);
 	return r;
+}
+
+/* the watches of this process on key k that a value write reports: on k itself (sub FALSE), or in a subkey below k
+ * (sub TRUE: subtree watches only); with drop the watches on k end without a signal (k is being closed) */
+static void rn_hit(HKEY k, BOOL sub, BOOL drop)
+{
+	k95_rn_proc* p;
+	DWORD err;
+	int i;
+	if (rn_index < 0 || !(p = (k95_rn_proc*) kexPsGetValue(rn_index)))
+		return;
+	err = GetLastError();
+	EnterCriticalSection(&p->cs);
+	for (i = 0 ; i < K95_RN_MAX ; i++)
+	{
+		k95_rn_watch* w = p->w + i;
+		if (!w->ev || w->key != k)
+			continue;
+		if (!drop && (!(w->filter & REG_NOTIFY_CHANGE_LAST_SET) || (sub && !w->subtree)))
+			continue;
+		if (!drop)
+			SetEvent(w->ev);
+		CloseHandle(w->ev);
+		w->ev = NULL;
+	}
+	LeaveCriticalSection(&p->cs);
+	SetLastError(err);
+}
+
+extern "C" void k95_rn_written(HKEY k, BOOL sub)
+{
+	rn_hit(k, sub, FALSE);
+}
+
+/* RegSetValueA writes the default value of hKey or of its subkey lpSubKey */
+K95API("ADVAPI32", LONG, RegSetValueA, 20, (HKEY hKey, LPCSTR lpSubKey, DWORD dwType, LPCSTR lpData, DWORD cbData))
+{
+	LONG r = RegSetValueA(hKey, lpSubKey, dwType, lpData, cbData);
+	if (r == ERROR_SUCCESS)
+		k95_rn_written(hKey, lpSubKey && *lpSubKey);
+	return r;
+}
+
+/* the watches on the key end before the handle goes (the watcher thread must not read a closed or reused handle) */
+K95API("ADVAPI32", LONG, RegCloseKey, 4, (HKEY hKey))
+{
+	rn_hit(hKey, FALSE, TRUE);
+	return RegCloseKey(hKey);
 }

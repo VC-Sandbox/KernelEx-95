@@ -45,5 +45,12 @@ LONG WINAPI RegSetValueExA_fix(
 	else if (!lpData && k95_is_win95())
 		lpData = (CONST BYTE*) "";
 	
-	return RegSetValueExA(hKey, lpValueName, Reserved, dwType, lpData, cbData);
+	if (!k95_is_win95())
+		return RegSetValueExA(hKey, lpValueName, Reserved, dwType, lpData, cbData);
+	/* Windows 95: RegNotifyChangeKeyValue's LAST_SET watches are told of every write, as 98's VMM signals them also
+	 * for data written again unchanged (k95/k95_regnotify.c) */
+	LONG r = RegSetValueExA(hKey, lpValueName, Reserved, dwType, lpData, cbData);
+	if (r == ERROR_SUCCESS)
+		k95_rn_written(hKey, FALSE);
+	return r;
 }

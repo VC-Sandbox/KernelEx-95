@@ -142,11 +142,11 @@ one behaviour.
 
 | DLL | What Windows 95 gets |
 |---|---|
-| KERNEL32 | calendars (GetCalendarInfoA answers only the two-digit-year limit, as 98), EnumCalendarInfoExA, EnumDateFormatsExA, write watching (VirtualAlloc `MEM_WRITE_WATCH`; GetWriteWatch reports the committed pages of a watched region - a superset), RequestDeviceWakeup (FALSE as 98), VirtualUnlock (98's range checks; 98 locks nothing, so the pages stay as they are), DefineDosDeviceA (SUBST drives through Int 21h 71AAh, as 98 makes them), SetMessageWaitingIndicator (98's answer without ACPI: ERROR_WRITE_FAULT after the handle and count checks), plus the `common/k95imp.c` functions |
+| KERNEL32 | calendars (GetCalendarInfoA answers only the two-digit-year limit, as 98), EnumCalendarInfoExA, EnumDateFormatsExA, write watching (VirtualAlloc `MEM_WRITE_WATCH`; GetWriteWatch reports the committed pages of a watched region - a superset), RequestDeviceWakeup (FALSE as 98), VirtualUnlock (98's range checks; 98 locks nothing, so the pages stay as they are), DefineDosDeviceA (SUBST drives through Int 21h 71AAh, as 98 makes them), SetMessageWaitingIndicator (FALSE with ERROR_INVALID_PARAMETER for every handle and count, as measured on 98: its handle check wants a kind of object no Win32 function makes), plus the `common/k95imp.c` functions |
 | USER32 | GetTitleBarInfo, GetScrollBarInfo, GetMenuBarInfo, Get/SetMenuInfo (stored; MNS_NOTIFYBYPOS menus send WM_MENUCOMMAND with 98's parameters; other MNS_ styles are not drawn), EndMenu, GetComboBoxInfo, GetListBoxInfo, GetWindowModuleFileNameW, Register/UnregisterDeviceNotification, GetClipboardSequenceNumber (a clipboard viewer in KernelEx core counts the changes), BlockInput (a journal playback hook makes Windows ignore keyboard and mouse until BlockInput(FALSE) or the blocking thread ends; Ctrl+Alt+Del still cancels it, as on 98), message-only windows (CreateWindowExA/W with parent HWND_MESSAGE, which 95's USER rejects: the window becomes a child of a hidden per-thread root, so as on 98 - measured with `verify/k98msgw.c` - it is never visible, not enumerated and gets no broadcasts, while sent and posted messages arrive; GetParent, GetAncestor and FindWindowA answer as 98; GWL_STYLE shows WS_CHILD. Opera 12 and Pixelformer need them), DrawMenuBarTemp (98's is a thunk to 16-bit USER.EXE's DRAWMENUBARTEMP; Windows 95's USER.EXE 4.00.950 exports the same function, ordinal 662, so 95 calls it the same way through QT_Thunk) |
-| GDI32 | SetMagicColors (98's is a thunk to GDI.EXE's SETMAGICCOLORS, which 95's GDI.EXE has: the same call), ColorCorrectPalette (98 corrects with GDI.EXE's ICM 2 engine, which 95 lacks; without a colour transform the palette stays as it is: the parameter checks and TRUE) |
-| ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); RegNotifyChangeKeyValue (below) |
-| SHELL32 4.72 | the `*_RunDLLA/W` entries (4.00's ANSI functions; PrintersGetCommand_RunDLLA/W and SHInvokePrinterCommandA/W translate 4.72's printer command line `action,len1,len2,buf1 buf2` to the shared-memory block 4.00's PrintersGetCommand_RunDLL takes), DuplicateIcon, ExtractAssociatedIconW/ExA (4.00's ExtractAssociatedIconA), FreeIconList, InternalExtractIconListA/W (0, as 98's), RealShellExecute(Ex)A/W (ShellExecuteEx, as 4.72 fills it), ShellHookProc (98's own stub), DllInstall (S_OK as 98; 4.00 has no REGINST data to register), SHExitWindowsEx, SHGetPathFromIDListW, SHGetNewLinkInfo (95's ordinal 179), DllGetVersion (95's real 4.00), SHQueryRecycleBin, SHEmptyRecycleBin (4.00's own command 141; without confirmation the bin is emptied directly), SHGetSettings; SHGetDataFromIDListW is E_NOTIMPL as on 98 |
+| GDI32 | SetMagicColors (98's is a thunk to GDI.EXE's SETMAGICCOLORS, which 95's GDI.EXE has: the same call), ColorCorrectPalette (98 corrects with GDI.EXE's ICM 2 engine, which 95 lacks; without a colour transform the palette stays as it is: 98's DC and palette checks - not the entry range - and TRUE) |
+| ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); RegNotifyChangeKeyValue (below; RegCloseKey and RegSetValueA are replaced on 95 only to report closes and writes to its watches) |
+| SHELL32 4.72 | the `*_RunDLLA/W` entries (4.00's ANSI functions; PrintersGetCommand_RunDLLA/W and SHInvokePrinterCommandA/W translate 4.72's printer command line `action,len1,len2,buf1 buf2` to the shared-memory block 4.00's PrintersGetCommand_RunDLL takes), DuplicateIcon, ExtractAssociatedIconW/ExA and ExtractVersionResource16W (they fail as on 98, where they end in 4.72's or KERNEL32's Unicode stubs: NULL/0 with error 120 or 6), FreeIconList, InternalExtractIconListA/W (0, as 98's), RealShellExecute(Ex)A (ShellExecuteEx, as 4.72 fills it; the W forms answer 0 and start nothing, as 4.72's, whose ShellExecuteExW is a stub), ShellHookProc (98's own stub), DllInstall (S_OK as 98; 4.00 has no REGINST data to register), SHExitWindowsEx, SHGetPathFromIDListW, SHGetNewLinkInfo (95's ordinal 179), DllGetVersion (95's real 4.00), SHQueryRecycleBin, SHEmptyRecycleBin (4.00's own command 141; without confirmation the bin is emptied directly), SHGetSettings; SHGetDataFromIDListW is E_NOTIMPL as on 98 |
 | COMCTL32 | FlatSB_* on the standard scroll bars, Init/GetMUILanguage, ImageList_Duplicate, ImageList_DrawIndirect; ImageList_Read reads streams with flag 0x1000 (written by newer COMCTL32 versions, e.g. in Delphi 2009+ forms) as 98 does; DllInstall (S_OK as 98) |
 | COMDLG32 | LoadAlterBitmap (a bitmap resource of the installed COMDLG32 with one colour replaced; Windows 95's COMDLG32 has no bitmap resources, so it answers NULL where 98 has pictures for ids 38, 576 and 800) |
 | SHLWAPI 5.0 | all 137 functions IE 5 added to 95's SHLWAPI 4.70: strings, wnsprintf (own wide formatter), paths, colours, SHReg*US*, key helpers, registry and file streams, the Url* family, HashData/UrlHash (98's permutation table, measured), AssocQueryString/Key |
@@ -172,23 +172,30 @@ used for KernelEx's own calls - CommandLineToArgvW, SysLink, LookupAccountSidW):
 strings with them (Firefox 8's setup failed its version check). Measured with `verify/k98lstr.c`; one deliberate
 difference: `lstrcpyW` with a NULL source gives an empty string, where 98 copies whatever it finds. KERNEL32
 `VirtualUnlock` and `DefineDosDeviceA`, ADVAPI32 `RegNotifyChangeKeyValue` and SHELL32's icon helpers (DuplicateIcon,
-ExtractAssociatedIconW/ExA, FreeIconList, InternalExtractIconListA/W) and `RealShellExecute*` (real in 98's SHELL32
-4.72) are implemented too (`apilibs/kexbases/k95/k95_stubs98.c`,
+ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList, InternalExtractIconListA/W) and
+`RealShellExecute*` (as 98's SHELL32 4.72 answers them) are implemented too (`apilibs/kexbases/k95/k95_stubs98.c`,
 `k95_regnotify.c`, `k95_shell32.c`), with every other function the generated report listed as "not implemented on
 95" apart from WININET and the ones below that cannot be done. `verify/k98stub.c` logs every answer of these
 (return value, last error, out parameters) and `verify/k98rnot.c` the notification cases, for a line-by-line
 comparison of a 98 SE log with a 95 log. On the build machine `tools/k95stubtest.c` and `tools/k95rntest.c` run the
-same probes around KernelEx-95's code under wine; the 98 and 95 runs in the VM are still to be done.
+same probes around KernelEx-95's code under wine. Both probes have run on 98 SE and on 95 (round 3); what still
+differs is listed with the probes at the end of this file.
 
 **RegNotifyChangeKeyValue** (`k95_regnotify.c`). Windows 98's asks the VMM registry to signal an event; Windows 95's
 VMM has no such service. On 95 one watcher thread per process compares each watched key, twice a second, with a
 hash of what it held when the call was made - subkey names for REG_NOTIFY_CHANGE_NAME, value names, types and data
 for REG_NOTIFY_CHANGE_LAST_SET, every key below with bWatchSubtree (up to 1024 keys per watch) - and sets the
 event once when it differs (one notification per call, as on 98). fAsynchronous FALSE waits on an event of its
-own, as 98 does; a key that cannot be read any more (closed, deleted) signals its watches and ends them. Known
-limits, both from Windows 9x itself: a value rewritten with the same data is not a change (9x keys have no write
-time - RegQueryInfoKey's last-write time is always zero - so only a different state can be seen), and a change
-can take up to half a second to be signalled. ATTRIBUTES and SECURITY: 9x keys have neither.
+own, as 98 does. Measured on 98 (`verify/k98rnot.c`) and done the same on 95: a filter with a bit above
+REG_NOTIFY_CHANGE_SECURITY gives ERROR_INVALID_PARAMETER (filter 0 is accepted); REG_NOTIFY_CHANGE_LAST_SET signals
+on every value write, also one that stores the same data again - 9x keys have no write time, so the hash cannot see
+that, and the writes themselves are reported instead: RegSetValueExA/W (kexbases' RegSetValueExA_fix) and
+RegSetValueA of the same process on the watched key handle, or into a subkey of a subtree watch's handle; RegCloseKey
+of the watched key ends its watches without a signal (98 does not signal), and a key that cannot be read any more
+otherwise (deleted) signals its watches and ends them, as NT does (98 not measured). Known limits: a same-data
+write through another handle to the same key or by another process is not seen (9x key handles cannot be compared
+across handles or processes), and a change can take up to half a second to be signalled. ATTRIBUTES and SECURITY:
+9x keys have neither; 98 accepts them and never signals.
 
 **ExpandEnvironmentStringsA with no buffer.** Windows 98 answers a NULL buffer with the size the result needs
 (whatever nSize says); Windows 95 fails with ERROR_INVALID_PARAMETER, so MSLU's ExpandEnvironmentStringsW failed too
@@ -213,20 +220,19 @@ Not possible on 95:
   callers handle); tracking real writes needs a page-fault hook in the VxD.
 - **AlignRects** (USER32) - 98's export is a flat thunk into 16-bit USER.EXE code that has no exported name there;
   Windows 95's USER32 has no such thunk and its USER.EXE exports nothing of that kind (unlike DRAWMENUBARTEMP), so
-  there is no Microsoft function on 95 to call. It arranges the monitor rectangles of the display control panel; its rules are not documented, and only
-  measuring 98 (`verify/k98stub.c` logs three monitor layouts with every flag) could give them. It stays a failing
-  stub until those logs exist.
+  there is no Microsoft function on 95 to call. It arranges the monitor rectangles of the display control panel; its
+  rules are not documented. The 98 log (`verify/k98stub.c`, three layouts x four flags) shows that flag 2 keeps
+  overlaps and gaps, flag 1 keeps the coordinates off an 8-pixel grid, and flag 0 moves a rectangle against its
+  neighbour - but every coordinate it rounds lies exactly halfway between two grid lines, and only one rectangle
+  ever moves, so the rounding rule and which rectangle moves are not determined by it. It stays a failing stub
+  (0, error 120; 98 answers 1) rather than an implementation built on guesses.
 - **ImageList_SetFlags** (COMCTL32 5.80) - changing the colour depth of an existing image list means rebuilding
   COMCTL32 4.70's internal bitmaps behind the same HIMAGELIST, whose layout is private to that version. As with
   4.70's missing W messages, a program that needs it needs Microsoft's COMCTL32 update on 95. Failing stub.
-- **SHELL32 ExtractIconResInfoA/W, ExtractVersionResource16W** - Windows 95's SHELL32 4.00 exports them as "not
-  implemented" stubs; the generated report used to list only names 95 lacks and missed them (it now also lists such
-  names as "real on Windows 98 - Windows 95 has only a stub": these three and 28 WININET W functions). 98's SHELL32 4.72
-  has real 32-bit code for them (no thunk, and neither 95's nor 98's 16-bit SHELL.DLL exports a function of that
-  name to call instead). They are undocumented Windows 3.1 leftovers: no public specification, and Wine and ReactOS
-  have only stubs. Their behaviour could only come from reading 98's code, which this project does not copy, or
-  from measuring 98: `verify/k98stub.c` logs one call of each. Until a 98 SE log exists they stay 95's own stubs
-  (0, error 120).
+- **SHELL32 ExtractIconResInfoA/W** - Windows 95's SHELL32 4.00 exports them as "not implemented" stubs; 98's
+  SHELL32 4.72 has 32-bit code for them. Measured on 98 (`verify/k98stub.c`): one call each answers 0 with error 120
+  and leaves the size and handle untouched - the same as 95's stubs, so they stay 95's own. (ExtractVersionResource16W,
+  the third of these, fails on 98 because its CreateFileW is 98 KERNEL32's stub; KernelEx-95 now answers that.)
 - **COMDLG32 WantArrows, dwLBSubclass, dwOKSubclass** - window procedures COMDLG32 installs on the controls of its
   own dialogs; they pass messages on to the procedure COMDLG32 saved when it subclassed that control. Outside 98's
   COMDLG32 dialogs no such saved procedure exists, so they have no defined behaviour for a program to rely on
@@ -335,8 +341,8 @@ with this build:
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |
 | `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), position, FindWindowEx with a NULL parent and EnumChildWindows of the desktop |
-| `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | not run yet | not run yet (KernelEx-95's code under wine: `tools/k95stubtest.c`) |
-| `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | not run yet | not run yet (under wine, `tools/k95rntest.c` - this code - writes the same 103 lines as wine's own RegNotifyChangeKeyValue) |
+| `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | reference | the same except: AlignRects (a failing stub, above); SetMagicColors' value (1391 on 95, 1455 on 98 - GDI.EXE's own answer through the same thunk; 95's and 98's GDI.EXE are different builds); LoadAlterBitmap ids 38, 576, 800 (NULL: 95's COMDLG32 has no bitmap resources, and Microsoft's pictures are not shipped); ExtractAssociatedIconA(.txt) last error 126 where 98 leaves 87 (95's own SHELL32 4.00 function, not replaced; which call inside it sets the error was not traced). Round 3 fixed SetMessageWaitingIndicator (87 everywhere), ColorCorrectPalette (no range check), ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList(NULL) and RealShellExecuteW/ExW (98's failures); `tools/k95stubtest.c` under wine gives 98's lines for all of them |
+| `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | reference | round 3 fixed the three differences: filter bits above 8 (87), a same-data rewrite signals, closing the key does not; `tools/k95rntest.c` under wine (with the write and close reports wired as kexbases wires them on 95) gives 98's 103 lines except the bad-key answer, which comes from the host's RegQueryInfoKey (wine 6, 95 and 98 1010) |
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.
 

@@ -308,7 +308,9 @@ UNIMPL_FUNC(ADVAPI32_LookupSecurityDescriptorPartsA, 0xe7); /* as on Windows 98 
 UNIMPL_FUNC(ADVAPI32_LookupSecurityDescriptorPartsW, 0xe7); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmA, 0x03); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmW, 0x03); /* as on Windows 98 */
+extern "C" void k95sym_RegCloseKey(void) __asm__("_k95_RegCloseKey@4");
 extern "C" void k95sym_RegNotifyChangeKeyValue(void) __asm__("_k95_RegNotifyChangeKeyValue@20");
+extern "C" void k95sym_RegSetValueA(void) __asm__("_k95_RegSetValueA@20");
 UNIMPL_FUNC(ADVAPI32_SetEntriesInAccessListA, 0xe6); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_SetEntriesInAccessListW, 0xe6); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_SetEntriesInAclA, 0xe4); /* as on Windows 98 */
@@ -382,7 +384,9 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("LookupSecurityDescriptorPartsW", ADVAPI32_LookupSecurityDescriptorPartsW_stub),
 	DECL_API("ObjectDeleteAuditAlarmA", ADVAPI32_ObjectDeleteAuditAlarmA_stub),
 	DECL_API("ObjectDeleteAuditAlarmW", ADVAPI32_ObjectDeleteAuditAlarmW_stub),
+	DECL_API("RegCloseKey", k95sym_RegCloseKey),
 	DECL_API("RegNotifyChangeKeyValue", k95sym_RegNotifyChangeKeyValue),
+	DECL_API("RegSetValueA", k95sym_RegSetValueA),
 	DECL_API("SetEntriesInAccessListA", ADVAPI32_SetEntriesInAccessListA_stub),
 	DECL_API("SetEntriesInAccessListW", ADVAPI32_SetEntriesInAccessListW_stub),
 	DECL_API("SetEntriesInAclA", ADVAPI32_SetEntriesInAclA_stub),
@@ -401,7 +405,7 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffsfffffffffffffff";
+static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffosofffffffffffffff";
 
 extern "C" void k95sym_Control_FillCache_RunDLLA(void) __asm__("_k95_Control_FillCache_RunDLLA@16");
 extern "C" void k95sym_Control_FillCache_RunDLLW(void) __asm__("_k95_Control_FillCache_RunDLLW@16");
@@ -413,6 +417,7 @@ extern "C" void k95sym_DllInstall(void) __asm__("_k95_DllInstall@8");
 extern "C" void k95sym_DuplicateIcon(void) __asm__("_k95_DuplicateIcon@8");
 extern "C" void k95sym_ExtractAssociatedIconExA(void) __asm__("_k95_ExtractAssociatedIconExA@16");
 extern "C" void k95sym_ExtractAssociatedIconW(void) __asm__("_k95_ExtractAssociatedIconW@12");
+extern "C" void k95sym_ExtractVersionResource16W(void) __asm__("_k95_ExtractVersionResource16W@8");
 extern "C" DWORD WINAPI SHELL32_FindExeDlgProc(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return 0; } /* as on Windows 98: 0, last error kept */
 extern "C" void k95sym_FreeIconList(void) __asm__("_k95_FreeIconList@8");
 extern "C" void k95sym_InternalExtractIconListA(void) __asm__("_k95_InternalExtractIconListA@12");
@@ -453,6 +458,7 @@ static const apilib_named_api k95_shell32_named_apis[] =
 	DECL_API("DuplicateIcon", k95sym_DuplicateIcon),
 	DECL_API("ExtractAssociatedIconExA", k95sym_ExtractAssociatedIconExA),
 	DECL_API("ExtractAssociatedIconW", k95sym_ExtractAssociatedIconW),
+	DECL_API("ExtractVersionResource16W", k95sym_ExtractVersionResource16W),
 	DECL_API("FindExeDlgProc", SHELL32_FindExeDlgProc),
 	DECL_API("FreeIconList", k95sym_FreeIconList),
 	DECL_API("InternalExtractIconListA", k95sym_InternalExtractIconListA),
@@ -483,7 +489,7 @@ static const apilib_named_api k95_shell32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_shell32_kinds[] = "fffffffsssfsssffffssssfffffffffffffff";
+static const char k95_shell32_kinds[] = "fffffffssssfsssffffssssfffffffffffffff";
 
 extern "C" void k95sym_DllInstall(void) __asm__("_k95_DllInstall@8");
 extern "C" void k95sym_FlatSB_EnableScrollBar(void) __asm__("_k95_FlatSB_EnableScrollBar@12");
@@ -2000,9 +2006,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[921];
-apilib_named_api k95_kept_apis[921];
-extern "C" const int k95_kept_apis_size = 921;
+extern "C" apilib_named_api k95_kept_apis[924];
+apilib_named_api k95_kept_apis[924];
+extern "C" const int k95_kept_apis_size = 924;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2105,7 +2111,9 @@ extern "C" const int k95_kept_apis_size = 921;
  *   ADVAPI32.CryptGetDefaultProviderA: k95/*.c
  *   ADVAPI32.CryptReleaseContext: k95/*.c
  *   ADVAPI32.CryptSetProviderExA: k95/*.c
+ *   ADVAPI32.RegCloseKey: k95/*.c
  *   ADVAPI32.RegNotifyChangeKeyValue: k95/*.c
+ *   ADVAPI32.RegSetValueA: k95/*.c
  *   SHELL32.Control_FillCache_RunDLLA: k95/*.c
  *   SHELL32.Control_FillCache_RunDLLW: k95/*.c
  *   SHELL32.Control_RunDLLA: k95/*.c
@@ -2116,6 +2124,7 @@ extern "C" const int k95_kept_apis_size = 921;
  *   SHELL32.DuplicateIcon: k95/*.c
  *   SHELL32.ExtractAssociatedIconExA: k95/*.c
  *   SHELL32.ExtractAssociatedIconW: k95/*.c
+ *   SHELL32.ExtractVersionResource16W: k95/*.c
  *   SHELL32.FreeIconList: k95/*.c
  *   SHELL32.InternalExtractIconListA: k95/*.c
  *   SHELL32.InternalExtractIconListW: k95/*.c
@@ -2143,7 +2152,6 @@ extern "C" const int k95_kept_apis_size = 921;
  *   SHELL32.SHUpdateRecycleBinIcon: k95/*.c
  *   SHELL32.ExtractIconResInfoA: real on Windows 98 - Windows 95 has only a stub
  *   SHELL32.ExtractIconResInfoW: real on Windows 98 - Windows 95 has only a stub
- *   SHELL32.ExtractVersionResource16W: real on Windows 98 - Windows 95 has only a stub
  *   COMCTL32.DllInstall: k95/*.c
  *   COMCTL32.FlatSB_EnableScrollBar: k95/*.c
  *   COMCTL32.FlatSB_GetScrollInfo: k95/*.c
