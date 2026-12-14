@@ -5,7 +5,8 @@
  *  REG_SZ), and verify/k98regd.c is compiled against the emulation (RegSetValueExA as kexbases' RegSetValueExA_fix,
  *  the k95 RegQueryValueExA, RegEnumValueA, RegDeleteValueA, RegSetValueA, RegQueryInfoKeyA, and the W functions
  *  over them as Advapi32/uniadvapi32.c does). Its log must equal the log of the plain k98regd.exe under Wine for every
- *  line of the A functions (Wine's own W functions and RegQueryValueA/RegQueryMultipleValuesA differ by design: the
+ *  line of the A functions except the enumeration order (Wine sorts value names; the emulation's named value sorts
+ *  under K) (Wine's own W functions and RegQueryValueA/RegQueryMultipleValuesA differ by design: the
  *  emulation leaves those to 95; see k95_regdef.c).
  *    i686-w64-mingw32-g++ -O1 -fpermissive -w -o regdeftest.exe tools/regdeftest.c
  *    i686-w64-mingw32-gcc -O1 -o k98regd.exe verify/k98regd.c

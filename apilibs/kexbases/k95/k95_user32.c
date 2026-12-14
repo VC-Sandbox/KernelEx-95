@@ -831,7 +831,8 @@ K95API("USER32", BOOL, UnregisterDeviceNotification, 4, (HANDLE Handle))
  * EnumWindows, EnumThreadWindows, EnumChildWindows(desktop), FindWindow(Ex) never return the roots themselves.
  * Left different: GetWindow/GetTopWindow walks of the top-level list see the roots, GetWindowInfo (common/k95imp.c)
  * and the CREATESTRUCT of WM_NCCREATE/WM_CREATE show the real child style, hMenu is taken as a control id, and
- * CW_USEDEFAULT gives 0 (98's answer for it is printed by verify/k98msgw.c). */
+ * CW_USEDEFAULT gives 0 for the position and the size (a size then held to the tracking limits like any other; 98's
+ * answer for it is printed by verify/k98msgw.c), and EnumProps lists the window's KexMessageWindow95 property. */
 
 #define K95_HWND_MESSAGE ((HWND) -3)
 static const char msgroot_class[] = "KexMessageRoot95";
