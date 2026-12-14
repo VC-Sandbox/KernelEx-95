@@ -15,8 +15,8 @@
  *    the SCRIPT_CACHE, which then answers without a DC as long as it knows the glyphs (E_PENDING otherwise).
  *  - ScriptTextOut draws the glyphs with ExtTextOutW(ETO_GLYPH_INDEX), or ExtTextOutA without outlines.
  *  - With fDigitSubstitute, '0'..'9' in an item of a national digit script (ScriptItemize gives it) are drawn as
- *    that script's digits, and ',' '.' '%' in an Arabic, Farsi or Urdu digit item as U+066C, U+066B, U+066A
- *    (verify/k98uspd.c); a font without them fails as for any complex script it lacks.
+ *    that script's digits, and ',' '.' '%' in an Arabic, Farsi or Urdu digit item as U+066C (U+060C when the font
+ *    lacks it), U+066B, U+066A (verify/k98uspd.c); a font without them fails as for any complex script it lacks.
  *  - The kashida glyph of ScriptGetFontProperties is the narrowest of the extender glyphs the font's OpenType JSTF
  *    table lists for 'arab' (Arial and Times New Roman of Windows 98 SE: 0x467 of 0x2f0, 0x31b, 0x467, 0x468,
  *    0x469, at 11 to 48 pixels), the 'cmap' glyph of U+0640 for a font without them (Tahoma, Courier New); a font
@@ -546,6 +546,10 @@ X95 HRESULT WINAPI x95_ScriptShape(HDC hdc, SCRIPT_CACHE* psc, const WCHAR* pwcC
 				   verify/k98uspd.c) */
 				m = c == ',' ? 0x066c : c == '.' ? 0x066b : 0x066a;
 				g = glyph_of(f, m);
+				/* a font without U+066C gets the Arabic comma U+060C (98: Arial 0x2ec = U+060C, Tahoma, which has
+				   both, 0x309 = U+066C) */
+				if (!g && c == ',')
+					g = glyph_of(f, 0x060c);
 				if (!g)
 					missing = TRUE;
 			}

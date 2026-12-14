@@ -235,8 +235,8 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   their own digits (and digits that now share the script of the item before them join it); with no letter before
   them the national digits only when their script runs in the paragraph's direction (Arabic digits in a
   right-to-left paragraph, Thai or Devanagari digits in a left-to-right one). ScriptShape draws '0'..'9' of a
-  national digit item as that script's digits, and ',' '.' '%' of an Arabic, Farsi or Urdu digit item as U+066C,
-  U+066B, U+066A (failing like any complex script when the font lacks them). ScriptRecordDigitSubstitution gives
+  national digit item as that script's digits, and ',' '.' '%' of an Arabic, Farsi or Urdu digit item as U+066C
+  (U+060C in a font without it: 98's Arial), U+066B, U+066A (failing like any complex script when the font lacks them). ScriptRecordDigitSubstitution gives
   an installed locale English national digits, its own language as the traditional one and no substitution
   (`LOCALE_NEUTRAL` is the user's locale); ScriptApplyDigitSubstitution fails on an unknown DigitSubstitute value
   without changing anything. The kashida glyph of ScriptGetFontProperties is the narrowest extender of the
