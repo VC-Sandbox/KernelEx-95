@@ -295,9 +295,11 @@ default settings turn KernelEx off for `DXSETUP.EXE` (as in stock 4.5.2), and th
 the user sets the installer to Windows 98 mode: right-click `DXSETUP.EXE` (in the folder the redistributable was
 extracted to) - Properties - KernelEx - "Use specific compatibility mode" - "Windows 98 SE" - OK. The setting is
 for that file only, applies at once (no restart) and wins over the default rule. Tested on a clean Windows 95
-OSR 2.5 with SoftGPU: `DXSETUP.EXE /silent` ends with "Installation succeeded need restart". At the first start
-after it, Windows shows "Error loading streamci" three times (DirectX's RunOnce calls 98's WDM stream class
-installer, which 95 does not have); OK closes them, nothing else is affected.
+OSR 2.5 with SoftGPU: `DXSETUP.EXE /silent` ends with "Installation succeeded need restart". DirectX's RunOnce
+entries then call 98's WDM stream class installer (STREAMCI.DLL), which 95 does not have; without it Windows shows
+"Error loading streamci" three times at the next start. KernelEx-95 installs a small STREAMCI.DLL
+(`aux95/streamci`) whose StreamingDeviceSetup entries do nothing (the WDM drivers they would set up cannot run on
+95 anyway); not yet tested on a fresh DirectX 9 install.
 
 SoftGPU (vmdisp9x/vmhal9x) changes code in the shared DDRAW.DLL from ring 0 (its hooks for Direct3D through
 wined3d). On Windows 95 those changed pages did not survive paging: during a program that used Direct3D 9 and
@@ -308,10 +310,31 @@ _PageModifyPermissions, and when the VMM refuses to make pages of the shared are
 which the caller then writes from ring 0 anyway), it locks those pages in memory (with SoftGPU: 3 pages of
 DDRAW.DLL). Calls the VMM accepts are not touched; Windows 98 and ME do not get the hook.
 
-`verify/k98dx9.c` (Direct3D 9 device + Present, Direct3D 8, DirectDraw 7, DirectInput 8, D3DX 9 24-30) on Windows 95
-with SoftGPU and DirectX 9.0c gives the same results as on Windows 98 SE with SoftGPU (only the video memory size
-of each VM's card differs), 45 runs without a crash on two installs (before: DDHELP died in the first run). Open:
-DirectX 9's own DSOUND.VXD crashes Windows 95 at ring 0 when DirectSound is used (DirectX 8.0a's driver works).
+DirectX 9's DSOUND.VXD crashed Windows 95 at ring 0 the first time a program used DirectSound (DirectX 8.0a's
+driver works). The driver frees a sound buffer object and then calls a function through the freed block. 98's
+_HeapFree leaves a freed block as it was, so the call still works there; 95's writes its free-list links into
+it, so the call jumps to an arbitrary address (seen with a debugger on both). `vxd/patch_dsound95.cpp` fixes
+this on Windows 95 only: the VxD hooks _HeapFree and holds back the last 16 blocks freed by DSOUND.VXD's code
+before really freeing them. Windows 98 and ME do not get the hook.
+
+SoftGPU's renderer on Windows 95: SoftGPU installs its Pentium II ("mmx-w95") Mesa build on 95, and Mesa asks
+GetVersion: on Windows 95 it never uses llvmpipe and renders with softpipe, Mesa's slow reference renderer (98 and
+ME get llvmpipe when the CPU has SSE2). softpipe allocates and clears 768 texture tile caches of 256 KB per GL
+context (about 192 MB), and DirectX 9 through wined3d creates several contexts: on a 256 MB machine
+Direct3DCreate9 then needs about 670 MB (98: under 100 MB) and Windows pages for half a minute. About one start
+in three of a DirectX 9 program right after boot ended in a blue screen ("fatal exception 0E in VMM") while the
+VMM was paging with no free memory - with or without KernelEx for that program. With SSE95.VXD (below) installed,
+llvmpipe can be used on 95 too: add the string value `GALLIUM_DRIVER` = `llvmpipe` under
+`HKEY_LOCAL_MACHINE\Software\vmdisp9x\apps\global\mesa` (SoftGPU passes the values of that key to Mesa). Then
+the same test needs under 100 MB, as on 98, and Direct3DCreate9 is 4 times faster; 10 boot-and-run cycles of
+verify/k98dx9 had no blue screen (before: 2 of 6). Without SSE95.VXD, leave the value out: llvmpipe's generated
+code can contain SSE (not tried there; Mesa itself avoids llvmpipe on 95), so softpipe stays, and DirectX 9 programs
+need enough memory for it.
+
+`verify/k98dx9.c` (Direct3D 9 device + Present, Direct3D 8, DirectDraw 7, DirectSound 8 with a played buffer,
+DirectInput 8, D3DX 9 24-30) on Windows 95 with SoftGPU and DirectX 9.0c gives the same results as on Windows 98
+SE with SoftGPU, except the video memory size and the adapter name D3D9 reports (95: "VMware SVGA 3D (WDDM)",
+98: "QEMU STD VGA PCI Adapter", with the same SoftGPU settings; not looked into yet).
 
 ## SSE on Windows 95 (optional)
 
