@@ -27,7 +27,7 @@ VMM behaviour) and checked on the running system with small probe programs; no W
 | TIDtoTDB, MRLoadTree, AllocHandle | found by 98 call-site patterns | other code; 95 patterns | `core/internals.cpp` |
 | COMCTL32 ordinal 361 (StrCmpNIW, used by the SysLink control) | compares | always returns -1 (COMCTL32 4.70) | `kexbases/comctl32/syslink.c` compares itself on 95 |
 | COMCTL32 W messages (LVM_/TVM_/HDM_/TCM_/SB_/TB_/TTM_*W) | answered (5.80) | not answered (4.70): nothing is inserted, set or read | not handled - Unicode programs that drive these controls need Microsoft's COMCTL32 update or Internet Explorer 5 (`verify/k98ccw.c`) |
-| SHLWAPI ordinal 35 (KernelEx's GetStringTypeW/GetStringTypeExW answer CT_CTYPE3 with it, in the NT modes) | GetStringType3ExW (SHLWAPI 5.0) | PathGetArgsW (SHLWAPI 4.70): called with three arguments it faulted and left the stack 8 bytes off - the Inno Setup 5.3 installers of K-Lite 5.9.0 and Real Alternative 2.0.1 stopped in the NT modes | `kexbases/Kernel32/locale.c`: when #35 has a name, a construction that answers as 98's SHLWAPI does (`verify/k98ct3.c`) |
+| SHLWAPI ordinal 35 (KernelEx's GetStringTypeW/GetStringTypeExW answer CT_CTYPE3 with it, in the NT modes) | GetStringType3ExW (SHLWAPI 5.0) | PathGetArgsW (SHLWAPI 4.70): called with three arguments it faulted and left the stack 8 bytes off - the Inno Setup 5.3 installers of K-Lite 5.9.0 and Real Alternative 2.0.1 stopped in the NT modes | `kexbases/Kernel32/locale.c`: when #35 has a name, a table of 98's answers (`locale_ctype3.h`, see CT_CTYPE3 below; `verify/k98ct3.c`) |
 | KERNEL32's internal MapProcessHandle (found from SetFilePointer's code; used by GetProcessId) | pushes 20h (process = object type 6) | pushes 10h (process = type 5) | kexbases' GetProcessId and, since this round, KernelEx's PSAPI.DLL (`auxiliary/psapi`) accept both; before, PSAPI's copy failed on 95, every PSAPI process function worked on process 0 and EnumProcessModules listed PSAPI.DLL first (`verify/k98psapi.c`) |
 | MSVCRT.DLL | 6.0, not bound: the loader asks KernelEx for its KERNEL32 imports | 5.0, bound to the running KERNEL32: the loader keeps the stored addresses, so `_wfopen`, `_wopen`, `_wfindfirst`... call 95's W stubs | `core/resolver.cpp` (`rebind95`) resolves MSVCRT's bound imports through KernelEx before its DllMain |
 
@@ -151,6 +151,23 @@ IsValidCodePage, GetCPInfo and GetCPInfoExA answer as on 98 for both code pages.
 on the build machine - three seeds, 60000 cases, all equal - and the same program on Windows 95 with KernelEx gives
 98's log line for line. One difference left: 98's GetCPInfoExA names code pages from its own resources ("1252
 (ANSI - Latin I)"); Windows 95 has no such strings, so the name is the number.
+
+**CT_CTYPE3** (`apilibs/kexbases/Kernel32/locale_ctype3.h`). In the NT modes KernelEx's GetStringTypeW and
+GetStringTypeExW answer CT_CTYPE3 with SHLWAPI 5.0's GetStringType3ExW (ordinal 35), as on 98 SE; Windows 95 without
+Internet Explorer 5 has SHLWAPI 4.70, whose #35 is another function. There KernelEx answers from a table of 301 runs
+that `tools/k95ct3gen.py` builds from the Unicode 2.1.9 Character Database (UnicodeData, PropList; licence note
+`tools/unicode_LICENCE.txt`; the raw files are not in the repository) by rules: C3_SYMBOL for the categories P, S, Z
+and the white-space controls, without the dashes, the compatibility forms of So and the Sk letters that are no spacing
+diacritic; C3_HALFWIDTH/C3_FULLWIDTH from the <narrow>/<wide> decompositions (both ends); C3_KATAKANA/C3_HIRAGANA from
+the names; C3_IDEOGRAPH for the CJK ideographs. 98's SHLWAPI sets no other bit (no C3_ALPHA, C3_NONSPACING,
+C3_DIACRITIC, C3_VOWELMARK, C3_KASHIDA, C3_LEXICAL) for any character, and neither does the table. The rules give
+65338 of 98's 65536 answers; the other 198 code units are listed in the generator with the value `verify/k98ct3.c`
+measured on 98 SE. They show that 98's table follows Unicode 2.0 rather than 2.1 (no euro sign; U+0E2F and U+3006 as
+symbols; U+309B/U+309C full-width, the targets of U+FF9E/U+FF9F in 2.0) and has its own choices (no symbols in
+Tibetan and parts of Letterlike Symbols, the ideographic telegraph symbols as symbols, the quotation marks
+U+2018/U+2019/U+201C/U+201D full-width, the apostrophes not symbols). With them the table equals 98's log in all 65536
+code units (`tools/ct3check.c`, build machine); the build on 95 is still to be measured with `verify/k98ct3.c`.
+Unchanged: with SHLWAPI 5.0 installed (on 98/ME, or IE5 on 95) Microsoft's function answers.
 
 **Functions Windows 95 exports only as stubs.** The 95 tables add what 95 does not export; a few functions 95 exports
 as "not implemented" stubs (error 120) are real on 98. `lstrcpyW` and `lstrcatW` are now implemented for 95 (and
@@ -280,7 +297,7 @@ with this build:
 | `verify/k98il.c` (ImageList_Read and the flag bits of image-list streams, 8 colour formats) | reference (5.80) | identical for every bit 0x0100-0x1000 and 0x4000-0x8000; 0x2000, which 5.80 reads for lists with a mask, is refused as by 95's 4.70 |
 | `verify/k98crt.c` (MSVCRT's wide file functions, where its KERNEL32 imports point) | reference (MSVCRT 6.0) | identical (before: 95's bound MSVCRT 5.0 called KERNEL32's W stubs, errno 9/22) |
 | `verify/k98ccw.c` (W messages of 8 common controls) | reference (5.80): all answered | not answered by 95's COMCTL32 4.70 for 7 controls; KernelEx-95 leaves this to Microsoft's COMCTL32 update |
-| `verify/k98ct3.c` (GetStringTypeW CT_CTYPE3, all 65536 characters, NT2K mode) | reference (SHLWAPI 5.0's GetStringType3ExW) | 63607 characters the same, no fault (before: SHLWAPI 4.70's PathGetArgsW was called - access violation); the rest is 98's own list of symbols |
+| `verify/k98ct3.c` (GetStringTypeW CT_CTYPE3, all 65536 characters, NT2K mode) | reference (SHLWAPI 5.0's GetStringType3ExW) | measured: 63607 characters the same, no fault (before: SHLWAPI 4.70's PathGetArgsW was called - access violation). Since the CT_CTYPE3 table: all 65536 expected (`tools/ct3check.c` against 98's log), not yet measured on 95; the probe now also logs count 0 and -1 |
 | `verify/k98psapi.c` (KernelEx's PSAPI: EnumProcesses, EnumProcessModules, module names, GetProcessId) | reference | identical (before: GetProcessId wrong, this process's first module PSAPI.DLL) |
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |

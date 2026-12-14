@@ -56,6 +56,21 @@ int main(int argc, char** argv)
 	r3 = GetStringTypeExW(LOCALE_USER_DEFAULT, CT_CTYPE3, L"aZ1 ", 4, ex);
 	fprintf(f, "GetStringTypeExW 'aZ1 ' %s: %04x %04x %04x %04x\n", r3 ? "ok" : "FAILED", ex[0], ex[1], ex[2], ex[3]);
 	runs(f, "CT_CTYPE3", one);
+	/* edge cases (added after the first 98 SE measurement; lines after the runs, so the runs stay comparable):
+	   count 0 and count -1 (the string with its terminator); the output words are pre-set to 0xCCCC */
+	{
+		WORD e[4];
+		DWORD k;
+		BOOL r;
+		for (k = 0 ; k < 2 ; k++)
+		{
+			e[0] = e[1] = e[2] = e[3] = 0xCCCC;
+			SetLastError(0);
+			r = GetStringTypeW(CT_CTYPE3, L"a\x30AB", k ? -1 : 0, e);
+			fprintf(f, "count %d: %s err %lu: %04x %04x %04x %04x\n", k ? -1 : 0, r ? "ok" : "FAILED",
+					GetLastError(), e[0], e[1], e[2], e[3]);
+		}
+	}
 	fclose(f);
 	return 0;
 }
