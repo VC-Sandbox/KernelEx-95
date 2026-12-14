@@ -994,8 +994,9 @@ extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, L
 			kind |= K95_MW_APPWINDOW;
 		/* a top-level window that is not a popup, or has a sizing frame, is held to the tracking size limits, as
 		 * USER does at creation (98: 100 wide -> 112): with a caption the minimum tracking size, else twice the
-		 * frame (the rule Wine documents); a tool window's small caption is not held to it (98: WS_EX_TOOLWINDOW
-		 * 10x10 stays 10x10) */
+		 * frame - the sizing border only, without the caption (the rule Wine documents); a tool window's small
+		 * caption is not held to the minimum tracking size (98: WS_EX_TOOLWINDOW 10x10 stays 10x10, which twice
+		 * its frame allows and twice the frame with the caption would not) */
 		if (!(kind & K95_MW_POPUP) || (dwStyle & WS_THICKFRAME))
 		{
 			int minx, miny, maxx = GetSystemMetrics(SM_CXMAXTRACK), maxy = GetSystemMetrics(SM_CYMAXTRACK);
@@ -1008,8 +1009,8 @@ extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, L
 			{
 				RECT rc = { 0, 0, 0, 0 };
 				AdjustWindowRectEx(&rc, (dwStyle & ~WS_CHILD) | WS_POPUP, FALSE, dwExStyle);
-				minx = -2 * rc.left;
-				miny = -2 * rc.top;
+				minx = 2 * rc.right;
+				miny = 2 * rc.bottom;
 			}
 			nWidth = nWidth < minx ? minx : nWidth > maxx ? maxx : nWidth;
 			nHeight = nHeight < miny ? miny : nHeight > maxy ? maxy : nHeight;

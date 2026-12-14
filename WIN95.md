@@ -173,7 +173,9 @@ is now the same. The lists of EnumSystemCodePagesA in the probe's first lines st
 CP_SUPPORTED lists 1255 1256 1361 862 864 874 932 936 949 950 too; 98: CP_SUPPORTED = CP_INSTALLED): that is 95's
 own function, which KernelEx does not replace, reading the machine's registry - the probe now also prints the
 values of HKLM\System\CurrentControlSet\Control\Nls\CodePage in registry order, to tell the two apart. 28593 and
-28594 are installed on the 95 test system only (machine state).
+28594: GetCPInfoExA calls 95's own GetCPInfo for them, and 95's accepts them where 98's refuses - most likely their
+NLS files or registry entries exist on the 95 test system only (machine state), not yet proven (the probe's new
+registry line, once measured on both, shows it).
 
 **Functions Windows 95 exports only as stubs.** The 95 tables add what 95 does not export; a few functions 95 exports
 as "not implemented" stubs (error 120) are real on 98. `lstrcpyW` and `lstrcatW` are now implemented for 95 (and
@@ -330,7 +332,7 @@ with this build:
 | `verify/k98psapi.c` (KernelEx's PSAPI: EnumProcesses, EnumProcessModules, module names, GetProcessId) | reference | identical (before: GetProcessId wrong, this process's first module PSAPI.DLL) |
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |
-| `verify/k98msgw.c` (message-only windows) | reference | measured: the same except SetParent(HWND_MESSAGE) (95 refused it), the size of a WS_EX_TOOLWINDOW window (held to the minimum tracking size), FindWindowEx(NULL/desktop) after the last top-level match (went on into the message-only windows) - all three now as 98 (checked under Wine with `tools/msgwtest.c`, not yet on 95); still different: the value IsWindow returns after DestroyWindow (nonzero on both, a USER-internal address), and the size and place of CW_USEDEFAULT message-only windows (98: 0,0 then 22,22, 480x321; 95: 0,0 and the minimum size) - the probe now prints the work area and two top-level CW_USEDEFAULT windows to find 98's rule |
+| `verify/k98msgw.c` (message-only windows) | reference | measured: the same except SetParent(HWND_MESSAGE) (95 refused it), the size of a WS_EX_TOOLWINDOW window (held to the minimum tracking size; now held only to twice its sizing border, which leaves 98's 10x10 as it is - the first round-2 version still counted the caption and gave 10x42 under Wine), FindWindowEx(NULL/desktop) after the last top-level match (went on into the message-only windows) - all three now as 98 (checked under Wine with `tools/msgwtest.c`, not yet on 95); still different: the value IsWindow returns after DestroyWindow (nonzero on both, a USER-internal address), and the size and place of CW_USEDEFAULT message-only windows (98: 0,0 then 22,22, 480x321; 95: 0,0 and the minimum size) - the probe now prints the work area and two top-level CW_USEDEFAULT windows to find 98's rule |
 | `verify/k98cpn.c` (GetCPInfoExA's name of every code page) | reference | names: three differed (852, 1250, 28592), all now 98's strings; EnumSystemCodePagesA lists and 28593/28594: 95's own function and machine state (above) |
 | `verify/k98csint.c` (CSIDL_INTERNET: PIDL bytes, the desktop's answers, registry) | reference | PIDL sort order and CSIDL_FLAG_CREATE now as 98; the desktop's answers about the item: 95 test system without Internet Explorer 4+ (machine state); My Computer/Network PIDL sort bytes: 95's SHELL32 4.00 |
 | `verify/k98regd.c` (typed default registry values) | reference | measured: the same except RegQueryValueA, RegQueryMultipleValuesA and the enumeration order - all three changed to 98's answers (Wine harness `tools/regdeftest.c`; not yet on 95) |
