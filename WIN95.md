@@ -115,8 +115,16 @@ Other Windows 95 differences in the API libraries:
   Application Data and could not start without it. Folders SHELL32 4.00 knows keep its answer, and
   SHGetSpecialFolderPath now returns FALSE for the virtual folders (95 returned TRUE with an empty path), as 98
   does. Measured with `verify/k98fold.c` (every CSIDL 0-3Fh); the remaining differences on the test system are its
-  state - no My Documents, Favorites or NetHood folder yet, the desktop folder spelled DESKTOP - and CSIDL_INTERNET,
-  the Internet Explorer 4 namespace.
+  state - no My Documents, Favorites or NetHood folder yet, the desktop folder spelled DESKTOP. CSIDL_INTERNET (the
+  Internet Explorer namespace), which SHELL32 4.00 refuses with E_INVALIDARG: 98 SE always answers S_OK with a PIDL
+  that has no path (98 SE always has Internet Explorer's namespace). On 95 SHGetSpecialFolderLocation now gives the
+  same kind of PIDL, with or without Internet Explorer: the desktop's registered item for CLSID_Internet
+  {871C5380-42A0-1069-A2EA-08002B30309D} (14h bytes, type 1Fh, sort order 68h); SHGetSpecialFolderPath stays FALSE
+  as on 98, and a SHELL32 with Internet Explorer 4's desktop update answers itself. The sort order byte is the one
+  the shell gives this item on the desktop, not yet measured on 98: `verify/k98csint.c` prints 98's PIDL bytes, what
+  the desktop folder says about the item and the registry keys of the namespace, so 98 with and without IE's
+  registration can be compared with 95 (without Internet Explorer 4 or later installed, binding to the item fails on
+  95, as on a system without CLSID_Internet).
 
 ## Windows 98 API level on Windows 95
 
@@ -131,10 +139,10 @@ one behaviour.
 | DLL | What Windows 95 gets |
 |---|---|
 | KERNEL32 | calendars (GetCalendarInfoA answers only the two-digit-year limit, as 98), EnumCalendarInfoExA, EnumDateFormatsExA, write watching (VirtualAlloc `MEM_WRITE_WATCH`; GetWriteWatch reports the committed pages of a watched region - a superset), RequestDeviceWakeup (FALSE as 98), plus the `common/k95imp.c` functions |
-| USER32 | GetTitleBarInfo, GetScrollBarInfo, GetMenuBarInfo, Get/SetMenuInfo (stored; MNS_NOTIFYBYPOS menus send WM_MENUCOMMAND with 98's parameters; other MNS_ styles are not drawn), EndMenu, GetComboBoxInfo, GetListBoxInfo, GetWindowModuleFileNameW, Register/UnregisterDeviceNotification, GetClipboardSequenceNumber (a clipboard viewer in KernelEx core counts the changes), BlockInput (a journal playback hook makes Windows ignore keyboard and mouse until BlockInput(FALSE) or the blocking thread ends; Ctrl+Alt+Del still cancels it, as on 98), message-only windows (CreateWindowExA/W with parent HWND_MESSAGE, which 95's USER rejects: the window becomes a child of a hidden per-thread root, so as on 98 - measured with `verify/k98msgw.c` - it is never visible, not enumerated and gets no broadcasts, while sent and posted messages arrive; GetParent, GetAncestor and FindWindowA answer as 98; GWL_STYLE shows WS_CHILD. Opera 12 and Pixelformer need them) |
-| ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so) |
+| USER32 | GetTitleBarInfo, GetScrollBarInfo, GetMenuBarInfo, Get/SetMenuInfo (stored; MNS_NOTIFYBYPOS menus send WM_MENUCOMMAND with 98's parameters; other MNS_ styles are not drawn), EndMenu, GetComboBoxInfo, GetListBoxInfo, GetWindowModuleFileNameW, Register/UnregisterDeviceNotification, GetClipboardSequenceNumber (a clipboard viewer in KernelEx core counts the changes), BlockInput (a journal playback hook makes Windows ignore keyboard and mouse until BlockInput(FALSE) or the blocking thread ends; Ctrl+Alt+Del still cancels it, as on 98), message-only windows (CreateWindowExA/W with parent HWND_MESSAGE, which 95's USER rejects: the window becomes a child of a hidden per-thread root, so as on 98 - measured with `verify/k98msgw.c` - it is never visible, not enumerated and gets no broadcasts, while sent and posted messages arrive; GetParent, GetAncestor, FindWindowA and FindWindowExA - which on 98 finds them with a NULL parent - answer as 98; GetWindowLong/SetWindowLong show and take 98's top-level style (WS_CLIPSIBLINGS, WS_CAPTION unless WS_POPUP, WS_EX_WINDOWEDGE; no WS_CHILD), the size is held to the minimum tracking size as on 98, and EnumWindows, EnumThreadWindows, EnumChildWindows(desktop) and FindWindow(Ex) never show the hidden roots or, from the desktop, the windows below them (still showing them: GetWindow/GetTopWindow walks of the top-level list, GetWindowInfo's style, and the CREATESTRUCT style a window gets in WM_CREATE, which is the real child style). Opera 12 and Pixelformer need them) |
+| ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); typed default values (below) |
 | SHELL32 4.72 | the `*_RunDLLA/W` entries, SHExitWindowsEx, SHGetPathFromIDListW, SHGetNewLinkInfo (95's ordinal 179), DllGetVersion (95's real 4.00), SHQueryRecycleBin, SHEmptyRecycleBin (4.00's own command 141; without confirmation the bin is emptied directly), SHGetSettings; SHGetDataFromIDListW is E_NOTIMPL as on 98 |
-| COMCTL32 | FlatSB_* on the standard scroll bars, Init/GetMUILanguage, ImageList_Duplicate, ImageList_DrawIndirect; ImageList_Read reads streams with flag 0x1000 (written by newer COMCTL32 versions, e.g. in Delphi 2009+ forms) as 98 does |
+| COMCTL32 | FlatSB_* on the standard scroll bars, Init/GetMUILanguage, ImageList_Duplicate, ImageList_DrawIndirect; ImageList_Read reads streams with flag 0x1000 (written by newer COMCTL32 versions, e.g. in Delphi 2009+ forms) and, for lists with a mask, 0x2000 as 98 does (without a mask 98 refuses 0x2000, as 95's 4.70 does) |
 | SHLWAPI 5.0 | all 137 functions IE 5 added to 95's SHLWAPI 4.70: strings, wnsprintf (own wide formatter), paths, colours, SHReg*US*, key helpers, registry and file streams, the Url* family, HashData/UrlHash (98's permutation table, measured), AssocQueryString/Key |
 | IMM32, RASAPI32 | ImmAssociateContextEx & co. (FALSE without an IME, as 98), RasConnectionNotification (a watcher thread) |
 
@@ -149,8 +157,13 @@ writes surrogates one by one; its UTF-7 decoder takes bytes 80-FF inside base64 
 IsValidCodePage, GetCPInfo and GetCPInfoExA answer as on 98 for both code pages. Measured: `verify/k98utfz.c` runs
 20000 random cases (seeded, `verify/k98utfz.h`) on stock 98 SE; `tools/utfcheck.c` replays them against this code
 on the build machine - three seeds, 60000 cases, all equal - and the same program on Windows 95 with KernelEx gives
-98's log line for line. One difference left: 98's GetCPInfoExA names code pages from its own resources ("1252
-(ANSI - Latin I)"); Windows 95 has no such strings, so the name is the number.
+98's log line for line. GetCPInfoExA's CodePageName: 98 names code pages from its own resources, the number
+left-aligned in 6 columns and the name in parentheses (measured: `1252  (ANSI - Latin I)`,
+`437   (OEM - United States)`, `850   (OEM - Multilingual Latin I)`); Windows 95 has no such strings and KernelEx-95
+gave only the number. It now has a table of 67 code pages (`common/k95imp.c`, `k95_cp_names`): the three measured names, the others as Windows NT
+4/2000 name the same code pages (the measured three are identical there), so the names of code pages 98 SE installs
+in other languages are not measured yet - `verify/k98cpn.c` logs every code page GetCPInfoExA accepts with its name and
+bytes, to check the table on 98; a code page without an entry keeps the bare number.
 
 **Functions Windows 95 exports only as stubs.** The 95 tables add what 95 does not export; a few functions 95 exports
 as "not implemented" stubs (error 120) are real on 98. `lstrcpyW` and `lstrcatW` are now implemented for 95 (and
@@ -183,11 +196,27 @@ Not possible on 95:
   callers handle); tracking real writes needs a page-fault hook in the VxD.
 - a few internal USER/GDI functions stay failing stubs, as do device features without drivers (HID devices,
   ACPI power states). The generated `k95_apilist.c` lists every function and what it is.
-- **typed default values in the registry** - Windows 95's registry keeps only strings as a key's default (unnamed)
-  value: RegSetValueEx with an empty name and REG_DWORD, REG_BINARY, REG_EXPAND_SZ or REG_MULTI_SZ fails with
-  ERROR_INVALID_PARAMETER, and REGEDIT drops such lines; 98 stores them. They cannot be stored as REG_SZ instead,
-  because 95 and 98 both cut REG_SZ data at the first zero byte. Real Alternative 2.0.1's setup writes one and stops
-  ("RegSetValueEx failed; code 87").
+
+**Typed default values in the registry** (`apilibs/kexbases/k95/k95_regdef.c`). Windows 95's registry keeps only a
+string as a key's default (unnamed) value: RegSetValueEx with an empty name and REG_DWORD, REG_BINARY, REG_EXPAND_SZ
+or REG_MULTI_SZ fails with ERROR_INVALID_PARAMETER, and REGEDIT drops such lines; 98 stores them. They cannot be
+stored as REG_SZ instead, because 95 and 98 both cut REG_SZ data at the first zero byte. Real Alternative 2.0.1's
+setup writes one and stopped ("RegSetValueEx failed; code 87"). For programs KernelEx runs on 95, such a value is now
+kept as a named value `KernelEx.DefaultValue` of the same key, with its own type and data (95 stores any type under a
+name), and 95's string default is deleted, so the key has one default as on 98. RegSetValueExA/W with the default
+name and another type write it; RegQueryValueExA/W of the default name read it; RegEnumValueA/W list it with an empty
+name; RegDeleteValueA deletes both; a REG_SZ default (RegSetValueExA/W, RegSetValueA) deletes it; RegQueryInfoKeyA
+leaves its name out of the longest value name. Checked on the build machine: `tools/regdeftest.c` runs
+`verify/k98regd.c` under Wine against this code with Wine's registry made to refuse typed defaults as 95's does, and
+the log equals the probe's plain Wine log (which stores them, as 98 does) for every line of these functions, except
+the place in the enumeration order. Limits: the value is listed where 95 put it (after the values that existed when
+it was written, where 98 may keep the default's old place - `verify/k98regd.c` shows 98's order); programs KernelEx
+does not run (REGEDIT, the shell, 95's own components) see the named value as it is - 95's REGEDIT shows and exports
+`"KernelEx.DefaultValue"=dword:...` where 98's shows (Default), and still refuses `@=dword:...` lines in .reg files;
+the old RegQueryValueA and RegQueryMultipleValuesA read only 95's string default, and the W functions MSLU serves
+(RegDeleteValueW, RegQueryInfoKeyW, RegSetValueW, RegQueryMultipleValuesW) are not covered; a string default that
+such a program writes later leaves the named value, which still wins. 98's answers are not measured yet:
+`verify/k98regd.c` (every type, A and W, short buffers, enumeration order, the old functions, under HKCU and HKLM).
 
 **DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (no Still
 Image service on 95: StiCreateInstance gives no object and STIERR_UNSUPPORTED; enough for programs that only import it,
@@ -243,7 +272,8 @@ Help), Eraser 5.8.8 (CRYPT32's CryptProtectData) and Shockwave 10 in Windows 98 
 asks for "Windows version 4.1 or later": in KernelEx's Windows 98 mode it installs and runs as on 98. K-Lite 5.9.0
 needs DirectX 9 (its ffdshow.ax imports d3d9.dll; DirectX 8.0a is the last for Windows 95): the setup asks about the
 old DirectX, then cannot register ffdshow.ax (RegSvr32 exit code 3) and stops in silent mode. Real Alternative
-2.0.1's setup stops at a typed default registry value (below).
+2.0.1's setup stopped at a typed default registry value, which is now emulated (above; not yet retested with that
+setup).
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
@@ -277,14 +307,17 @@ with this build:
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |
 | `verify/k98kn.c` (KernelEx-served DLLs vs the program's own copy, own and current folder) | reference | identical |
-| `verify/k98il.c` (ImageList_Read and the flag bits of image-list streams, 8 colour formats) | reference (5.80) | identical for every bit 0x0100-0x1000 and 0x4000-0x8000; 0x2000, which 5.80 reads for lists with a mask, is refused as by 95's 4.70 |
+| `verify/k98il.c` (ImageList_Read and the flag bits of image-list streams, 8 colour formats) | reference (5.80) | identical for every bit 0x0100-0x1000 and 0x4000-0x8000; 0x2000 was refused as by 95's 4.70 and is now read for lists with a mask as by 5.80 (not yet measured on 95; the probe now also prints flag combinations) |
 | `verify/k98crt.c` (MSVCRT's wide file functions, where its KERNEL32 imports point) | reference (MSVCRT 6.0) | identical (before: 95's bound MSVCRT 5.0 called KERNEL32's W stubs, errno 9/22) |
 | `verify/k98ccw.c` (W messages of 8 common controls) | reference (5.80): all answered | not answered by 95's COMCTL32 4.70 for 7 controls; KernelEx-95 leaves this to Microsoft's COMCTL32 update |
 | `verify/k98ct3.c` (GetStringTypeW CT_CTYPE3, all 65536 characters, NT2K mode) | reference (SHLWAPI 5.0's GetStringType3ExW) | 63607 characters the same, no fault (before: SHLWAPI 4.70's PathGetArgsW was called - access violation); the rest is 98's own list of symbols |
 | `verify/k98psapi.c` (KernelEx's PSAPI: EnumProcesses, EnumProcessModules, module names, GetProcessId) | reference | identical (before: GetProcessId wrong, this process's first module PSAPI.DLL) |
 | `verify/k98shw.c` (the 73 W functions of SHLWAPI 4.70, one process each) | reference (SHLWAPI 5.0) | identical (before: 35 crashed or differed) |
 | `verify/k98regv.c` (registry values without data) | reference | identical |
-| `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), position, FindWindowEx with a NULL parent and EnumChildWindows of the desktop |
+| `verify/k98msgw.c` (message-only windows) | reference | the same, except the style (WS_CHILD), the size, FindWindowEx with a NULL parent and EnumChildWindows of the desktop - all four now answered as 98 (not yet measured on 95; the probe has a second part with more styles, sizes, SetWindowLong and FindWindowEx order, and runs the WS_CHILD cases, on which 98 faults, only with the argument `child`) |
+| `verify/k98cpn.c` (GetCPInfoExA's name of every code page) | to be measured | - |
+| `verify/k98csint.c` (CSIDL_INTERNET: PIDL bytes, the desktop's answers, registry) | to be measured | - |
+| `verify/k98regd.c` (typed default registry values) | to be measured | the emulation gives Wine's (= 98-like) answers on the build machine (`tools/regdeftest.c`) |
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.
 
