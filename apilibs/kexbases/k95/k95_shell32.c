@@ -5,7 +5,10 @@
  *  Reference: SH95UPD (Woon Yung) gave Windows 95 shells the same set by patching SHELL32.DLL; here they come
  *  through KernelEx's API tables instead, and SHELL32.DLL stays untouched.
  *
- *  - The *_RunDLLA/W entry points: 95 has the same functions without the A suffix (ANSI).
+ *  - The *_RunDLLA/W entry points: 95 has the same functions without the A suffix (ANSI); PrintersGetCommand_RunDLLA/W
+ *    and SHInvokePrinterCommandA/W translate 4.72's printer command line to what 4.00's PrintersGetCommand_RunDLL takes.
+ *  - The icon helpers 4.72 made real (DuplicateIcon, ExtractAssociatedIconW/ExA, FreeIconList, InternalExtractIcon-
+ *    ListA/W) and RealShellExecute(Ex)A/W, on top of 4.00's ANSI functions. DllInstall: k95_stubs98.c.
  *  - SHGetPathFromIDListW: the ANSI function, converted. SHGetDataFromIDListW: E_NOTIMPL, as on 98.
  *  - SHGetNewLinkInfo(A): 95's SHELL32 ordinal 179 (the function 4.72 exports by name; KernelEx's
  *    SHGetSpecialFolderPath uses 95's ordinal 175 the same way).
@@ -68,17 +71,318 @@ static void run_dll_w(const char* name, HWND hwnd, HINSTANCE hinst, LPWSTR cmd, 
 	run_dll_a(name, hwnd, hinst, a, show);
 }
 
-#define RUNDLL_PAIR(name) \
-	K95API("SHELL32", void, name##A, 16, (HWND hwnd, HINSTANCE hinst, LPSTR cmd, int show)) \
-	{ run_dll_a(#name, hwnd, hinst, cmd, show); } \
-	K95API("SHELL32", void, name##W, 16, (HWND hwnd, HINSTANCE hinst, LPWSTR cmd, int show)) \
-	{ run_dll_w(#name, hwnd, hinst, cmd, show); }
+/* The *_RunDLLA/W entries of 4.72: Windows 95's SHELL32 4.00 has the same functions without the suffix (ANSI); the W
+ * forms convert the command line. Each K95API is written out: tools/k95gen.py reads them from the source text, and
+ * macro-built names (name##A) were missed, so these used to stay failing stubs. */
+K95API("SHELL32", void, Control_RunDLLA, 16, (HWND hwnd, HINSTANCE hinst, LPSTR cmd, int show))
+{
+	run_dll_a("Control_RunDLL", hwnd, hinst, cmd, show);
+}
 
-RUNDLL_PAIR(Control_RunDLL)
-RUNDLL_PAIR(Control_FillCache_RunDLL)
-RUNDLL_PAIR(OpenAs_RunDLL)
-RUNDLL_PAIR(PrintersGetCommand_RunDLL)
-RUNDLL_PAIR(SHHelpShortcuts_RunDLL)
+K95API("SHELL32", void, Control_RunDLLW, 16, (HWND hwnd, HINSTANCE hinst, LPWSTR cmd, int show))
+{
+	run_dll_w("Control_RunDLL", hwnd, hinst, cmd, show);
+}
+
+K95API("SHELL32", void, Control_FillCache_RunDLLA, 16, (HWND hwnd, HINSTANCE hinst, LPSTR cmd, int show))
+{
+	run_dll_a("Control_FillCache_RunDLL", hwnd, hinst, cmd, show);
+}
+
+K95API("SHELL32", void, Control_FillCache_RunDLLW, 16, (HWND hwnd, HINSTANCE hinst, LPWSTR cmd, int show))
+{
+	run_dll_w("Control_FillCache_RunDLL", hwnd, hinst, cmd, show);
+}
+
+K95API("SHELL32", void, OpenAs_RunDLLA, 16, (HWND hwnd, HINSTANCE hinst, LPSTR cmd, int show))
+{
+	run_dll_a("OpenAs_RunDLL", hwnd, hinst, cmd, show);
+}
+
+K95API("SHELL32", void, OpenAs_RunDLLW, 16, (HWND hwnd, HINSTANCE hinst, LPWSTR cmd, int show))
+{
+	run_dll_w("OpenAs_RunDLL", hwnd, hinst, cmd, show);
+}
+
+K95API("SHELL32", void, SHHelpShortcuts_RunDLLA, 16, (HWND hwnd, HINSTANCE hinst, LPSTR cmd, int show))
+{
+	run_dll_a("SHHelpShortcuts_RunDLL", hwnd, hinst, cmd, show);
+}
+
+K95API("SHELL32", void, SHHelpShortcuts_RunDLLW, 16, (HWND hwnd, HINSTANCE hinst, LPWSTR cmd, int show))
+{
+	run_dll_w("SHHelpShortcuts_RunDLL", hwnd, hinst, cmd, show);
+}
+
+/****************************** printer commands ******************************/
+
+/* SHELL32 4.72's printer command line is "action,len1,len2,buf1 buf2" (SHInvokePrinterCommand writes it, 4.72's
+ * PrintersGetCommand_RunDLL reads it: three numbers ended by commas, then buf1 of len1 characters, a space and buf2;
+ * len2 0 = no buf2). SHELL32 4.00's PrintersGetCommand_RunDLL takes instead the decimal address of a block from
+ * COMCTL32's shared heap (Alloc, ordinal 71) holding { action, buf1, buf2 } and frees it (Free, ordinal 73) - read
+ * from 4.00's code. 4.00 knows the actions 0-5 (open, properties, install, install link, test page, open network
+ * printer); 6 and 7 (document defaults, server properties) came with 4.72 and 4.00 ignores them. */
+typedef LPVOID (WINAPI* CCALLOC)(DWORD);
+typedef BOOL (WINAPI* CCFREE)(LPVOID);
+
+static DWORD* printer_block(UINT action, LPCSTR b1, LPCSTR b2)
+{
+	HMODULE cc = GetModuleHandleA("COMCTL32.DLL");
+	CCALLOC alloc = cc ? (CCALLOC) GetProcAddress(cc, (LPCSTR) 71) : NULL;
+	int l1 = b1 ? lstrlenA(b1) + 1 : 0, l2 = b2 ? lstrlenA(b2) + 1 : 0;
+	DWORD* blk = alloc ? (DWORD*) alloc(12 + l1 + l2) : NULL;
+	if (!blk)
+		return NULL;
+	blk[0] = action;
+	blk[1] = b1 ? (DWORD) ((char*) (blk + 3)) : 0;
+	blk[2] = b2 ? (DWORD) ((char*) (blk + 3) + l1) : 0;
+	if (b1)
+		memcpy(blk + 3, b1, l1);
+	if (b2)
+		memcpy((char*) (blk + 3) + l1, b2, l2);
+	return blk;
+}
+
+static void printer_block_free(DWORD* blk)
+{
+	HMODULE cc = GetModuleHandleA("COMCTL32.DLL");
+	CCFREE f = cc ? (CCFREE) GetProcAddress(cc, (LPCSTR) 73) : NULL;
+	if (f)
+		f(blk);
+}
+
+/* run 4.00's PrintersGetCommand_RunDLL here (modal) or, as 4.72 does without fModal, in a RUNDLL32 process (the
+ * block is in the shared heap, so the other process reads and frees it) */
+static BOOL printer_run(HWND hwnd, HINSTANCE hinst, UINT action, LPCSTR b1, LPCSTR b2, BOOL modal, int show)
+{
+	char num[16], cmd[MAX_PATH + 64];
+	DWORD* blk = printer_block(action, b1, b2);
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	int n;
+	if (!blk)
+		return FALSE;
+	wsprintfA(num, "%d", (int) blk);
+	if (modal)
+	{
+		run_dll_a("PrintersGetCommand_RunDLL", hwnd, hinst, num, show);
+		return TRUE;
+	}
+	n = GetWindowsDirectoryA(cmd, MAX_PATH);
+	if (n <= 0 || n >= MAX_PATH)
+		n = 0;
+	if (n && cmd[n - 1] != '\\')
+		cmd[n++] = '\\';
+	wsprintfA(cmd + n, "RUNDLL32.EXE SHELL32.DLL,PrintersGetCommand_RunDLL %s", num);
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+	{
+		printer_block_free(blk);
+		return FALSE;
+	}
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	return TRUE;
+}
+
+static int str_to_int(const char* s)
+{
+	int n = 0, neg = (*s == '-');
+	if (neg)
+		s++;
+	while (*s >= '0' && *s <= '9')
+		n = n * 10 + (*s++ - '0');
+	return neg ? -n : n;
+}
+
+/* 4.72's command line; a line without its three commas does nothing, as on 98 */
+K95API("SHELL32", void, PrintersGetCommand_RunDLLA, 16, (HWND hwnd, HINSTANCE hinst, LPSTR cmd, int show))
+{
+	char *c1, *c2, *c3, *b1, *b2 = NULL;
+	int action, l1, l2;
+	if (!cmd || !(c1 = strchr(cmd, ',')))
+		return;
+	*c1 = 0;
+	action = str_to_int(cmd);
+	if (!(c2 = strchr(c1 + 1, ',')))
+		return;
+	*c2 = 0;
+	l1 = str_to_int(c1 + 1);
+	if (!(c3 = strchr(c2 + 1, ',')))
+		return;
+	*c3 = 0;
+	l2 = str_to_int(c2 + 1);
+	b1 = c3 + 1;
+	if (l1 < 0 || l1 > lstrlenA(b1))
+		l1 = lstrlenA(b1);
+	if (l2 && b1[l1])
+		b2 = b1 + l1 + 1;
+	b1[l1] = 0;
+	printer_run(hwnd, hinst, action, b1, b2, TRUE, show);
+}
+
+K95API("SHELL32", void, PrintersGetCommand_RunDLLW, 16, (HWND hwnd, HINSTANCE hinst, LPWSTR cmd, int show))
+{
+	char a[1024];
+	if (!cmd || !WideCharToMultiByte(CP_ACP, 0, cmd, -1, a, sizeof(a), NULL, NULL))
+		a[0] = 0;
+	k95_PrintersGetCommand_RunDLLA(hwnd, hinst, a, show);
+}
+
+/* 4.72: TRUE (FALSE only when the non-modal command could not be started) */
+K95API("SHELL32", BOOL, SHInvokePrinterCommandA, 20, (HWND hwnd, UINT uAction, LPCSTR lpBuf1, LPCSTR lpBuf2, BOOL fModal))
+{
+	if (!printer_run(hwnd, NULL, uAction, lpBuf1, lpBuf2, fModal, SW_SHOWNORMAL) && !fModal)
+		return FALSE;
+	return TRUE;
+}
+
+K95API("SHELL32", BOOL, SHInvokePrinterCommandW, 20, (HWND hwnd, UINT uAction, LPCWSTR lpBuf1, LPCWSTR lpBuf2, BOOL fModal))
+{
+	char a1[MAX_PATH], a2[MAX_PATH];
+	if (lpBuf1 && !WideCharToMultiByte(CP_ACP, 0, lpBuf1, -1, a1, sizeof(a1), NULL, NULL))
+		a1[0] = 0;
+	if (lpBuf2 && !WideCharToMultiByte(CP_ACP, 0, lpBuf2, -1, a2, sizeof(a2), NULL, NULL))
+		a2[0] = 0;
+	return k95_SHInvokePrinterCommandA(hwnd, uAction, lpBuf1 ? a1 : NULL, lpBuf2 ? a2 : NULL, fModal);
+}
+
+/******************************** icons ********************************/
+
+/* 98's DuplicateIcon: a new icon from the old one's bitmaps (GetIconInfo/CreateIconIndirect); hInst is not used */
+K95API("SHELL32", HICON, DuplicateIcon, 8, (HINSTANCE hInst, HICON hIcon))
+{
+	ICONINFO ii;
+	HICON h;
+	if (!GetIconInfo(hIcon, &ii))
+		return NULL;
+	h = CreateIconIndirect(&ii);
+	if (ii.hbmMask)
+		DeleteObject(ii.hbmMask);
+	if (ii.hbmColor)
+		DeleteObject(ii.hbmColor);
+	return h;
+}
+
+typedef HICON (WINAPI* EXTRACTASSOCA)(HINSTANCE, LPSTR, LPWORD);
+
+/* the path is in/out (the file the icon came from), the WORD in = icon index, out = what ExtractAssociatedIconA
+ * writes back; 4.72's W and ExA forms wrap one function so, here 4.00's ExtractAssociatedIconA */
+static HICON assoc_icon(HINSTANCE hInst, LPSTR path, LPWORD idx)
+{
+	EXTRACTASSOCA f = SHFN(EXTRACTASSOCA, "ExtractAssociatedIconA");
+	return f ? f(hInst, path, idx) : NULL;
+}
+
+K95API("SHELL32", HICON, ExtractAssociatedIconW, 12, (HINSTANCE hInst, LPWSTR lpIconPath, LPWORD lpiIcon))
+{
+	char a[MAX_PATH];
+	HICON h;
+	if (!lpIconPath || !lpiIcon)
+		return NULL;
+	if (!WideCharToMultiByte(CP_ACP, 0, lpIconPath, -1, a, sizeof(a), NULL, NULL))
+		a[0] = 0;
+	h = assoc_icon(hInst, a, lpiIcon);
+	MultiByteToWideChar(CP_ACP, 0, a, -1, lpIconPath, MAX_PATH);
+	return h;
+}
+
+K95API("SHELL32", HICON, ExtractAssociatedIconExA, 16, (HINSTANCE hInst, LPSTR lpIconPath, LPWORD lpiIconIndex, LPWORD lpiIconId))
+{
+	WORD w;
+	if (!lpIconPath || !lpiIconIndex || !lpiIconId)
+		return NULL;
+	w = *lpiIconIndex;
+	HICON h = assoc_icon(hInst, lpIconPath, &w);
+	*lpiIconId = w;
+	return h;
+}
+
+/* 98's FreeIconList frees the global memory block of an icon list (the icons in it are destroyed only for lists of
+ * 98's 16-bit InternalExtractIconList, which its 32-bit InternalExtractIconListA/W never make: they return 0) */
+K95API("SHELL32", void, FreeIconList, 8, (HANDLE hList, int iKeep))
+{
+	if (hList && GlobalLock(hList))
+	{
+		GlobalUnlock(hList);
+		GlobalFree(hList);
+	}
+}
+
+/* 4.72: "xor eax,eax / ret 12" - 0, the last error left alone (4.00's stub sets error 120) */
+K95API("SHELL32", HANDLE, InternalExtractIconListA, 12, (HANDLE hInst, LPSTR lpszExeFileName, LPINT lpnIcons))
+{
+	return NULL;
+}
+
+K95API("SHELL32", HANDLE, InternalExtractIconListW, 12, (HANDLE hInst, LPWSTR lpszExeFileName, LPINT lpnIcons))
+{
+	return NULL;
+}
+
+/****************************** RealShellExecute ******************************/
+
+/* 4.72's RealShellExecute(Ex)A/W fill a SHELLEXECUTEINFO as ShellExecuteA does (fMask 1400h, which 4.00's
+ * ShellExecuteA uses too) and call ShellExecuteEx: dwFlags bit 1 adds SEE_MASK_NO_CONSOLE (8000h), a process handle
+ * pointer SEE_MASK_NOCLOSEPROCESS; lpReturn, lpTitle and lpReserved are not used. The result is hInstApp. */
+typedef BOOL (WINAPI* SHEXECEXA)(LPSHELLEXECUTEINFOA);
+
+static HINSTANCE real_exec(HWND hwnd, LPCSTR op, LPCSTR file, LPCSTR params, LPCSTR dir, WORD show, HANDLE* proc, DWORD flags)
+{
+	SHELLEXECUTEINFOA sei;
+	SHEXECEXA f = SHFN(SHEXECEXA, "ShellExecuteExA");
+	memset(&sei, 0, sizeof(sei));
+	sei.cbSize = sizeof(sei);
+	sei.fMask = 0x1400 | ((flags & 2) ? 0x8000 : 0) | (proc ? SEE_MASK_NOCLOSEPROCESS : 0);
+	sei.hwnd = hwnd;
+	sei.lpVerb = op;
+	sei.lpFile = file;
+	sei.lpParameters = params;
+	sei.lpDirectory = dir;
+	sei.nShow = show;
+	if (f)
+		f(&sei);
+	if (proc)
+		*proc = sei.hProcess;
+	return sei.hInstApp;
+}
+
+static LPSTR w2a(LPCWSTR w, char* buf, int n)
+{
+	if (!w)
+		return NULL;
+	if (!WideCharToMultiByte(CP_ACP, 0, w, -1, buf, n, NULL, NULL))
+		buf[0] = 0;
+	return buf;
+}
+
+K95API("SHELL32", HINSTANCE, RealShellExecuteExA, 44, (HWND hwnd, LPCSTR lpOperation, LPCSTR lpFile, LPCSTR lpParameters,
+		LPCSTR lpDirectory, LPSTR lpReturn, LPCSTR lpTitle, LPVOID lpReserved, WORD nShowCmd, HANDLE* lpProcess, DWORD dwFlags))
+{
+	return real_exec(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd, lpProcess, dwFlags);
+}
+
+K95API("SHELL32", HINSTANCE, RealShellExecuteA, 40, (HWND hwnd, LPCSTR lpOperation, LPCSTR lpFile, LPCSTR lpParameters,
+		LPCSTR lpDirectory, LPSTR lpReturn, LPCSTR lpTitle, LPVOID lpReserved, WORD nShowCmd, HANDLE* lpProcess))
+{
+	return real_exec(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd, lpProcess, 0);
+}
+
+K95API("SHELL32", HINSTANCE, RealShellExecuteExW, 44, (HWND hwnd, LPCWSTR lpOperation, LPCWSTR lpFile, LPCWSTR lpParameters,
+		LPCWSTR lpDirectory, LPWSTR lpReturn, LPCWSTR lpTitle, LPVOID lpReserved, WORD nShowCmd, HANDLE* lpProcess, DWORD dwFlags))
+{
+	char op[64], file[MAX_PATH], par[1024], dir[MAX_PATH];
+	return real_exec(hwnd, w2a(lpOperation, op, sizeof(op)), w2a(lpFile, file, sizeof(file)),
+			w2a(lpParameters, par, sizeof(par)), w2a(lpDirectory, dir, sizeof(dir)), nShowCmd, lpProcess, dwFlags);
+}
+
+K95API("SHELL32", HINSTANCE, RealShellExecuteW, 40, (HWND hwnd, LPCWSTR lpOperation, LPCWSTR lpFile, LPCWSTR lpParameters,
+		LPCWSTR lpDirectory, LPWSTR lpReturn, LPCWSTR lpTitle, LPVOID lpReserved, WORD nShowCmd, HANDLE* lpProcess))
+{
+	return k95_RealShellExecuteExW(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, lpReturn, lpTitle, lpReserved,
+			nShowCmd, lpProcess, 0);
+}
 
 /* rundll32 shell32.dll,SHExitWindowsEx <EWX flags in decimal> */
 K95API("SHELL32", void, SHExitWindowsEx, 16, (HWND hwnd, HINSTANCE hinst, LPSTR cmd, int show))

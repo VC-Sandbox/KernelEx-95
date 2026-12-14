@@ -17,4 +17,6 @@ EXPORTS
     MakeCriticalSectionGlobal@4
     MapSL@4
     LoadLibrary16@4 @35 NONAME
+    FreeLibrary16@4 @36 NONAME
+    GetProcAddress16@8 @37 NONAME
     K32_RtlNtStatusToDosError@4
