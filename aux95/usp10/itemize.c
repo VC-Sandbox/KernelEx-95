@@ -11,8 +11,9 @@
  *    letters get level 1, Arabic-Indic digits level 2, everything else the paragraph's level 0.
  *  - Otherwise the bidirectional algorithm of that time runs (explicit embeddings, weak and neutral rules) with
  *    its differences from today's Unicode algorithm: European numbers keep level 2 in a left-to-right run,
- *    neutrals between a number and a right-to-left letter take the paragraph direction unless the letter comes
- *    first, plus and hyphen-minus are number terminators. Then each run of one level is itemized as above.
+ *    neutrals between a number and a right-to-left letter take the paragraph direction unless a right-to-left
+ *    letter comes before the number, plus and hyphen-minus are number terminators, Thai and Indic digits are
+ *    left-to-right. Then each run of one level is itemized as above.
  */
 #include "usp_int.h"
 #include "usp_chars.h"
@@ -236,7 +237,8 @@ static BOOL neutral(BYTE c)
 
 /* resolved levels lev[], resolved classes res[], original classes orig[]; num[i]: punctuation that became part of
    a number. Returns FALSE when out of memory. */
-static BOOL bidi_levels(const WCHAR* t, int n, int p, BOOL override, BYTE* lev, BYTE* res, BYTE* orig, BYTE* num)
+static BOOL bidi_levels(const WCHAR* t, int n, int p, BOOL override, BOOL arctx, BOOL nover, BYTE* lev, BYTE* res,
+		BYTE* orig, BYTE* num)
 {
 	int i, j, k, m, cur = p, top = 0;
 	BYTE ovr = override ? ((p & 1) ? UB_R : UB_L) : 0xff;
@@ -310,13 +312,16 @@ static BOOL bidi_levels(const WCHAR* t, int n, int p, BOOL override, BYTE* lev, 
 			if (res[k] != UB_BN)
 				prev = res[k];
 		}
-		/* W2, W3 */
+		/* W2, W3; fArabicNumContext (measured, verify/k98uspd.c and k98uspf.c): the digits 0..9 before the first
+		   letter of the first paragraph are Arabic numbers - not other European digits, not after a separator */
 		last = sos;
 		for (k = i; k < j; k++)
 		{
+			if (res[k] == UB_R || res[k] == UB_L || res[k] == UB_AL || orig[k] == UB_B)
+				arctx = FALSE;
 			if (res[k] == UB_R || res[k] == UB_L || res[k] == UB_AL)
 				last = res[k];
-			if (res[k] == UB_EN && last == UB_AL)
+			if (res[k] == UB_EN && (last == UB_AL || (arctx && t[k] >= '0' && t[k] <= '9')))
 				res[k] = UB_AN;
 		}
 		for (k = i; k < j; k++)
@@ -367,7 +372,7 @@ static BOOL bidi_levels(const WCHAR* t, int n, int p, BOOL override, BYTE* lev, 
 					res[k] = UB_L;
 			}
 		}
-		/* N1, N2: a number after the neutrals counts as right-to-left, one before them does not */
+		/* N1, N2: a number after the neutrals counts as right-to-left */
 		for (k = i; k < j; )
 		{
 			if (neutral(res[k]))
@@ -376,6 +381,16 @@ static BOOL bidi_levels(const WCHAR* t, int n, int p, BOOL override, BYTE* lev, 
 				for (m = k; m < j && neutral(res[m]); m++)
 					;
 				a = k > i ? ((res[k - 1] == UB_R || res[k - 1] == UB_L) ? res[k - 1] : 0xfe) : sos;
+				if (a == 0xfe && (res[k - 1] == UB_AN || res[k - 1] == UB_EN) && !nover)
+				{
+					/* a number before them counts as right-to-left when a right-to-left letter comes before it
+					   (not with fNeutralOverride: verify/k98uspf.c's log) */
+					int q;
+					for (q = k - 1; q >= i && res[q] != UB_R && res[q] != UB_L; q--)
+						;
+					if ((q >= i ? res[q] : sos) == UB_R)
+						a = UB_R;
+				}
 				b = m < j ? ((res[m] == UB_R || res[m] == UB_L) ? res[m] :
 					(res[m] == UB_EN || res[m] == UB_AN) ? UB_R : 0xfd) : eos;
 				d = a == b ? a : ((lv & 1) ? UB_R : UB_L);
@@ -445,14 +460,13 @@ static BOOL needs_bidi(const WCHAR* t, int n)
 }
 
 /* ---- digit substitution ----
-   Measured on Windows 98 SE (verify/k98usp.c, fDigitSubstitute with fContextDigits and uDefaultLanguage Arabic):
-   European digits after Latin or Hebrew letters become script 6, after Arabic letters script 0x11 (Arabic-Indic
-   digits); levels and fLayoutRTL stay those of the numbers. The fuzz log of verify/k98uspf.c on 98 adds: without
-   fContextDigits the digits take the national digits of uDefaultLanguage, and stay script 4 when that language
-   has no digits of its own (Hebrew, English); with fContextDigits and no letter before them they take the
-   national digits too (Hindi with fArabicNumContext set gives Devanagari digits, English gives 4), so
-   fArabicNumContext plays no part there. Left over: in the fuzz log, digits after a right-to-left override and a
-   zero-width non-joiner take the national digits on 98 and script 6 here. verify/k98uspd.c measures the rest. */
+   Measured on Windows 98 SE (verify/k98usp.c, k98uspf.c, k98uspd.c): European digits after Latin or Hebrew
+   letters become script 6, after Arabic letters script 0x11 (Arabic-Indic digits, whatever the language), after
+   Thai or Indic digits those digits; levels and fLayoutRTL stay those of the numbers. Without fContextDigits the
+   digits take the national digits of uDefaultLanguage, and stay script 4 when that language has none (English,
+   Hebrew, Bengali); with fContextDigits and no letter before them the national digits only when their script
+   runs in the paragraph's direction. Left over: in the fuzz log, digits after a right-to-left override and a
+   zero-width non-joiner take the national digits on 98 and script 6 here. */
 
 static const DWORD props[USC_COUNT][2];
 
@@ -482,11 +496,19 @@ WCHAR usp_digit_zero(int script)
 	return 0;
 }
 
-static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cnt, const SCRIPT_CONTROL* psc)
+/* the national digit script of a language for ScriptItemize: measured with verify/k98uspd.c, Windows 98 SE's
+   Bengali has none (its digits stay script 4) although Hindi and Tamil have theirs */
+static int national_digits(int lang)
 {
-	int i, k, natl = usp_digit_script(psc->uDefaultLanguage);
-	if (natl == USC_DIGIT2)
-		natl = USC_DIGIT;               /* a language without digits of its own leaves them as they are */
+	int ds = usp_digit_script(lang);
+	if (ds == USC_DIGIT2 || lang == LANG_BENGALI)
+		ds = USC_DIGIT;                 /* a language without digits of its own leaves them as they are */
+	return ds;
+}
+
+static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cnt, const SCRIPT_CONTROL* psc, int p)
+{
+	int i, k, natl = national_digits(psc->uDefaultLanguage);
 	for (i = 0; i < cnt; i++)
 	{
 		int ds = natl;
@@ -494,18 +516,29 @@ static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cn
 			continue;
 		if (psc->fContextDigits)
 		{
-			/* the letters before the number decide, the national digits when there are none */
+			/* the letters before the number decide */
 			for (k = it[i].start - 1; k >= 0; k--)
 				if (orig[k] == UB_L || orig[k] == UB_R || orig[k] == UB_AL || orig[k] == UB_B)
 					break;
 			if (k >= 0 && orig[k] == UB_AL)
-				ds = natl >= USC_ARABICDIGIT && natl <= USC_ARABICDIGIT + 2 ? natl : USC_ARABICDIGIT;
+				ds = USC_ARABICDIGIT;           /* measured: also with Farsi or Urdu as the language */
 			else if (k >= 0 && orig[k] != UB_B)
 			{
 				int ls = usp_char(t[k])->script;
 				ds = usp_digit_script(ls < USC_COUNT ? (int) (props[ls][0] & 0xffff) : 0);
-				if (ds != USC_DIGIT2 && ds != ls + 1)
+				if (ds == ls)
+					;                       /* after Thai or Indic digits: those digits (measured) */
+				else if (ds != USC_DIGIT2 && ds != ls + 1)
 					ds = USC_DIGIT2;        /* only the digits that belong to the letters' own script */
+			}
+			else if (natl != USC_DIGIT)
+			{
+				/* no letter before: the national digits when their script runs in the paragraph's direction
+				   (measured: Arabic, Farsi and Urdu digits in a right-to-left paragraph, Thai, Devanagari and
+				   Tamil digits in a left-to-right one; fArabicNumContext plays no part), else European */
+				BOOL rtl_digits = natl >= USC_ARABICDIGIT && natl <= USC_ARABICDIGIT + 2;
+				if (rtl_digits != ((p & 1) != 0))
+					ds = USC_DIGIT;
 			}
 		}
 		it[i].script = ds;
@@ -619,7 +652,8 @@ X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int 
 	{
 		BYTE last;
 		int r0;
-		if (!bidi_levels(pwcInChars, n, p, (stflags & 0x20) != 0, lev, res, orig, num))
+		if (!bidi_levels(pwcInChars, n, p, (stflags & 0x20) != 0, psState->fArabicNumContext, psControl->fNeutralOverride,
+				lev, res, orig, num))
 		{
 			hr = E_OUTOFMEMORY;
 			goto done;
@@ -633,6 +667,10 @@ X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int 
 		{
 			BYTE layout = 0;
 			if (res[i] == UB_AN)
+				layout = 1;
+			/* Thai and Indic digits are left-to-right letters, but laid out right-to-left after a right-to-left
+			   letter as numbers are (measured, verify/k98uspd.c) */
+			if (orig[i] == UB_L && usp_char(pwcInChars[i])->coarse == UCO_EN && (last == UB_R || last == UB_AL))
 				layout = 1;
 			if (orig[i] == UB_R || orig[i] == UB_AL || orig[i] == UB_L)
 				last = orig[i];
@@ -659,6 +697,37 @@ X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int 
 			cnt += c;
 			r0 = r1;
 		}
+		/* Thai and Indic digits keep the spaces before them out of their item at the start of a level run,
+		   and the spaces after them when they are laid out right-to-left (measured, verify/k98uspd.c) */
+		for (i = 0; i < cnt; i++)
+		{
+			int s0 = it[i].start, e0 = i + 1 < cnt ? it[i + 1].start : n, q = s0, split = -1;
+			while (q < e0 && sc[q] == USC_SPACE)
+				q++;
+			if (q > s0 && q < e0 && (s0 == 0 || lev[s0 - 1] != lev[s0]) && res[q] == UB_L &&
+					usp_char(pwcInChars[q])->coarse == UCO_EN)
+				split = q;
+			else if (q == s0 && res[q] == UB_L && usp_char(pwcInChars[q])->coarse == UCO_EN && num[q])
+			{
+				int b = e0;
+				while (b > s0 && sc[b - 1] == USC_SPACE)
+					b--;
+				if (b > s0 && b < e0)
+					split = b;
+			}
+			if (split > 0)
+			{
+				memmove(&it[i + 2], &it[i + 1], sizeof(ITEM) * (cnt - i - 1));
+				it[i + 1] = it[i];
+				it[i + 1].start = split;
+				if (split == q && q > s0)
+					it[i].script = USC_SPACE;
+				else
+					it[i + 1].script = USC_SPACE;
+				cnt++;
+				i++;
+			}
+		}
 		if (cnt + 1 > cMaxItems)
 		{
 			hr = E_OUTOFMEMORY;
@@ -674,7 +743,20 @@ X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int 
 					break;
 				}
 			if (psState->fDigitSubstitute)
-				substitute_digits(pwcInChars, orig, it, cnt, psControl);
+			{
+				int o = 0;
+				substitute_digits(pwcInChars, orig, it, cnt, psControl, p);
+				/* digits that now have the script of the item before them join it (measured: European digits
+				   after Devanagari digits) */
+				for (i = 0; i < cnt; i++)
+					if (o && !it[i].ctl && !it[o - 1].ctl && it[i].script == it[o - 1].script &&
+							it[i].level == it[o - 1].level && num[it[i].start] == num[it[o - 1].start] &&
+							usp_char(pwcInChars[it[i].start])->script == USC_DIGIT)
+						;
+					else
+						it[o++] = it[i];
+				cnt = o;
+			}
 			for (i = 0; i < cnt; i++)
 				set_item(&pItems[i], it[i].start, it[i].script, it[i].level, num[it[i].start],
 					(WORD) (it[i].start > sep ? stflags & ~0x20 : stflags));
@@ -722,21 +804,29 @@ X95 HRESULT WINAPI x95_ScriptIsComplex(const WCHAR* pwcInChars, int cInChars, DW
 }
 
 /*
- * Thai has no spaces between words. Uniscribe 1.0175 marks Thai as needing word breaking (fNeedsWordBreaking);
- * its exact rules are not measured yet (verify/k98uspt.c logs them). Without a dictionary this follows the
- * published Thai character cluster rules (Theeramunkong et al., "Character cluster based Thai information
- * retrieval", 2000) at the points where a syllable certainly ends: before a leading vowel (U+0E40..U+0E44),
- * and after sara a (U+0E30), sara am (U+0E33), mai yamok (U+0E46) and paiyannoi (U+0E2F) when a consonant or a
- * leading vowel follows. Never inside a cluster: not before a mark, a following vowel or mai yamok.
+ * Thai has no spaces between words. Windows 98 SE's Uniscribe 1.0175 breaks Thai words with a dictionary
+ * (verify/k98uspt.c: "สวัสดี|ครับ", "ใจ|ดี|มาก", "การ|ทดสอบ|การ|ตัด|คำ|ภาษา|ไทย|ใน|คอมพิวเตอร์", no break inside
+ * "ประเทศ", "โรงเรียน", "กรุงเทพ" or a nonsense "เเกไ"). This has no dictionary; it breaks only where the 98 log
+ * and the published Thai character cluster rules (Theeramunkong et al., "Character cluster based Thai
+ * information retrieval", 2000) agree that a word starts: before the leading vowels sara ai maimuan and sara ai
+ * maimalai (U+0E43, U+0E44) after a Thai letter (98 breaks before them in every real word of its log, not
+ * before sara e, ae, o, which often stand inside words), and before a consonant after sara a (U+0E30), sara am (U+0E33), mai yamok
+ * (U+0E46) or paiyannoi (U+0E2F). Measured too: after white space 98 marks a soft break without a word stop
+ * (05) in a Thai item, nothing on a mark there; digits after a Thai character start a word; sara am is no
+ * character stop; whatever starts an item of more than one character starts a word (a mark there is invalid,
+ * 19), one character alone does not (04, a mark 10); a tone mark or a vowel mark after a tone mark, and a vowel
+ * mark twice, are invalid (10).
  */
 static BOOL thai_consonant(WCHAR c) { return c >= 0x0e01 && c <= 0x0e2e; }
 static BOOL thai_leading(WCHAR c) { return c >= 0x0e40 && c <= 0x0e44; }
+static BOOL thai_tone(WCHAR c) { return c >= 0x0e48 && c <= 0x0e4b; }
+static BOOL thai_vowel_mark(WCHAR c) { return c == 0x0e31 || (c >= 0x0e34 && c <= 0x0e3a) || c == 0x0e47; }
 
 static BOOL thai_break_before(const WCHAR* t, int i)
 {
 	WCHAR c = t[i], p = t[i - 1];
-	if (thai_leading(c))
-		return !thai_leading(p);
+	if (c == 0x0e43 || c == 0x0e44)
+		return usp_char(p)->script == USC_THAI && !thai_leading(p);
 	if (thai_consonant(c))
 		return p == 0x0e30 || p == 0x0e33 || p == 0x0e46 || p == 0x0e2f;
 	return FALSE;
@@ -756,31 +846,45 @@ X95 HRESULT WINAPI x95_ScriptBreak(const WCHAR* pwcChars, int cChars, const SCRI
 		WCHAR c = pwcChars[i];
 		BYTE v;
 		const USP_RANGE* r = usp_char(c);
+		BOOL after_space = i > 0 && usp_char(pwcChars[i - 1])->script == USC_SPACE;
 		if (r->script == USC_SPACE)
 			v = 0x06;                                   /* fWhiteSpace | fCharStop */
-		else if (i > 0 && usp_char(pwcChars[i - 1])->script == USC_SPACE && !is_zw(c))
-			v = 0x0d;                                   /* fSoftBreak | fCharStop | fWordStop */
-		else if (i > 0 && usp_char(pwcChars[i - 1])->script == USC_SPACE)
-			v = 0x0d;
+		else if (after_space)
+			v = script == USC_THAI ? 0x05 : 0x0d;       /* fSoftBreak | fCharStop (| fWordStop) */
 		else
 			v = 0x04;                                   /* fCharStop */
-		if (script == USC_COMBINING && r->script == USC_COMBINING && i > 0)
-			v = 0;
+		if (script == USC_COMBINING && r->script == USC_COMBINING)
+			v = 0;                                      /* also a mark that starts the item (verify/k98uspf.c) */
 		if (script == USC_THAI && r->script == USC_THAI)
 		{
 			/* a Thai item starts a word; a mark is no stop, a mark that starts the item is invalid */
-			if (i == 0 || usp_char(pwcChars[i - 1])->script == USC_SPACE)
-				v = (r->complex & 4) ? 0x10 : 0x0d;
-			else if (r->complex & 4)
-				v = 0;
-			else if (thai_break_before(pwcChars, i))
+			if (i == 0 && cChars == 1)
+				v = (r->complex & 4) ? 0x10 : 0x04;     /* one character alone is no word (measured) */
+			else if (i == 0)
+				v = (r->complex & 4) ? 0x19 : 0x0d;
+			else if ((r->complex & 4) || c == 0x0e33)
+			{
+				WCHAR p = pwcChars[i - 1];
+				v = ((thai_tone(p) && (thai_tone(c) || thai_vowel_mark(c))) || (thai_vowel_mark(p) && c == p)) ?
+					0x10 : 0;
+			}
+			else if (!after_space && thai_break_before(pwcChars, i))
 				v = 0x0d;                               /* fSoftBreak | fCharStop | fWordStop */
 		}
-		if (script >= USC_DEVANAGARI && script <= 0x27 && (script & 1) && (r->complex & 4))
+		else if (script == USC_THAI && i > 0 && r->script == USC_DIGIT && !after_space &&
+				usp_char(pwcChars[i - 1])->script == USC_THAI)
+			v = 0x0d;                                   /* digits after Thai start a word */
+		if (script == USC_THAI && i == 0 && cChars > 1 && r->script != USC_THAI)
+			v |= 0x09;                                  /* the item starts a word whatever comes first (measured) */
+		if (script >= USC_DEVANAGARI && script <= 0x27 && (script & 1) && i > 0 && r->script != USC_SPACE &&
+				pwcChars[i - 1] != c &&
+				pwcChars[i - 1] >= 0x0900 && pwcChars[i - 1] < 0x0d80 && (pwcChars[i - 1] & 0x7f) == 0x4d)
+			v = 0;                                      /* after a virama: a conjunct, no stop (verify/k98uspf.c) */
+		else if (script >= USC_DEVANAGARI && script <= 0x27 && (script & 1) && (r->complex & 4) && r->script == script)
 		{
 			/* Indic: a mark joins the letter before it; without one it is invalid */
-			if (i == 0 || usp_char(pwcChars[i - 1])->script == USC_SPACE)
-				v = 0x1d;
+			if (i == 0 || usp_char(pwcChars[i - 1])->script == USC_SPACE || pwcChars[i - 1] == c)
+				v = 0x1d;                               /* also the same mark twice (verify/k98uspf.c) */
 			else
 				v = 0;
 		}
@@ -821,13 +925,14 @@ X95 HRESULT WINAPI x95_ScriptGetProperties(const SCRIPT_PROPERTIES*** ppSp, int*
 	return S_OK;
 }
 
-/* Windows 98 has no digit substitution settings: an installed locale gets its language and no substitution,
-   another fails with English and context substitution */
+/* Windows 98 has no digit substitution settings: an installed locale gets English national digits, its own
+   language as the traditional one and no substitution, another fails with English and context substitution
+   (verify/k98uspd.c; LOCALE_NEUTRAL is the user's locale) */
 X95 HRESULT WINAPI x95_ScriptRecordDigitSubstitution(LCID Locale, SCRIPT_DIGITSUBSTITUTE* psds)
 {
 	if (!psds)
 		return E_POINTER;
-	if (Locale == LOCALE_USER_DEFAULT)
+	if (Locale == LOCALE_USER_DEFAULT || Locale == LOCALE_NEUTRAL)
 		Locale = GetUserDefaultLCID();
 	else if (Locale == LOCALE_SYSTEM_DEFAULT)
 		Locale = GetSystemDefaultLCID();
@@ -840,8 +945,8 @@ X95 HRESULT WINAPI x95_ScriptRecordDigitSubstitution(LCID Locale, SCRIPT_DIGITSU
 		psds->DigitSubstitute = SCRIPT_DIGITSUBSTITUTE_CONTEXT;
 		return E_INVALIDARG;
 	}
-	psds->NationalDigitLanguage = PRIMARYLANGID(LANGIDFROMLCID(Locale));
-	psds->TraditionalDigitLanguage = psds->NationalDigitLanguage;
+	psds->NationalDigitLanguage = LANG_ENGLISH;
+	psds->TraditionalDigitLanguage = PRIMARYLANGID(LANGIDFROMLCID(Locale));
 	psds->DigitSubstitute = SCRIPT_DIGITSUBSTITUTE_NONE;
 	return S_OK;
 }
@@ -855,9 +960,11 @@ X95 HRESULT WINAPI x95_ScriptApplyDigitSubstitution(const SCRIPT_DIGITSUBSTITUTE
 		x95_ScriptRecordDigitSubstitution(LOCALE_USER_DEFAULT, &def);
 		psds = &def;
 	}
-	/* measured: the national language goes to uDefaultLanguage, CONTEXT sets fContextDigits and fDigitSubstitute;
-	   the other values as documented (NONE clears both, NATIONAL and TRADITIONAL substitute without context,
-	   TRADITIONAL with the traditional language); verify/k98uspd.c measures them */
+	/* measured (verify/k98uspd.c): the national language goes to uDefaultLanguage, CONTEXT sets fContextDigits and
+	   fDigitSubstitute, NONE clears both, NATIONAL and TRADITIONAL substitute without context; TRADITIONAL takes
+	   the traditional language; any other value fails and changes nothing */
+	if (psds->DigitSubstitute > SCRIPT_DIGITSUBSTITUTE_TRADITIONAL)
+		return E_INVALIDARG;
 	if (psc)
 		psc->uDefaultLanguage = psds->DigitSubstitute == SCRIPT_DIGITSUBSTITUTE_TRADITIONAL ?
 			psds->TraditionalDigitLanguage : psds->NationalDigitLanguage;

@@ -11,15 +11,17 @@
  *    a surrogate pair and control characters become one glyph (the blank one, zero width, for controls).
  *  - A complex script (Hebrew, Arabic, Thai, Indic) the font has no glyphs for fails with
  *    USP_E_SCRIPT_NOT_IN_FONT; other characters the font lacks get glyph 0.
- *  - Widths are the font's (GetGlyphOutline metrics, GetCharWidth without outlines), kept in the SCRIPT_CACHE,
- *    which then answers without a DC as long as it knows the glyphs (E_PENDING otherwise).
+ *  - Widths are the font's (GetGlyphOutline metrics with A at zero or more, GetCharWidth without outlines), kept in
+ *    the SCRIPT_CACHE, which then answers without a DC as long as it knows the glyphs (E_PENDING otherwise).
  *  - ScriptTextOut draws the glyphs with ExtTextOutW(ETO_GLYPH_INDEX), or ExtTextOutA without outlines.
  *  - With fDigitSubstitute, '0'..'9' in an item of a national digit script (ScriptItemize gives it) are drawn as
- *    that script's digits (documented behaviour; verify/k98uspd.c measures it); a font without them fails as for
- *    any complex script it lacks.
+ *    that script's digits, and ',' '.' '%' in an Arabic, Farsi or Urdu digit item as U+066C (U+060C when the font
+ *    lacks it), U+066B, U+066A (verify/k98uspd.c); a font without them fails as for any complex script it lacks.
  *  - The kashida glyph of ScriptGetFontProperties is the narrowest of the extender glyphs the font's OpenType JSTF
- *    table lists for 'arab' (Arial of Windows 98 SE: 0x467 of 0x2f0, 0x31b, 0x467, 0x468, 0x469, measured), the
- *    'cmap' glyph of U+0640 for a font without them; verify/k98uspk.c measures more fonts.
+ *    table lists for 'arab' (Arial and Times New Roman of Windows 98 SE: 0x467 of 0x2f0, 0x31b, 0x467, 0x468,
+ *    0x469, at 11 to 48 pixels), the 'cmap' glyph of U+0640 for a font without them (Tahoma, Courier New); a font
+ *    without outlines that cannot show U+0640 has none (0xFFFF, width 0) and its default character is wgDefault
+ *    (verify/k98uspk.c, MS Serif and MS Sans Serif).
  */
 #include "usp_int.h"
 
@@ -121,6 +123,14 @@ static WORD glyph_of(const USP_FONT* f, WCHAR c)
 		int b = ansi_byte(f->codepage, c);
 		return (WORD) (b < 0 ? (BYTE) f->tm.tmDefaultChar : b);
 	}
+}
+
+/* does the font have a glyph of its own for the character (without outlines: an ANSI code) */
+static BOOL glyph_known(const USP_FONT* f, WCHAR c)
+{
+	if (f->outline)
+		return glyph_of(f, c) != 0;
+	return ansi_byte(f->codepage, c) >= 0;
 }
 
 static void font_free(USP_FONT* f)
@@ -236,6 +246,8 @@ static USP_FONT* font_new(HDC hdc)
 	f->kashida = f->outline ? jstf_kashida(f, hdc) : 0;
 	if (!f->kashida)
 		f->kashida = glyph_of(f, 0x640);
+	if (!f->outline && !glyph_known(f, 0x640))
+		f->kashida = 0xffff;            /* measured on 98: MS Serif, MS Sans Serif (width 0) */
 	return f;
 }
 
@@ -285,12 +297,11 @@ static HRESULT glyph_abc(USP_FONT* f, HDC hdc, WORD g, ABC* abc)
 			}
 			else
 			{
-				/* Windows 98 keeps A and C at zero or more: an overhang counts in B */
+				/* Windows 98 keeps A at zero or more: an overhang on the left counts in B; C stays as it is
+				   (verify/k98uspk.c: Arial 48's extenders are 0,11,-1 on 98) */
 				int a = gm.gmptGlyphOrigin.x, b = gm.gmBlackBoxX, c = gm.gmCellIncX - a - b;
 				if (a < 0)
 					b += a, a = 0;
-				if (c < 0)
-					b += c, c = 0;
 				abc->abcA = a;
 				abc->abcB = b;
 				abc->abcC = c;
@@ -528,6 +539,20 @@ X95 HRESULT WINAPI x95_ScriptShape(HDC hdc, SCRIPT_CACHE* psc, const WCHAR* pwcC
 				if (!g)
 					missing = TRUE;
 			}
+			else if ((c == ',' || c == '.' || c == '%') && psa->s.fDigitSubstitute && script >= USC_ARABICDIGIT &&
+					script <= USC_ARABICDIGIT + 2)
+			{
+				/* and in Arabic, Farsi and Urdu digit items the Arabic separators and percent sign (measured,
+				   verify/k98uspd.c) */
+				m = c == ',' ? 0x066c : c == '.' ? 0x066b : 0x066a;
+				g = glyph_of(f, m);
+				/* a font without U+066C gets the Arabic comma U+060C (98: Arial 0x2ec = U+060C, Tahoma, which has
+				   both, 0x309 = U+066C) */
+				if (!g && c == ',')
+					g = glyph_of(f, 0x060c);
+				if (!g)
+					missing = TRUE;
+			}
 			else
 				g = glyph_of(f, m);
 			if (!g && r->script == script && script != USC_SURROGATE && script_complex(script))
@@ -686,8 +711,8 @@ X95 HRESULT WINAPI x95_ScriptGetCMap(HDC hdc, SCRIPT_CACHE* psc, const WCHAR* pw
 		if (dwFlags & SGCM_RTL)
 			c = mirror(c);
 		pwOutGlyphs[i] = glyph_of(f, c);
-		if (!pwOutGlyphs[i])
-			all = FALSE;
+		if (!glyph_known(f, c))
+			all = FALSE;                /* without outlines the default character, S_FALSE (measured) */
 	}
 	return all ? S_OK : S_FALSE;
 }
@@ -716,11 +741,12 @@ X95 HRESULT WINAPI x95_ScriptGetFontProperties(HDC hdc, SCRIPT_CACHE* psc, SCRIP
 	if ((hr = font_get(hdc, psc, &f)) != S_OK)
 		return hr;
 	sfp->wgBlank = f->blank;
-	sfp->wgDefault = 0;
+	/* fonts without outlines: their default character (measured on 98 with MS Serif and MS Sans Serif) */
+	sfp->wgDefault = f->outline ? 0 : (BYTE) f->tm.tmDefaultChar;
 	sfp->wgInvalid = f->blank;
 	sfp->wgKashida = f->kashida;
 	memset(&a, 0, sizeof(a));
-	if (f->kashida)
+	if (f->kashida && f->kashida != 0xffff)
 		glyph_abc(f, hdc, f->kashida, &a);
 	sfp->iKashidaWidth = a.abcA + (int) a.abcB + a.abcC;
 	return S_OK;
