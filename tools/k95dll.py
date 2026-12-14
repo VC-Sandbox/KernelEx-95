@@ -27,6 +27,7 @@ FAIL = {
     'CABINET':  ('0x80004001', None),                  # E_NOTIMPL (Extract, DeleteExtractedFiles)
     'USP10':    ('0x80004001', None),                  # E_NOTIMPL
     'STI':      ('0x80004001', None),                  # E_NOTIMPL (DllRegisterServer, DllUnregisterServer)
+    'STREAMCI': ('0', 'ERROR_CALL_NOT_IMPLEMENTED'),   # all four exports are implemented
 }
 OVERRIDE = {
     'HID': [(r'^HidP_', '0xC0110020', None)],          # HIDP_STATUS_NOT_IMPLEMENTED
