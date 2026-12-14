@@ -51,6 +51,8 @@ typedef struct
 
 const USP_RANGE* usp_char(WCHAR c);
 WCHAR usp_compose_pair(WCHAR base, WCHAR mark);
+int usp_digit_script(int lang);
+WCHAR usp_digit_zero(int script);
 
 void* usp_alloc(DWORD size);
 void usp_free(void* p);

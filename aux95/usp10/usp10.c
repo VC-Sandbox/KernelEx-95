@@ -512,8 +512,12 @@ X95 HRESULT WINAPI x95_ScriptStringOut(SCRIPT_STRING_ANALYSIS ssa, int iX, int i
 	}
 	if (iMaxSel > iMinSel && iMinSel < s->n)
 	{
-		/* the selection again in the highlight colours, clipped to the selected characters */
-		int i;
+		/* the selection again in the highlight colours, clipped to the selected characters. Measured with
+		   verify/k98usps.c: Windows 98 takes one pixel more on the right of each selected character, but never
+		   beyond the right end of the text ("llo" of "Hello world" 16 pixels wide for 3+3+9, all of it 76 for 76) */
+		int i, end = 0;
+		for (i = 0; i < s->n; i++)
+			end += s->lw[i];
 		COLORREF bk = SetBkColor(s->hdc, GetSysColor(COLOR_HIGHLIGHT));
 		COLORREF fg = SetTextColor(s->hdc, GetSysColor(COLOR_HIGHLIGHTTEXT));
 		int mode = SetBkMode(s->hdc, OPAQUE);
@@ -521,7 +525,9 @@ X95 HRESULT WINAPI x95_ScriptStringOut(SCRIPT_STRING_ANALYSIS ssa, int iX, int i
 		{
 			RECT rc;
 			rc.left = iX + s->x[i];
-			rc.right = rc.left + s->lw[i];
+			rc.right = rc.left + s->lw[i] + 1;
+			if (rc.right > iX + end)
+				rc.right = iX + end;
 			rc.top = iY;
 			rc.bottom = iY + s->size.cy;
 			draw_items(s, iX, iY, ETO_CLIPPED | ETO_OPAQUE, &rc);

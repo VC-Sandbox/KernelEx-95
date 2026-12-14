@@ -14,6 +14,12 @@
  *  - Widths are the font's (GetGlyphOutline metrics, GetCharWidth without outlines), kept in the SCRIPT_CACHE,
  *    which then answers without a DC as long as it knows the glyphs (E_PENDING otherwise).
  *  - ScriptTextOut draws the glyphs with ExtTextOutW(ETO_GLYPH_INDEX), or ExtTextOutA without outlines.
+ *  - With fDigitSubstitute, '0'..'9' in an item of a national digit script (ScriptItemize gives it) are drawn as
+ *    that script's digits (documented behaviour; verify/k98uspd.c measures it); a font without them fails as for
+ *    any complex script it lacks.
+ *  - The kashida glyph of ScriptGetFontProperties is the narrowest of the extender glyphs the font's OpenType JSTF
+ *    table lists for 'arab' (Arial of Windows 98 SE: 0x467 of 0x2f0, 0x31b, 0x467, 0x468, 0x469, measured), the
+ *    'cmap' glyph of U+0640 for a font without them; verify/k98uspk.c measures more fonts.
  */
 #include "usp_int.h"
 
@@ -129,6 +135,48 @@ static void font_free(USP_FONT* f)
 	}
 }
 
+static HRESULT glyph_abc(USP_FONT* f, HDC hdc, WORD g, ABC* abc);
+
+/* the narrowest extender glyph of the 'arab' script in the font's JSTF table, 0 when it lists none */
+static WORD jstf_kashida(USP_FONT* f, HDC hdc)
+{
+	DWORD len = GetFontData(hdc, TAG('J','S','T','F'), 0, NULL, 0);
+	BYTE* t;
+	WORD best = 0;
+	int bestw = 0x7fffffff;
+	if (len == GDI_ERROR || len < 6 || len > 0x100000 || !(t = (BYTE*) usp_alloc(len)))
+		return 0;
+	if (GetFontData(hdc, TAG('J','S','T','F'), 0, t, len) == len && be32(t) == 0x00010000)
+	{
+		int i, n = be16(t + 4);
+		for (i = 0; i < n && 6 + 6 * (DWORD) i + 6 <= len; i++)
+		{
+			DWORD so = be16(t + 10 + 6 * i), eo;
+			if (memcmp(t + 6 + 6 * i, "arab", 4) || so + 2 > len || !(eo = be16(t + so)))
+				continue;
+			eo += so;
+			if (eo + 2 <= len)
+			{
+				int k, c = be16(t + eo);
+				for (k = 0; k < c && eo + 4 + 2 * (DWORD) k <= len; k++)
+				{
+					WORD g = be16(t + eo + 2 + 2 * k);
+					ABC a;
+					int w;
+					if (!g || g >= f->nglyphs || glyph_abc(f, hdc, g, &a) != S_OK)
+						continue;
+					w = a.abcA + (int) a.abcB + a.abcC;
+					if (w < bestw)
+						bestw = w, best = g;
+				}
+			}
+			break;
+		}
+	}
+	usp_free(t);
+	return best;
+}
+
 static USP_FONT* font_new(HDC hdc)
 {
 	USP_FONT* f = (USP_FONT*) usp_alloc(sizeof(USP_FONT));
@@ -185,7 +233,9 @@ static USP_FONT* font_new(HDC hdc)
 		return NULL;
 	}
 	f->blank = glyph_of(f, ' ');
-	f->kashida = glyph_of(f, 0x640);
+	f->kashida = f->outline ? jstf_kashida(f, hdc) : 0;
+	if (!f->kashida)
+		f->kashida = glyph_of(f, 0x640);
 	return f;
 }
 
@@ -470,7 +520,16 @@ X95 HRESULT WINAPI x95_ScriptShape(HDC hdc, SCRIPT_CACHE* psc, const WCHAR* pwcC
 				m = mirror(c);
 			if (script == USC_ARABIC)
 				m = arabic_form(pwcChars, cChars, i);
-			g = glyph_of(f, m);
+			if (c >= '0' && c <= '9' && psa->s.fDigitSubstitute && usp_digit_zero(script))
+			{
+				/* substituted digits: the national digits of the item's digit script */
+				m = (WCHAR) (usp_digit_zero(script) + (c - '0'));
+				g = glyph_of(f, m);
+				if (!g)
+					missing = TRUE;
+			}
+			else
+				g = glyph_of(f, m);
 			if (!g && r->script == script && script != USC_SURROGATE && script_complex(script))
 				missing = TRUE;
 			v = ((r->script == USC_SPACE || c == 0xa0) && script != USC_DIGIT) ? 0x14 : 0x12;

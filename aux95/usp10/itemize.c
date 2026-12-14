@@ -444,6 +444,74 @@ static BOOL needs_bidi(const WCHAR* t, int n)
 	return FALSE;
 }
 
+/* ---- digit substitution ----
+   Measured on Windows 98 SE (verify/k98usp.c, fDigitSubstitute with fContextDigits and uDefaultLanguage Arabic):
+   European digits after Latin or Hebrew letters become script 6, after Arabic letters script 0x11 (Arabic-Indic
+   digits); levels and fLayoutRTL stay those of the numbers. The fuzz log of verify/k98uspf.c on 98 adds: without
+   fContextDigits the digits take the national digits of uDefaultLanguage, and stay script 4 when that language
+   has no digits of its own (Hebrew, English); with fContextDigits and no letter before them they take the
+   national digits too (Hindi with fArabicNumContext set gives Devanagari digits, English gives 4), so
+   fArabicNumContext plays no part there. Left over: in the fuzz log, digits after a right-to-left override and a
+   zero-width non-joiner take the national digits on 98 and script 6 here. verify/k98uspd.c measures the rest. */
+
+static const DWORD props[USC_COUNT][2];
+
+/* the digit script of a language: the numeric complex script with that language id, 6 when there is none */
+int usp_digit_script(int lang)
+{
+	int i;
+	if (lang)
+		for (i = 0; i < USC_COUNT; i++)
+			if ((int) (props[i][0] & 0xffff) == lang && (props[i][0] & 0x30000) == 0x30000)
+				return i;
+	return USC_DIGIT2;
+}
+
+/* the character ScriptShape draws for '0' in a substituted digit script, 0 for none */
+WCHAR usp_digit_zero(int script)
+{
+	static const struct { BYTE script; WCHAR zero; } z[] = {
+		{ 0x11, 0x0660 }, { 0x12, 0x06f0 }, { 0x13, 0x06f0 }, { 0x16, 0x0e50 }, { 24, 0x0966 }, { 26, 0x0be6 },
+		{ 28, 0x09e6 }, { 30, 0x0a66 }, { 32, 0x0ae6 }, { 34, 0x0b66 }, { 36, 0x0c66 }, { 38, 0x0ce6 },
+		{ 40, 0x0d66 }, { 42, 0x0f20 }, { 44, 0x0ed0 }, { 46, 0x17e0 }, { 48, 0x1040 }, { 50, 0x1810 },
+	};
+	int i;
+	for (i = 0; i < (int) (sizeof(z) / sizeof(z[0])); i++)
+		if (z[i].script == script)
+			return z[i].zero;
+	return 0;
+}
+
+static void substitute_digits(const WCHAR* t, const BYTE* orig, ITEM* it, int cnt, const SCRIPT_CONTROL* psc)
+{
+	int i, k, natl = usp_digit_script(psc->uDefaultLanguage);
+	if (natl == USC_DIGIT2)
+		natl = USC_DIGIT;               /* a language without digits of its own leaves them as they are */
+	for (i = 0; i < cnt; i++)
+	{
+		int ds = natl;
+		if (it[i].script != USC_DIGIT || it[i].ctl)
+			continue;
+		if (psc->fContextDigits)
+		{
+			/* the letters before the number decide, the national digits when there are none */
+			for (k = it[i].start - 1; k >= 0; k--)
+				if (orig[k] == UB_L || orig[k] == UB_R || orig[k] == UB_AL || orig[k] == UB_B)
+					break;
+			if (k >= 0 && orig[k] == UB_AL)
+				ds = natl >= USC_ARABICDIGIT && natl <= USC_ARABICDIGIT + 2 ? natl : USC_ARABICDIGIT;
+			else if (k >= 0 && orig[k] != UB_B)
+			{
+				int ls = usp_char(t[k])->script;
+				ds = usp_digit_script(ls < USC_COUNT ? (int) (props[ls][0] & 0xffff) : 0);
+				if (ds != USC_DIGIT2 && ds != ls + 1)
+					ds = USC_DIGIT2;        /* only the digits that belong to the letters' own script */
+			}
+		}
+		it[i].script = ds;
+	}
+}
+
 static void set_item(SCRIPT_ITEM* out, int pos, int script, int level, BOOL layout, WORD stflags)
 {
 	WORD a = (WORD) (script & 0x3ff), s;
@@ -476,7 +544,8 @@ X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int 
 		WORD s = *(const WORD*) psState;
 		p = s & 0x1f;
 		stflags = s & 0xffe0;
-		bidi = (p & 1) || needs_bidi(pwcInChars, n);
+		/* digit substitution always takes the bidirectional path (measured: the state stays in every item) */
+		bidi = (p & 1) || psState->fDigitSubstitute || needs_bidi(pwcInChars, n);
 	}
 	it = (ITEM*) usp_alloc(sizeof(ITEM) * (n + 1));
 	sc = (BYTE*) usp_alloc(n);
@@ -604,6 +673,8 @@ X95 HRESULT WINAPI x95_ScriptItemize(const WCHAR* pwcInChars, int cInChars, int 
 					sep = i;
 					break;
 				}
+			if (psState->fDigitSubstitute)
+				substitute_digits(pwcInChars, orig, it, cnt, psControl);
 			for (i = 0; i < cnt; i++)
 				set_item(&pItems[i], it[i].start, it[i].script, it[i].level, num[it[i].start],
 					(WORD) (it[i].start > sep ? stflags & ~0x20 : stflags));
@@ -650,6 +721,27 @@ X95 HRESULT WINAPI x95_ScriptIsComplex(const WCHAR* pwcInChars, int cInChars, DW
 	return S_FALSE;
 }
 
+/*
+ * Thai has no spaces between words. Uniscribe 1.0175 marks Thai as needing word breaking (fNeedsWordBreaking);
+ * its exact rules are not measured yet (verify/k98uspt.c logs them). Without a dictionary this follows the
+ * published Thai character cluster rules (Theeramunkong et al., "Character cluster based Thai information
+ * retrieval", 2000) at the points where a syllable certainly ends: before a leading vowel (U+0E40..U+0E44),
+ * and after sara a (U+0E30), sara am (U+0E33), mai yamok (U+0E46) and paiyannoi (U+0E2F) when a consonant or a
+ * leading vowel follows. Never inside a cluster: not before a mark, a following vowel or mai yamok.
+ */
+static BOOL thai_consonant(WCHAR c) { return c >= 0x0e01 && c <= 0x0e2e; }
+static BOOL thai_leading(WCHAR c) { return c >= 0x0e40 && c <= 0x0e44; }
+
+static BOOL thai_break_before(const WCHAR* t, int i)
+{
+	WCHAR c = t[i], p = t[i - 1];
+	if (thai_leading(c))
+		return !thai_leading(p);
+	if (thai_consonant(c))
+		return p == 0x0e30 || p == 0x0e33 || p == 0x0e46 || p == 0x0e2f;
+	return FALSE;
+}
+
 /* ScriptBreak: a space is a white space and a character stop, what follows spaces may break; the marks of a
    combining item, a low surrogate after a high one, and the marks of Thai and Indic scripts are no stops */
 X95 HRESULT WINAPI x95_ScriptBreak(const WCHAR* pwcChars, int cChars, const SCRIPT_ANALYSIS* psa,
@@ -681,6 +773,8 @@ X95 HRESULT WINAPI x95_ScriptBreak(const WCHAR* pwcChars, int cChars, const SCRI
 				v = (r->complex & 4) ? 0x10 : 0x0d;
 			else if (r->complex & 4)
 				v = 0;
+			else if (thai_break_before(pwcChars, i))
+				v = 0x0d;                               /* fSoftBreak | fCharStop | fWordStop */
 		}
 		if (script >= USC_DEVANAGARI && script <= 0x27 && (script & 1) && (r->complex & 4))
 		{
@@ -761,14 +855,33 @@ X95 HRESULT WINAPI x95_ScriptApplyDigitSubstitution(const SCRIPT_DIGITSUBSTITUTE
 		x95_ScriptRecordDigitSubstitution(LOCALE_USER_DEFAULT, &def);
 		psds = &def;
 	}
+	/* measured: the national language goes to uDefaultLanguage, CONTEXT sets fContextDigits and fDigitSubstitute;
+	   the other values as documented (NONE clears both, NATIONAL and TRADITIONAL substitute without context,
+	   TRADITIONAL with the traditional language); verify/k98uspd.c measures them */
 	if (psc)
-		psc->uDefaultLanguage = psds->NationalDigitLanguage;
-	if (psds->DigitSubstitute == SCRIPT_DIGITSUBSTITUTE_CONTEXT)
+		psc->uDefaultLanguage = psds->DigitSubstitute == SCRIPT_DIGITSUBSTITUTE_TRADITIONAL ?
+			psds->TraditionalDigitLanguage : psds->NationalDigitLanguage;
+	switch (psds->DigitSubstitute)
 	{
+	case SCRIPT_DIGITSUBSTITUTE_CONTEXT:
 		if (psc)
 			psc->fContextDigits = 1;
 		if (pss)
 			pss->fDigitSubstitute = 1;
+		break;
+	case SCRIPT_DIGITSUBSTITUTE_NONE:
+		if (psc)
+			psc->fContextDigits = 0;
+		if (pss)
+			pss->fDigitSubstitute = 0;
+		break;
+	case SCRIPT_DIGITSUBSTITUTE_NATIONAL:
+	case SCRIPT_DIGITSUBSTITUTE_TRADITIONAL:
+		if (psc)
+			psc->fContextDigits = 0;
+		if (pss)
+			pss->fDigitSubstitute = 1;
+		break;
 	}
 	return S_OK;
 }
