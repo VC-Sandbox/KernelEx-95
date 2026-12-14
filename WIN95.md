@@ -288,6 +288,31 @@ with this build:
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.
 
+## DirectX 9 on Windows 95
+
+Microsoft's DirectX 9.0c (October 2006, the last runtime for Windows 98/ME) refuses Windows 95. KernelEx's
+default settings turn KernelEx off for `DXSETUP.EXE` (as in stock 4.5.2), and that stays so. To install it on 95,
+the user sets the installer to Windows 98 mode: right-click `DXSETUP.EXE` (in the folder the redistributable was
+extracted to) - Properties - KernelEx - "Use specific compatibility mode" - "Windows 98 SE" - OK. The setting is
+for that file only, applies at once (no restart) and wins over the default rule. Tested on a clean Windows 95
+OSR 2.5 with SoftGPU: `DXSETUP.EXE /silent` ends with "Installation succeeded need restart". At the first start
+after it, Windows shows "Error loading streamci" three times (DirectX's RunOnce calls 98's WDM stream class
+installer, which 95 does not have); OK closes them, nothing else is affected.
+
+SoftGPU (vmdisp9x/vmhal9x) changes code in the shared DDRAW.DLL from ring 0 (its hooks for Direct3D through
+wined3d). On Windows 95 those changed pages did not survive paging: during a program that used Direct3D 9 and
+Direct3D 8, the VMM paged DDRAW's changed pages out and later brought them back with other data (seen from the
+host by following the pages' physical frames). DDHELP then crashed in DDRAW's cleanup and DirectDraw stayed
+broken until a restart. `vxd/patch_pagelock95.cpp` fixes this on Windows 95 only: the VxD hooks the VMM service
+_PageModifyPermissions, and when the VMM refuses to make pages of the shared arena writeable (a mapped DLL image,
+which the caller then writes from ring 0 anyway), it locks those pages in memory (with SoftGPU: 3 pages of
+DDRAW.DLL). Calls the VMM accepts are not touched; Windows 98 and ME do not get the hook.
+
+`verify/k98dx9.c` (Direct3D 9 device + Present, Direct3D 8, DirectDraw 7, DirectInput 8, D3DX 9 24-30) on Windows 95
+with SoftGPU and DirectX 9.0c gives the same results as on Windows 98 SE with SoftGPU (only the video memory size
+of each VM's card differs), 45 runs without a crash on two installs (before: DDHELP died in the first run). Open:
+DirectX 9's own DSOUND.VXD crashes Windows 95 at ring 0 when DirectSound is used (DirectX 8.0a's driver works).
+
 ## SSE on Windows 95 (optional)
 
 Windows 95 predates SSE: it never sets CR4.OSFXSR, so every SSE instruction is an invalid opcode, and its VMM saves

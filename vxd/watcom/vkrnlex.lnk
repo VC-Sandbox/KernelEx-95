@@ -7,6 +7,7 @@ file vxdmain.obj
 file patch.obj
 file patch_kernel32.obj
 file patch_ifsmgr.obj
+file patch_pagelock95.obj
 file pemanip.obj
 file vxdwraps.obj
 file kexseh_w.obj

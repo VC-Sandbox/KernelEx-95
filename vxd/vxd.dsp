@@ -115,6 +115,10 @@ SOURCE=.\patch_ifsmgr.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\patch_pagelock95.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\patch_kernel32.cpp
 # End Source File
 # Begin Source File
@@ -144,6 +148,10 @@ SOURCE=.\patch.h
 # Begin Source File
 
 SOURCE=.\patch_ifsmgr.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\patch_pagelock95.h
 # End Source File
 # Begin Source File
 

@@ -9,7 +9,7 @@ Exit code 1 if an int 20h is found anywhere else."""
 import re, subprocess, sys, os
 WDIS = os.path.join(os.environ.get('WATCOM', '/home/claude/ow'), 'binl64', 'wdis')
 WRAPPERS = ('_HeapAllocate', '_HeapFree', '_HeapGetSize', '_LinPageLock', 'Get_VMM_Version', 'Test_Sys_VM_Handle',
-            'Hook_Device_Service')
+            'Hook_Device_Service', 'Hook_Device_Service_Prev')
 bad = calls = 0
 for obj in sys.argv[1:]:
     func = '?'

@@ -67,4 +67,21 @@ bool __declspec(naked) __cdecl Hook_Device_Service(ULONG service, ULONG hookproc
 	_asm ret
 }
 
+/* Hook_Device_Service that returns the previous service procedure (esi after the call), 0 on failure */
+ULONG __declspec(naked) __cdecl Hook_Device_Service_Prev(ULONG service, ULONG hookproc)
+{
+	_asm push esi
+	_asm mov  eax, [esp+8]
+	_asm mov  esi, [esp+12]
+	VMMCall(Hook_Device_Service)
+	_asm {
+		mov  eax, esi
+		jnc  hdsp_ok
+		xor  eax, eax
+	hdsp_ok:
+		pop  esi
+		ret
+	}
+}
+
 } /* extern "C" */

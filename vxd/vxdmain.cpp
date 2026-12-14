@@ -35,6 +35,7 @@ extern "C" {
 #include "pemanip.h"
 #include "patch_kernel32.h"
 #include "patch_ifsmgr.h"
+#include "patch_pagelock95.h"
 #include "interface.h"
 #ifdef __WATCOMC__
 #include "kexseh_w.h" /* watcom port: SEH frames for __try/__except */
@@ -165,6 +166,7 @@ BOOL _stdcall VKernelEx_Begin_PM_App(HVM hVM)
 	version = Get_VMM_Version();
 	DBGPRINTF(("VMM version %08x", (DWORD) version));
 	kex_vmm_version = version; /* win95 port: selects the KERNEL32 patterns */
+	apply_pagelock95(); /* Windows 95 only: VxD-modified shared pages stay resident */
 
 	if (version >= 0x045A)
 		k32ptr = (void*) 0xBFF60000; //WINME
