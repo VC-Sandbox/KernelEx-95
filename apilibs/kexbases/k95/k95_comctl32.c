@@ -260,17 +260,20 @@ K95API("COMCTL32", HIMAGELIST, ImageList_Duplicate, 4, (HIMAGELIST himl))
 	return out;
 }
 
-/* ImageList_Read. A stream's header carries the list's flags; newer COMCTL32 versions write bit 0x1000 there
- * (Delphi 2009 and later keep such streams in their forms). Measured with verify/k98il.c for 8 colour formats:
+/* ImageList_Read. A stream's header carries the list's flags; newer COMCTL32 versions write bits 0x1000 and 0x2000
+ * there (Delphi 2009 and later keep such streams in their forms). Measured with verify/k98il.c for 8 colour formats:
  * Windows 98 SE's COMCTL32 5.80 reads 0x1000 for all of them, consuming the same bytes, except that for a list
- * without a mask it leaves the stream 2 bytes further on; Windows 95's 4.70 refuses 0x1000. Below COMCTL32 5 the
- * header goes to the installed ImageList_Read with 0x1000 cleared, through a stream that serves the changed header
- * first and the rest of the caller's stream after it. The other bits are left to the installed COMCTL32 (both
- * versions read 0x0100 and 0x0800 and refuse 0x0200, 0x0400, 0x4000 and 0x8000; 0x2000, which 5.80 reads for some
- * streams, is not emulated). A newer COMCTL32 gets the caller's stream unchanged. */
+ * without a mask it leaves the stream 2 bytes further on; it reads 0x2000 for the lists with a mask (ILC_MASK),
+ * consuming the same bytes as without it, and refuses 0x2000 without a mask. Windows 95's 4.70 refuses both. Below
+ * COMCTL32 5 the header goes to the installed ImageList_Read with 0x1000 cleared, and 0x2000 cleared when the list has
+ * a mask, through a stream that serves the changed header first and the rest of the caller's stream after it;
+ * 0x2000 without a mask stays, and 4.70 refuses it as 5.80 does. The other bits are left to the installed COMCTL32
+ * (both versions read 0x0100 and 0x0800 and refuse 0x0200, 0x0400, 0x4000 and 0x8000). A newer COMCTL32 gets the
+ * caller's stream unchanged. */
 #define K95_IL_HEADER 28              /* 'IL', version, counts, sizes, background, flags, 4 overlays */
 #define K95_IL_FLAGS 18
 #define K95_IL_NEWFLAG 0x1000
+#define K95_IL_MASKFLAG 0x2000        /* read by 5.80 only with ILC_MASK */
 
 struct k95_ilstream : public IStream
 {
@@ -371,6 +374,8 @@ K95API("COMCTL32", HIMAGELIST, ImageList_Read, 4, (LPSTREAM pstm))
 	{
 		HIMAGELIST il;
 		s.hdr[K95_IL_FLAGS + 1] &= ~(K95_IL_NEWFLAG >> 8);
+		if (s.hdr[K95_IL_FLAGS] & ILC_MASK)
+			s.hdr[K95_IL_FLAGS + 1] &= ~(K95_IL_MASKFLAG >> 8);
 		il = read(&s);
 		if (il && !(s.hdr[K95_IL_FLAGS] & ILC_MASK))
 		{
@@ -380,6 +385,9 @@ K95API("COMCTL32", HIMAGELIST, ImageList_Read, 4, (LPSTREAM pstm))
 		}
 		return il;
 	}
+	if (got == K95_IL_HEADER && s.hdr[0] == 'I' && s.hdr[1] == 'L' && (s.hdr[K95_IL_FLAGS + 1] & (K95_IL_MASKFLAG >> 8)) &&
+			(s.hdr[K95_IL_FLAGS] & ILC_MASK))
+		s.hdr[K95_IL_FLAGS + 1] &= ~(K95_IL_MASKFLAG >> 8);
 	return read(&s);
 }
 
