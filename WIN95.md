@@ -586,8 +586,9 @@ files or its own message): Foxit Reader 4.3 and PHP 4.3 (MDAC's ODBC32), Python 
 (Windows Installer 2.0), Avast 4.8, MDAC 2.8 and ALShow 1.7 (Internet Explorer 4 or later), ArtWeaver 0.5 (HTML
 Help), Eraser 5.8.8 (CRYPT32's CryptProtectData) and Shockwave 10 in Windows 98 mode (CRYPT32). AptDiff 1.1's setup
 asks for "Windows version 4.1 or later": in KernelEx's Windows 98 mode it installs and runs as on 98. K-Lite 5.9.0
-needs DirectX 9 (its ffdshow.ax imports d3d9.dll; DirectX 8.0a is the last for Windows 95): the setup asks about the
-old DirectX, then cannot register ffdshow.ax (RegSvr32 exit code 3) and stops in silent mode. Real Alternative
+needs DirectX 9 (its ffdshow.ax imports d3d9.dll): on plain 95 with DirectX 8.0a the setup asks about the old DirectX,
+then cannot register ffdshow.ax (RegSvr32 exit code 3) and stops in silent mode; with DirectX 9.0c installed as below
+it installs in its Windows XP mode as on 98, and its Codec Tweak Tool and Media Player Classic HC open. Real Alternative
 2.0.1's setup stopped at a typed default registry value, which is now emulated (above; not yet retested with that
 setup).
 
@@ -680,14 +681,27 @@ VMM was paging with no free memory - with or without KernelEx for that program. 
 llvmpipe can be used on 95 too: add the string value `GALLIUM_DRIVER` = `llvmpipe` under
 `HKEY_LOCAL_MACHINE\Software\vmdisp9x\apps\global\mesa` (SoftGPU passes the values of that key to Mesa). Then
 the same test needs under 100 MB, as on 98, and Direct3DCreate9 is 4 times faster; 10 boot-and-run cycles of
-verify/k98dx9 had no blue screen (before: 2 of 6). Without SSE95.VXD, leave the value out: llvmpipe's generated
-code can contain SSE (not tried there; Mesa itself avoids llvmpipe on 95), so softpipe stays, and DirectX 9 programs
-need enough memory for it.
+verify/k98dx9 had no blue screen (before: 2 of 6). The memory use is SoftGPU's, not Windows 95's: on Windows 98 SE
+with SoftGPU's Pentium II Wine and Mesa files and softpipe, Direct3DCreate9 also fills the memory (47 s, 100% load).
+Without SSE95.VXD, llvmpipe ran the Direct3D 9 part of verify/k98dx9 too (device, Clear, Present - a test build of
+SSE95.VXD that stays inactive); only that was tried.
+
+DirectX 9 needs SSE95.VXD on a Windows 95 machine whose CPU has SSE: DirectX 9's DSOUND.DLL asks the CPU itself
+(CPUID) whether it has SSE, not Windows, and then runs SSE instructions (verify/k98dx9 died in DSOUND.DLL with an
+invalid instruction, `movups`, with SSE95.VXD inactive). Windows 98 SE always enables SSE, so this never shows
+there; on 95 nothing but SSE95.VXD can make those instructions legal (CPUID cannot be intercepted).
 
 `verify/k98dx9.c` (Direct3D 9 device + Present, Direct3D 8, DirectDraw 7, DirectSound 8 with a played buffer,
 DirectInput 8, D3DX 9 24-30) on Windows 95 with SoftGPU and DirectX 9.0c gives the same results as on Windows 98
 SE with SoftGPU, except the video memory size and the adapter name D3D9 reports (95: "VMware SVGA 3D (WDDM)",
-98: "QEMU STD VGA PCI Adapter", with the same SoftGPU settings; not looked into yet).
+98: "QEMU STD VGA PCI Adapter", with the same SoftGPU settings). The adapter name comes from SoftGPU: its Tray3D
+hot-patches DDRAW so that Direct3D 9 goes to Wine; on 98 that patch of DDRAW's entry point is gone after boot
+(Tray3D reports the hook installed, the bytes are the original ones), so Direct3D 9 runs on Microsoft's HAL
+there; with the hook installed again 98 gives 95's lines. On 95 the patched DDRAW pages stay resident
+(`patch_pagelock95.cpp`), so SoftGPU's intended Wine path is kept. The video memory line followed the desktop
+colour depth (24 bits per pixel on the 95 machine, 32 on the 98 one); with 32 on both it is the same. SoftGPU's
+own setup writes its DWORD settings through INF lines with the type flag 0x00010001; Windows 95's 16-bit SETUPX
+stores those as 1-byte REG_BINARY values (98's as REG_DWORD) - SETUPX is outside KernelEx.
 
 ## SSE on Windows 95 (optional)
 
@@ -783,4 +797,6 @@ systems, every other 95 test log unchanged. Lines that differ: handles, process 
 few test lines that print a value next to the call that changes it - clang evaluates those arguments left to
 right, GCC (the reference builds) right to left. IsProcessorFeaturePresent gave the right answers (486: no
 CMPXCHG8B/MMX/RDTSC; Pentium MMX: all three). QEMU's 486 model has CPUID (a DX4), so the path for CPUs without
-CPUID was only checked by reading the code, not run.
+CPUID was run with test builds on Windows 95: kexbases with its EFLAGS.ID test forced to "no CPUID" (every
+IsProcessorFeaturePresent answer 0, the FPU one from the EM bit; Windows and KernelEx start and run the test
+programs) and SSE95.VXD forced the same way (the VxD stays inactive, SSE is reported missing).
