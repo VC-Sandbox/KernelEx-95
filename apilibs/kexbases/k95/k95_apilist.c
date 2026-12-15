@@ -1760,9 +1760,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[812];
-apilib_named_api k95_kept_apis[812];
-extern "C" const int k95_kept_apis_size = 812;
+extern "C" apilib_named_api k95_kept_apis[801];
+apilib_named_api k95_kept_apis[801];
+extern "C" const int k95_kept_apis_size = 801;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c

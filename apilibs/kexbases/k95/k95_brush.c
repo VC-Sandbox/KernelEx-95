@@ -479,7 +479,7 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	HBRUSH h = real_create(api, BS_PATTERN, (ULONG_PTR) bm, 0);
 	int got;
 	*err = GetLastError();
-	BOOL dib, small;
+	BOOL dib, fits8;
 	if (!bm || GetObjectType(bm) != OBJ_BITMAP)
 		return h;                                 /* 95's answer */
 	ZeroMemory(&ds, sizeof(ds));
@@ -531,8 +531,8 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	}
 	/* the real brush: from a DDB copy of the whole bitmap when it fits 8x8 - 98 SE answers for a DIB section what
 	 * 95 (and 98) answer for a DDB of its size, e.g. a 3x5 one fills white (measured) -, else of its 8x8 corner */
-	small = r.w <= 8 && r.ht <= 8;
-	if (r.sheet && (r.crop = crop_from_sheet(r.sheet, small ? r.w : 8, small ? r.ht : 8)) != NULL)
+	fits8 = r.w <= 8 && r.ht <= 8;
+	if (r.sheet && (r.crop = crop_from_sheet(r.sheet, fits8 ? r.w : 8, fits8 ? r.ht : 8)) != NULL)
 		h = real_create(api, BS_PATTERN, (ULONG_PTR) r.crop, 0);
 	if (!h)
 	{
@@ -541,7 +541,7 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	}
 	r.hatch_ours = (ULONG_PTR) r.crop;
 	r.hatch_app = (ULONG_PTR) bm;
-	r.exact = small;                              /* the real brush is all there is to it */
+	r.exact = fits8;                              /* the real brush is all there is to it */
 	pb_store(&r, h);
 	return h;
 }
