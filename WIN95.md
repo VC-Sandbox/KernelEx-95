@@ -156,7 +156,7 @@ one behaviour.
 
 | DLL | What Windows 95 gets |
 |---|---|
-| KERNEL32 | calendars (GetCalendarInfoA answers only the two-digit-year limit, as 98), EnumCalendarInfoExA, EnumDateFormatsExA, write watching (VirtualAlloc `MEM_WRITE_WATCH`; GetWriteWatch reports the committed pages of a watched region - a superset), RequestDeviceWakeup (FALSE as 98), VirtualUnlock (98's range checks; 98 locks nothing, so the pages stay as they are), DefineDosDeviceA (SUBST drives through Int 21h 71AAh, as 98 makes them), SetMessageWaitingIndicator (98's answer without ACPI: ERROR_WRITE_FAULT after the handle and count checks), plus the `common/k95imp.c` functions |
+| KERNEL32 | calendars (GetCalendarInfoA answers only the two-digit-year limit, as 98), EnumCalendarInfoExA, EnumDateFormatsExA, write watching (VirtualAlloc `MEM_WRITE_WATCH`; GetWriteWatch reports the committed pages of a watched region - a superset; exact tracking is not possible on 95, see "Not possible on 95"; `verify/k98ww.c`), RequestDeviceWakeup (FALSE as 98), VirtualUnlock (98's range checks; 98 locks nothing, so the pages stay as they are), DefineDosDeviceA (SUBST drives through Int 21h 71AAh, as 98 makes them), SetMessageWaitingIndicator (98's answer without ACPI: ERROR_WRITE_FAULT after the handle and count checks), plus the `common/k95imp.c` functions |
 | USER32 | GetTitleBarInfo, GetScrollBarInfo, GetMenuBarInfo, Get/SetMenuInfo (stored; MNS_NOTIFYBYPOS menus send WM_MENUCOMMAND with 98's parameters; other MNS_ styles are not drawn), EndMenu, GetComboBoxInfo, GetListBoxInfo, GetWindowModuleFileNameW, Register/UnregisterDeviceNotification, GetClipboardSequenceNumber (a clipboard viewer in KernelEx core counts the changes), BlockInput (a journal playback hook makes Windows ignore keyboard and mouse until BlockInput(FALSE) or the blocking thread ends; Ctrl+Alt+Del still cancels it, as on 98), message-only windows (CreateWindowExA/W with parent HWND_MESSAGE, which 95's USER rejects: the window becomes a child of a hidden per-thread root, so as on 98 - measured with `verify/k98msgw.c` - it is never visible, not enumerated and gets no broadcasts, while sent and posted messages arrive; GetParent, GetAncestor, FindWindowA and FindWindowExA - which on 98 finds them with a NULL parent - answer as 98; GetWindowLong/SetWindowLong show and take 98's top-level style (WS_CLIPSIBLINGS, WS_CAPTION unless WS_POPUP, WS_EX_WINDOWEDGE; no WS_CHILD), the size is held to the minimum tracking size as on 98, and EnumWindows, EnumThreadWindows, EnumChildWindows(desktop) and FindWindow(Ex) never show the hidden roots or, from the desktop, the windows below them (still showing them: GetWindow/GetTopWindow walks of the top-level list, GetWindowInfo's style, the CREATESTRUCT style a window gets in WM_CREATE, which is the real child style, and EnumProps, which lists the window's KexMessageWindow95 property). Opera 12 and Pixelformer need them), DrawMenuBarTemp (98's is a thunk to 16-bit USER.EXE's DRAWMENUBARTEMP; Windows 95's USER.EXE 4.00.950 exports the same function, ordinal 662, so 95 calls it the same way through QT_Thunk) |
 | GDI32 | SetMagicColors (98's is a thunk to GDI.EXE's SETMAGICCOLORS, which 95's GDI.EXE has: the same call), ColorCorrectPalette (98 corrects with GDI.EXE's ICM 2 engine, which 95 lacks; without a colour transform the palette stays as it is: the parameter checks and TRUE) |
 | ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); typed default values (below); RegNotifyChangeKeyValue (below) |
@@ -263,8 +263,30 @@ Not possible on 95:
   programs read the current fiber (17 places in 95's KERNEL32 use it; 98 moved the list to TIB+34h). The 95 TIB
   ends at 33h (FS limit), and TIB+34h..3Fh are the thread's flags, exit code and selector, so there is no free
   slot to move the list to. ConvertThreadToFiber & co. stay failing stubs - better than corrupting thunks.
-- **exact write watching** - GetWriteWatch reports every committed page of a watched region (a superset, which
-  callers handle); tracking real writes needs a page-fault hook in the VxD.
+- **exact write watching** - GetWriteWatch reports every committed page of a watched region (a superset: a
+  garbage collector only rescans more; reporting fewer pages than were written would corrupt its heap). Windows 98
+  reports exactly the written pages (`verify/k98api.c`: one byte written, count 1). Both ways for a VxD to do that
+  on 95's VMM 4.00 can lose writes, so neither is built:
+  - *PTE Dirty bits* (`_CopyPageTable` copies the page table entries, P_DIRTY included): the bit belongs to the VMM
+    pager - it is its "changed since the backing copy" mark (`_PageCommit` has a PC_DIRTY flag to set it,
+    `_PageOutDirtyPages` writes dirty pages to the swap file). A page that is paged out loses its page table entry
+    and gets a new one when it is paged back in; nothing in the DDK says the VMM carries the bit over, and the
+    pager has every reason to bring a page in clean, so a page written, paged out and read back can read as never
+    written. Clearing the bit ourselves for ResetWriteWatch is ruled out: the pager would then throw the page's
+    changes away instead of saving them. VMM 4.00 has no documented service that keeps the bit across paging and
+    no notification when it writes or discards a page.
+  - *write-protect the watched pages and catch the faults*: Windows 9x runs with CR0.WP clear, so ring-0 code writes
+    through read-only page table entries without a fault (this VxD patches KERNEL32's image, which ring 3 cannot
+    write, with a plain memcpy, and `patch_pagelock95.cpp` documents a display driver doing the same). ReadFile,
+    WriteProcessMemory and every VxD that fills a program's buffer write from ring 0 and would never be seen; a
+    caught-fault design reports fewer pages than were written. Making the pages read-only also changes what
+    VirtualQuery and the ring-0 buffer checks see.
+  `verify/k98ww.c` measures 98's behaviour in full (sizes, MEM_TOP_DOWN, reserve-then-commit, sub-ranges, small
+  arrays, resets, NULL arguments in child processes, released and decommitted pages, writes by WriteProcessMemory
+  from another process and by buffered and unbuffered ReadFile, and with the argument `page` pages written, pushed
+  to the swap file and read back) and probes the two facts above from ring 3 (ReadFile and WriteProcessMemory into a
+  PAGE_READONLY page). Its 98 log is the reference for any later attempt and for aligning the 95 answers of the
+  argument cases, which are still unmeasured on 98.
 - **AlignRects** (USER32) - 98's export is a flat thunk into 16-bit USER.EXE code that has no exported name there;
   Windows 95's USER32 has no such thunk and its USER.EXE exports nothing of that kind (unlike DRAWMENUBARTEMP), so
   there is no Microsoft function on 95 to call. It arranges the monitor rectangles of the display control panel; its rules are not documented, and only
