@@ -1,7 +1,7 @@
 /*
  *  k95stubtest - build-machine test of KernelEx-95's replacements for Windows 95's stubs (GPL v2): the probe
  *  verify/k98stub.c built around KernelEx-95's functions (apilibs/kexbases/k95/k95_stubs98.c, k95_shell32.c,
- *  k95_menubar.c) instead of the system's, run under wine. Functions that need Windows 9x itself (DefineDosDeviceA:
+ *  k95_menubar.c, k95_alignrects.c) instead of the system's, run under wine. Functions that need Windows 9x itself (DefineDosDeviceA:
  *  VWIN32's Int 21h; SetMagicColors: QT_Thunk into GDI.EXE) and the ones KernelEx-95 leaves as stubs come from wine
  *  or print "missing" (SHInvokePrinterCommandA too: it calls SHELL32 4.00's PrintersGetCommand_RunDLL, which wine
  *  has only as an aborting stub). Checks that the code runs and answers sensibly; the reference is the probe's log on 98 SE.
@@ -17,6 +17,7 @@
 #include "../apilibs/kexbases/k95/k95_stubs98.c"
 #include "../apilibs/kexbases/k95/k95_shell32.c"
 #include "../apilibs/kexbases/k95/k95_menubar.c"
+#include "../apilibs/kexbases/k95/k95_alignrects.c"
 
 static FARPROC k95_lookup(const char* dll, const char* name)
 {
@@ -25,6 +26,7 @@ static FARPROC k95_lookup(const char* dll, const char* name)
 		{ "SetMessageWaitingIndicator", (FARPROC) k95_SetMessageWaitingIndicator },
 		{ "ColorCorrectPalette", (FARPROC) k95_ColorCorrectPalette },
 		{ "DrawMenuBarTemp", (FARPROC) k95_DrawMenuBarTemp },
+		{ "AlignRects", (FARPROC) k95_AlignRects },
 		{ "LoadAlterBitmap", (FARPROC) k95_LoadAlterBitmap },
 		{ "DllInstall", (FARPROC) k95_DllInstall },
 		{ "Control_RunDLLA", (FARPROC) k95_Control_RunDLLA }, { "Control_RunDLLW", (FARPROC) k95_Control_RunDLLW },

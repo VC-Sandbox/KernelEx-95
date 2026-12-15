@@ -115,7 +115,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_kernel32_kinds[] = "ffffffsfffooooffffffffffffofffffffffffffffffffoosfss";
 
-UNIMPL_FUNC(USER32_AlignRects, 4); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_AlignRects(void) __asm__("_k95_AlignRects@16");
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
 extern "C" void k95sym_BlockInput(void) __asm__("_k95_BlockInput@4");
 extern "C" void k95sym_BroadcastSystemMessageA(void) __asm__("_BroadcastSystemMessageA@20");
@@ -180,7 +180,7 @@ UNIMPL_FUNC(USER32__SetProcessDefaultLayout, 0x01); /* as on Windows 98 */
 
 static const apilib_named_api k95_user32_named_apis[] =
 {
-	DECL_API("AlignRects", USER32_AlignRects_stub),
+	DECL_API("AlignRects", k95sym_AlignRects),
 	DECL_API("AnimateWindow", k95sym_AnimateWindow),
 	DECL_API("BlockInput", k95sym_BlockInput),
 	DECL_API("BroadcastSystemMessageA", k95sym_BroadcastSystemMessageA),
@@ -1793,7 +1793,7 @@ extern "C" const int k95_kept_apis_size = 793;
  *   KERNEL32.VirtualUnlock: k95/*.c
  *   KERNEL32.lstrcatW: k95/*.c
  *   KERNEL32.lstrcpyW: k95/*.c
- *   USER32.AlignRects: not implemented on 95
+ *   USER32.AlignRects: k95/*.c
  *   USER32.AnimateWindow: k95imp.c
  *   USER32.BlockInput: k95/*.c
  *   USER32.BroadcastSystemMessageA: k95imp.c
