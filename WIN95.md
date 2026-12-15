@@ -289,10 +289,12 @@ differed after the version line). What they showed and what changed this round:
   `GetObjectType_fix` (Gdi32/GdiObjects.c, all systems): it reads the 16-bit DC object at 98's offsets (enhmetadc
   +106h, dcFlags +0Eh) and answers OBJ_ENHMETADC whenever the word at +106h is nonzero - the only way it returns 12
   for a DC. 95's own GDI32 answer is not 12: KernelEx's FillRect pattern path asks 95's GetObjectType (dc_ok) for the
-  same DC and drew the whole pattern there (the dib8 FillRect lines match 98, measured). So the 12 is KernelEx's, from
+  same DC and drew the whole pattern there (the dib8 FillRect lines match 98, measured; dc_ok accepts OBJ_MEMDC, or
+  OBJ_DC on a raster display, so this proves "not 12", not yet "10"). So the 12 is KernelEx's, from
   98's DC layout on 95's GDI. Now on 95 GetObjectType_fix answers every 16-bit DC object (GDI_TYPE_DC) with 95's own
   GDI32 GetObjectType (other object types keep the fast path; 98/ME unchanged). Expected: 10 (reasoned: 95's
-  GetObjectType knows memory DCs; if it answered OBJ_DC the line shows 1). Every other GetObjectType in KernelEx:
+  GetObjectType knows memory DCs; if it answered OBJ_DC the line shows 1). Should 95's GDI32 answer 0 for a live
+  16-bit DC object, GetObjectType_fix answers OBJ_DC (as the old path did for a DC) and keeps the last error. Every other GetObjectType in KernelEx:
   k95_brush.c (3) and k95_stubs98.c (1) call 95's GDI32 directly; unigdi32.c (GetObjectW) uses GetObjectType_fix and
   gets the fix. Open lead, not measured: Gdi32/TextOut.c (SetWorldTransform_NT, GetTextMetricsA_NT, ExtTextOutW_new)
   reads and writes the DC's map mode and extents at 98's offsets (+84h..+94h) on 95 too; the nonzero +106h word shows

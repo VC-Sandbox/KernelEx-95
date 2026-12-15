@@ -144,7 +144,17 @@ DWORD WINAPI GetObjectType_fix( HGDIOBJ hgdiobj )
 			result = SwitchGDIObjectType( obj );
 		ReleaseWin16Lock();
 		if ( result == K95_ASK_GDI32 )
-			result = GetObjectType(hgdiobj); //win95 port: a DC (see SwitchGDIObjectType)
+		{
+			//win95 port: a DC (see SwitchGDIObjectType). Should 95's GDI32 not know a live 16-bit DC object,
+			//answer OBJ_DC as the old path did (never 0 for a DC), last error untouched
+			DWORD e = GetLastError();
+			result = GetObjectType(hgdiobj);
+			if ( !result )
+			{
+				result = OBJ_DC;
+				SetLastError(e);
+			}
+		}
 		if ( !obj )  //still, can be metafile selector
 		{
 			WORD wHandle = (WORD)hgdiobj;
