@@ -13,7 +13,8 @@
  *  paged out and in again comes back with a fresh entry. So the VxD only works on pages it has LOCKED
  *  (_LinPageLock: never paged out) and gives the bit back before unlocking:
  *    KEX_WW_LOCK     lock each page, remember its physical frame, clear the Dirty bit (invlpg drops the TLB copy);
- *    KEX_WW_HARVEST  for each locked page: atomically read and clear the Dirty bit (lock btr + invlpg) - kexbases
+ *    KEX_WW_HARVEST  for each page the caller names (those it locked): atomically read and clear the Dirty bit
+ *                    (lock btr + invlpg), only when its frame is one this VxD locked - kexbases
  *                    ORs the result into its per-region "written" bitmap, so nothing is lost between calls;
  *    KEX_WW_UNLOCK   set the Dirty bit (the pager then saves the page as if it had never been watched), unlock.
  *  Pages beyond the global cap (WW95_MAX_PAGES), pages the VMM does not lock and pages whose entry is not present
@@ -297,7 +298,7 @@ DWORD _stdcall VKernelEx_IOCTL_WW95(DWORD hDevice, PDIOCPARAMETERS lpDIOCParms)
 			|| req->count > WW95_END - req->page || lpDIOCParms->cbOutBuffer < nw * 4)
 		return ERROR_INVALID_PARAMETER;
 	in_bits = (DWORD*) (req + 1);
-	if (req->op == KEX_WW_UNLOCK && lpDIOCParms->cbInBuffer < sizeof(*req) + nw * 4)
+	if (req->op != KEX_WW_LOCK && lpDIOCParms->cbInBuffer < sizeof(*req) + nw * 4)
 		return ERROR_INVALID_PARAMETER;
 	if (req->op != KEX_WW_LOCK && req->op != KEX_WW_UNLOCK && req->op != KEX_WW_HARVEST)
 		return ERROR_INVALID_PARAMETER;
@@ -321,7 +322,11 @@ DWORD _stdcall VKernelEx_IOCTL_WW95(DWORD hDevice, PDIOCPARAMETERS lpDIOCParms)
 				set_bit(out, i, ww_unlock_page(n));
 			break;
 		default:
-			set_bit(out, i, ww_harvest_page(n));
+			/* only the pages the caller locked: a frame left in ww_slot by a process that ended without
+			 * unlocking (TerminateProcess) may be reused for a page nobody locked, whose Dirty bit belongs to
+			 * the pager alone */
+			if (in_bits[i >> 5] & (1UL << (i & 31)))
+				set_bit(out, i, ww_harvest_page(n));
 			break;
 		}
 	}

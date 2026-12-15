@@ -426,7 +426,7 @@ static BOOL ww_exact(k95_proc* p)
 }
 
 /* one VxD request on pages [first, first + n) of region w (n <= KEX_WW_MAX_COUNT); in: the pages of the bitmap
- * src (region-relative) for KEX_WW_UNLOCK; out: bitmap relative to first */
+ * src (region-relative) for KEX_WW_UNLOCK and KEX_WW_HARVEST; out: bitmap relative to first */
 static BOOL ww_call(k95_proc* p, k95_wwreg* w, DWORD op, DWORD first, DWORD n, const DWORD* src, DWORD* out)
 {
 	struct { struct kex_ww_req r; DWORD bits[KEX_WW_MAX_COUNT / 32]; } in;
@@ -497,7 +497,7 @@ static void ww_harvest(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n)
 			any = bit_get(w->lk, first + i);
 		if (any)
 		{
-			ok = ww_call(p, w, KEX_WW_HARVEST, first, c, NULL, out);
+			ok = ww_call(p, w, KEX_WW_HARVEST, first, c, w->lk, out);
 			for (i = 0 ; i < c ; i++)
 				if (bit_get(w->lk, first + i) && (!ok || bit_get(out, i)))
 					bit_set(w->wr, first + i);
@@ -554,6 +554,7 @@ typedef struct
 	ULONG_PTR max, n;
 	PVOID* out;
 	BOOL out_ok;
+	DWORD out_pg;                                        /* page of the last array byte checked */
 } ww_scan_ctx;
 
 static BOOL ww_scan_run(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n, void* v)
@@ -571,10 +572,15 @@ static BOOL ww_scan_run(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n, void* v
 		if (c->out)
 		{
 			PVOID* slot = c->out + c->n;
+			DWORD pg = ((DWORD) slot + sizeof(PVOID) - 1) >> 12;
 			/* 98 returns 0 and the count also for an array it cannot write (lpAddresses 00000010): check each
-			 * page of the array once, store only where it can be written */
-			if (!c->n || !((DWORD) slot & 0xfff))
+			 * page of the array once (also an unaligned slot that reaches into the next page), store only where
+			 * it can be written */
+			if (!c->n || pg != c->out_pg)
+			{
 				c->out_ok = !IsBadWritePtr(slot, sizeof(PVOID));
+				c->out_pg = pg;
+			}
 			if (c->out_ok)
 				*slot = w->base + i * 0x1000;
 		}
@@ -806,6 +812,7 @@ static UINT ww_get(DWORD dwFlags, PVOID lpBaseAddress, SIZE_T dwRegionSize, PVOI
 	c.n = 0;
 	c.out = lpAddresses;
 	c.out_ok = FALSE;
+	c.out_pg = 0;
 	if (kind == 0 && dwRegionSize && (p = k95_peek_proc()) && p->ww_count)
 	{
 		EnterCriticalSection(&p->cs);
@@ -833,6 +840,7 @@ static UINT ww_reset(LPVOID lpBaseAddress, SIZE_T dwRegionSize)
 	c.n = 0;
 	c.out = NULL;
 	c.out_ok = FALSE;
+	c.out_pg = 0;
 	if ((p = k95_peek_proc()) && p->ww_count)
 	{
 		EnterCriticalSection(&p->cs);

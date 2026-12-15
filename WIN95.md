@@ -290,8 +290,9 @@ the flag, so kexbases reserves without it, remembers the region and asks the VxD
   as changed, as if it had never been watched.
 
 The Dirty bit is the pager's too ("changed since the swap file copy"); the VxD only ever clears it on pages it
-holds locked (it keeps their physical frame numbers and refuses others), and gives it back before unlocking, so the
-pager never loses a change. Up to 16 MB (4096 pages, `WW95_MAX_PAGES` in `vxd/ww95.cpp`) are locked for all
+holds locked (it keeps their physical frame numbers and refuses others; kexbases names in every harvest and unlock
+only the pages it locked, so a frame left behind by a process that ended without unlocking is never touched when it
+is reused for another page), and gives it back before unlocking, so the pager never loses a change. Up to 16 MB (4096 pages, `WW95_MAX_PAGES` in `vxd/ww95.cpp`) are locked for all
 processes together. A committed page of a watched region that is not locked - beyond that cap, committed by a module
 KernelEx does not serve, or on a system where the VxD's page table access is refused (below) - counts as written on
 every call and is never reset: the safe superset, which a garbage collector survives (it only rescans more).
@@ -313,7 +314,9 @@ over the same tail succeeds on 98).
 
 Limits, not yet measured on 95 (k98ww reports them): writes that do not go through the page's own page table entry
 (a ring-0 alias mapping, bus-master DMA) are seen only if Windows marks the page dirty afterwards, as it must for the
-pager anyway; a page made PAGE_NOACCESS (entry not present) counts as written; two threads committing the same page
+pager anyway; a page made PAGE_NOACCESS (entry not present) counts as written, and if its region is released or decommitted in
+that state the VxD cannot reach its entry, so it keeps the lock rather than unlock a page whose Dirty bit it cannot
+give back (k98ww's PAGE_NOACCESS probe lines show what 95 does); two threads committing the same page
 at the same moment, one writing before the other's commit returns, can lose that write; a process ended by
 TerminateProcess keeps its pages locked and counted against the cap until the system restarts (k98ww's `[probes:
 watched memory left allocated ...]` lines show the count), and whether the VMM frees locked pages of an ended process

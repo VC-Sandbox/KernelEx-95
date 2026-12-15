@@ -604,6 +604,33 @@ static void test_exits(void)
 	after = probe_vxd("after TerminateProcess");
 	if (before >= 0 && after >= 0)
 		PROBE("pages still locked after TerminateProcess: %ld (no DLL_PROCESS_DETACH: kept until restart)", after - before);
+	/* a page made PAGE_NOACCESS (on 95 its page table entry may not be present): what is reported, and whether
+	 * VKRNLEX can give its lock back when the region is released in that state */
+	{
+		BYTE* p = walloc("watched, page 1 to be made PAGE_NOACCESS", NULL, 0x4000,
+				MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+		DWORD old = 0;
+		BOOL vp;
+		if (p)
+		{
+			before = probe_vxd("before the PAGE_NOACCESS region is released");
+			p[0x1000] = 1;
+			gww("page 1 written, reset", WRITE_WATCH_FLAG_RESET, p, p, 0x4000, MAXADDR);
+			vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+			VAL("VirtualProtect(page 1, NOACCESS) = %d old %lx", vp, old);
+			gww("page 1 not written since the reset, now PAGE_NOACCESS", 0, p, p, 0x4000, MAXADDR);
+			vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_READWRITE, &old);
+			VAL("VirtualProtect(page 1, RW) = %d old %lx", vp, old);
+			gww("page 1 readable again, not written", 0, p, p, 0x4000, MAXADDR);
+			p[0x1000] = 2;
+			vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+			gww("page 1 written, then PAGE_NOACCESS", 0, p, p, 0x4000, MAXADDR);
+			VAL("release with page 1 PAGE_NOACCESS = %d", VirtualFree(p, 0, MEM_RELEASE));
+			after = probe_vxd("after the PAGE_NOACCESS region was released");
+			if (before >= 0 && after >= 0)
+				PROBE("pages still locked after releasing a region with a PAGE_NOACCESS page: %ld", after - before);
+		}
+	}
 }
 
 /* pages written, then pushed to the swap file by writing more memory than the machine has, then read back:
