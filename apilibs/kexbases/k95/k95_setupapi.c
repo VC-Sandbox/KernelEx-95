@@ -4,8 +4,9 @@
  *  SETUPAPI functions for Windows 95 (see k95.h). Windows 95 has no SETUPAPI.DLL; KernelEx-95 serves its own
  *  (aux95/setupapi) while none is installed. Some of Microsoft's updates for Windows 95 install SETUPAPI 4.00,
  *  which lacks functions Windows 98 SE's has. The generated table fills in those it lacks (failing stubs, as
- *  aux95 has them, since Windows 95 has no device interfaces); these two are real in aux95 and are mapped onto
- *  4.00's SetupDiGetClassDevsA here. fill_apitable() drops both while the installed SETUPAPI has them itself.
+ *  aux95 has them, since Windows 95 has no device interfaces); SetupDiGetClassDevsExA is real in aux95 and is
+ *  mapped onto 4.00's SetupDiGetClassDevsA here (SetupDiGetClassDevsExW is a stub on Windows 98 SE, as in aux95).
+ *  fill_apitable() drops it while the installed SETUPAPI has it itself.
  */
 
 #include "k95.h"
@@ -93,18 +94,4 @@ K95API("SETUPAPI", HANDLE, SetupDiGetClassDevsExA, 24, (const GUID* ClassGuid, L
 		DWORD Flags, LPCSTR MachineName, PVOID Reserved))
 {
 	return class_devs_ex(ClassGuid, Enumerator, hwndParent, Flags, MachineName, Reserved);
-}
-
-K95API("SETUPAPI", HANDLE, SetupDiGetClassDevsExW, 24, (const GUID* ClassGuid, LPCWSTR Enumerator, HWND hwndParent,
-		DWORD Flags, LPCWSTR MachineName, PVOID Reserved))
-{
-	char e[MAX_PATH], m[MAX_PATH + 8];
-	if (Enumerator && !WideCharToMultiByte(CP_ACP, 0, Enumerator, -1, e, sizeof(e), NULL, NULL))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return INVALID_HANDLE_VALUE;
-	}
-	if (MachineName && !WideCharToMultiByte(CP_ACP, 0, MachineName, -1, m, sizeof(m), NULL, NULL))
-		m[sizeof(m) - 1] = 0;           /* a longer name: still a name, CM_Connect_MachineA refuses it */
-	return class_devs_ex(ClassGuid, Enumerator ? e : NULL, hwndParent, Flags, MachineName ? m : NULL, Reserved);
 }

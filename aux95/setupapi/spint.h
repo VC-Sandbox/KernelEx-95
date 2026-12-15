@@ -32,7 +32,7 @@ DWORD multi_len(const char* s);           /* characters including the final zero
 char* multi_w2a(LPCWSTR w);
 
 /* INF files as parsed */
-typedef struct { char* key; int nfields; char** fields; } inf_line;
+typedef struct { char* key; int nfields; char** fields; int file; } inf_line;   /* file: index in files */
 typedef struct { char* name; int n, cap; inf_line* lines; } inf_section;
 typedef struct inf_file
 {
@@ -42,6 +42,7 @@ typedef struct inf_file
 	char* path;                     /* the first file's full path */
 	int nfiles;                     /* 1 + the files appended */
 	char** files;
+	struct inf_sub** subs;          /* per appended file: the handle its contexts carry as CurrentInf */
 	DWORD style;                    /* INF_STYLE_WIN4 or INF_STYLE_OLDNT */
 	struct dirid { DWORD id; char* path; } *dirids;   /* SetupSetDirectoryId */
 	int ndirids;

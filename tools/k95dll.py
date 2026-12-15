@@ -29,7 +29,7 @@ FAIL = {
     'STI':      ('0x80004001', None),                  # E_NOTIMPL (DllRegisterServer, DllUnregisterServer)
     'STREAMCI': ('0', 'ERROR_CALL_NOT_IMPLEMENTED'),   # all four exports are implemented
 }
-# argument counts the import libraries lack, measured by calling Windows 98 SE's DLL (16 zero arguments pushed,
+# argument counts the import libraries lack (or have wrong), measured by calling Windows 98 SE's DLL (16 zero arguments pushed,
 # the stack pointer compared before and after the call; SETUPAPI 5.00.1671.1)
 MEASURED = {
     'SETUPAPI': {'AcquireSCMLock': 2, 'AddMiniIconToList': 2, 'AddTagToGroupOrderListEntry': 3, 'AppendStringToMultiSz': 6,
@@ -47,14 +47,26 @@ MEASURED = {
                  'StringTableSetExtraData': 4, 'StringTableStringFromId': 2, 'StringTableTrim': 1, 'TakeOwnershipOfFile': 1,
                  'UnmapAndCloseFile': 3, 'pSetupDiGetDeviceInfoContext': 3, 'pSetupDiSetDeviceInfoContext': 3,
                  'pSetupDirectoryIdToPath': 5, 'pSetupGetOsLoaderDriveAndPath': 4, 'pSetupGetVersionDatum': 2,
-                 'pSetupSetSystemSourcePath': 1},
+                 'pSetupSetSystemSourcePath': 1,
+                 'SetupDiGetClassDevsExW': 6},          # 6 on 98 SE (the import library's 7 came with Windows 2000)
 }
 OVERRIDE = {
     'HID': [(r'^HidP_', '0xC0110020', None)],          # HIDP_STATUS_NOT_IMPLEMENTED
     'SETUPAPI': [(r'^(SetupDiGetClassDevs|SetupDiCreateDeviceInfoList|SetupOpenInfFile|SetupOpenAppendInfFile|'
                   r'SetupOpenMasterInf|SetupOpenFileQueue|SetupDiOpenClassRegKey|SetupDiOpenDevRegKey|'
                   r'SetupDiCreateDevRegKey|SetupDiOpenDeviceInterfaceRegKey|SetupInitDefaultQueueCallback|'
-                  r'SetupDiGetClassImageList)', '(DWORD) -1', 'ERROR_CALL_NOT_IMPLEMENTED')],
+                  r'SetupDiGetClassImageList)', '(DWORD) -1', 'ERROR_CALL_NOT_IMPLEMENTED'),
+                 # Windows 98 SE's W exports are stubs too, except InstallHinfSectionW, SetupFreeSourceListW and
+                 # SetupLogErrorW: what each returns was measured by calling 98 SE's DLL (16 zero arguments, also
+                 # valid ones for some - the same answer): FALSE/NULL with ERROR_CALL_NOT_IMPLEMENTED, except these
+                 (r'^(SetupDiCreateDeviceInfoListExW|SetupOpenAppendInfFileW|SetupDiOpenClassRegKeyExW|'
+                  r'SetupDiGetClassImageListExW)$', '0', 'ERROR_CALL_NOT_IMPLEMENTED'),
+                 (r'^(SetupDiCreateDevRegKeyW|SetupDiCreateDeviceInterfaceRegKeyW|SetupDiGetClassDevsExW|'
+                  r'SetupDiGetClassDevsW|SetupGetLineCountW|SetupInitializeFileLogW|SetupOpenInfFileW)$',
+                  '(DWORD) -1', 'ERROR_CALL_NOT_IMPLEMENTED'),
+                 (r'^(SetupCopyErrorW|SetupDeleteErrorW|SetupPromptForDiskW|SetupRenameErrorW)$', '1',  # DPROMPT_CANCEL
+                  'ERROR_CALL_NOT_IMPLEMENTED'),
+                 (r'^(SetupDecompressOrCopyFileW|SetupGetFileCompressionInfoW)$', 'ERROR_CALL_NOT_IMPLEMENTED', None)],
     'OLEACC': [(r'^(GetRoleText|GetStateText|GetOleaccVersionInfo)', '0', None)],
     'POWRPROF': [(r'^CallNtPowerInformation$', '0xC0000002', None)],   # STATUS_NOT_IMPLEMENTED
 }
@@ -106,7 +118,7 @@ def main():
         m = re.match(r'^_(\w+)@(\d+)$', fn)
         if fn not in sizes and m:
             sizes[fn] = int(m.group(2))                 # a decorated export name carries its argument size
-        if fn not in sizes and fn in MEASURED.get(name, {}):
+        if fn in MEASURED.get(name, {}):              # a measured count wins over the import library's
             sizes[fn] = 4 * MEASURED[name][fn]
         if fn not in sizes:
             missing.append(fn)

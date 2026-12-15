@@ -475,9 +475,11 @@ X95 CONFIGRET WINAPI x95_CM_Open_DevNode_Key(DEVINST dn, REGSAM samDesired, ULON
 
 /******************************** misc ********************************/
 
+/* Windows 98 SE's CFGMGR32 answers 0x040B (measured); Windows 95's Configuration Manager is 4.00, but programs are
+   to see 98 SE's answer */
 X95 WORD WINAPI x95_CM_Get_Version(void)
 {
-	return 0x0400;
+	return 0x040B;
 }
 
 /* Windows 98 SE's CFGMGR32 has no remote access: CM_Connect_MachineA/W and CM_Disconnect_Machine answer every call

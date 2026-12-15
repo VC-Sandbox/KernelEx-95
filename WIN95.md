@@ -80,9 +80,9 @@ it). Only K95API functions that deliberately replace Windows 95's own (the gener
 DLL exports the same name - CreateWindowExA, GetParent, CryptReleaseContext, ...) always stay. SETUPAPI and
 CFGMGR32 get tables too, for when Microsoft's copies are installed: those lack the device-interface functions
 (SetupDiEnumDeviceInterfaces, CM_Get_Device_Interface_List, ...), so USBView did not load; the fill-ins fail
-(generated from the aux95 stubs of the time; `tools/k95gen.py` has not been rerun since aux95 SETUPAPI implemented
-more), and SetupDiGetClassDevsExA/W - 6 arguments, as Windows 98 SE exports them - use 4.00's SetupDiGetClassDevsA,
-a machine name going to CM_Connect_MachineA as in aux95. While no such DLL is installed,
+(generated from the aux95 stubs; regenerated 2026-12-15, so the W fill-ins are Windows 98 SE's stubs as in aux95),
+and SetupDiGetClassDevsExA - 6 arguments, as Windows 98 SE exports it - uses 4.00's SetupDiGetClassDevsA, a machine
+name going to CM_Connect_MachineA as in aux95 (SetupDiGetClassDevsExW is a stub, as on 98 SE). While no such DLL is installed,
 the aux95 copy serves every name and the table is dropped.
 A third kind of entry replaces a function Windows 95's DLL exports only as a "not implemented" stub (VirtualUnlock,
 DefineDosDeviceA, RegNotifyChangeKeyValue, SHELL32's icon helpers and RealShellExecute*): kexbases checks the
@@ -631,10 +631,12 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     (RemoteMachineName[MAX_COMPUTERNAME_LENGTH + 3]) - the only cbSize its SetupDiGetDeviceInfoListDetailA accepts,
     so also here (60 for W);
   - adding to existing sets: SetupDiOpenDeviceInfo (a present device by instance ID, any case; the element already
-    there is returned; ERROR_CLASS_MISMATCH into a set of another class), SetupDiCreateDeviceInfo (DICD_GENERATE_ID
-    -> ROOT\<name>\<first free 4-digit instance>; the device key is created under `HKLM\Enum` with ClassGUID, Class
-    and DeviceDesc, and removed with its driver key when the set is destroyed unless SetupDiRegisterDeviceInfo
-    registered it), SetupDiDeleteDeviceInfo, SetupDiGetDeviceInfoListDetail, install parameters, class install
+    there is returned; ERROR_CLASS_MISMATCH into a set of another class; NULL and "" name the root of the device
+    tree - ERROR_CLASS_MISMATCH in a set of a class, as on 98 SE), SetupDiCreateDeviceInfo (an explicit new ID: the
+    device key is created under `HKLM\Enum` with ClassGUID, Class and DeviceDesc, and removed with its driver key
+    when the set is destroyed unless SetupDiRegisterDeviceInfo registered it; DICD_GENERATE_ID fails with
+    ERROR_INVALID_DATA and an existing device's ID is accepted, as on 98 SE - see the k98dev round below),
+    SetupDiDeleteDeviceInfo, SetupDiGetDeviceInfoListDetail, install parameters, class install
     parameters, the selected device, SetupDiSetDeviceRegistryProperty (Windows 9x form: ID lists comma-separated),
     SetupDiCreateDevRegKey (device key, or a new Services\Class\<class>\NNNN driver key; an INF section's
     AddReg/DelReg with HKR = the key), hardware profiles (IDConfigDB FriendlyName<NNNN>), SetupDiInstallClass
@@ -642,17 +644,17 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     functions find none (ERROR_NO_MORE_ITEMS, ERROR_NO_SUCH_DEVICE_INTERFACE). (SetupDiGetClassDevsEx cannot add to
     a set on 98 SE: it has no such parameter.) Not measured against 98 SE (its device functions need its own
     CFGMGR32 and Configuration Manager);
-  - INF and files: SetupOpenAppendInfFile (LayoutFile= with NULL), %dirid% substitution with the Windows 9x
-    directory IDs (10 Windows, 11 SYSTEM, 12 IOSUBSYS, 13 COMMAND, 17 INF, ..., 16384+CSIDL), SetupGetTargetPath,
+  - INF and files: SetupOpenAppendInfFile (LayoutFile= with NULL), %dirid% substitution with Windows 98 SE's
+    directory IDs (see the k98dev round below), SetupGetTargetPath,
     SetupSetDirectoryId(Ex), SetupGetSourceFileLocation/Info/FileSize, SetupGetInfInformation and the
-    SetupQueryInf*Information functions, SetupGetInfFileList, SetupGetMultiSzFieldW, SetupGetFileCompressionInfo,
+    SetupQueryInf*Information functions, SetupGetInfFileList, SetupGetFileCompressionInfo,
     SetupDecompressOrCopyFile (SZDD expanded here, cabinets through CABINET.DLL), SetupIterateCabinet, file
     queues (copy/delete/rename, sections, commit with every notification in the order deletes, renames, copies,
     scan; a file in use is replaced at the next start through WININIT.INI), the default queue callback and its
     prompts (own English message boxes), SetupInstallFromInfSection (CopyFiles, DelFiles, RenFiles, AddReg,
     DelReg, UpdateInis, RegisterDlls, UnregisterDlls), SetupInstallFilesFromInfSection, SetupInstallFile(Ex),
-    InstallHinfSection, SetupInstallServicesFromInfSection (a section with AddService/DelService fails with
-    ERROR_CALL_NOT_IMPLEMENTED: 9x has no service manager), SetupPromptReboot, disk space lists, source lists,
+    InstallHinfSection, SetupInstallServicesFromInfSection (a section with a valid AddService line or a DelService
+    line fails with ERROR_CALL_NOT_IMPLEMENTED: 9x has no service manager), SetupPromptReboot, disk space lists, source lists,
     SetupOpenLog/SetupLogError, SetupOpenMasterInf, IsUserAdmin/DoesUserHavePrivilege (TRUE), MyMalloc/MyFree/
     MyRealloc. Measured against 98 SE and matched: the error codes for NULL handles where both of wine's
     version settings agree (SetupGetLineText, SetupFindFirstLine with no context, SetupGetSourceFileLocation/Info,
@@ -698,22 +700,68 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   - SetupSetPlatformPathOverride (TRUE, 9x has one platform), SetupGetInfSections (lower-case section names; 98 SE
     lists them in an order of its own, this DLL in file order), pSetupGuidFromString, pSetupStringFromGuid,
     pSetupMakeSurePathExists, pSetupGetField, UnicodeToMultiByte, MultiByteToUnicode (all ANSI, as on 98 SE).
-  Known differences: Windows 98 SE's SETUPAPI is an ANSI DLL whose W exports are stubs (104 of its 107 answer
-  ERROR_CALL_NOT_IMPLEMENTED whatever the arguments; `verify/k98dev.c` logs four with valid arguments); KernelEx's
-  implements them, as it did before - a deliberate superset, to be decided separately. 98 SE crashes on a NULL queue in
-  SetupQueueDelete/Rename/DeleteSection, SetupCommitFileQueue and SetupCloseFileQueue; these fail cleanly here.
-  Measured under wine and not followed (yet): (1) directory IDs - 98 SE's SETUPAPI does not use the Windows 9x
-  SETUPX IDs this DLL uses (12 IOSUBSYS, 13 COMMAND, 22 VMM32, 16384+CSIDL): it gave <system>\DRIVERS for 12,
-  <system>\unknown for 13, 22, 16384+CSIDL and any unknown ID (TRUE), lower-case help, fonts, viewers, color, and
-  <system>\spool, <system>\spool\drivers\win40, <system>\spool\prtprocs\win40 for 51, 52, 55, <Windows>\system
-  for 50, the user profile for 53. Which base directory it uses on a real 98 (GetSystemDirectory = SYSTEM, or
-  SYSTEM32) cannot be told under wine (both are system32 there, and the DLL builds its table when it loads), so
-  nothing was changed: `verify/k98dev.c` logs these lines (SetupGetTargetPathA(Dnn)) for a run on real 98 SE.
-  (2) After SetupOpenAppendInfFile, 98 SE's contexts for lines of an appended file carry that file as CurrentInf
-  and the line number within it; this DLL joins the lines into one list (same Inf, running line numbers) - the
-  lines, counts, texts and lookups are the same, only the INFCONTEXT fields differ. (3) SP_INF_INFORMATION's
-  VersionData is laid out differently (98 SE needs about 20% more bytes); its contents are only read through
-  SetupQueryInf*Information, which answer the same.
+  - the k98dev round on real systems (2026-12-15; `verify/k98dev.c` run on a pristine 98 SE, KernelEx off for the
+    probe, and on plain 95 with KernelEx; on 98 SE it stopped in the file part, see below). Followed since, measured
+    on real 98 SE unless marked "wine" (Windows 98 SE's own SETUPAPI called under wine, version win98, as a black
+    box): (1) the W exports are stubs, as in 98 SE's ANSI DLL - KernelEx's own W implementations (a superset until
+    now) are gone. Each stub returns what 98 SE's returns (wine, 16 zero arguments; the 4 probe lines with valid
+    arguments on real 98 SE agree): FALSE/NULL with ERROR_CALL_NOT_IMPLEMENTED; INVALID_HANDLE_VALUE for
+    SetupDiGetClassDevs(Ex)W, SetupDiCreateDevRegKeyW, SetupDiCreateDeviceInterfaceRegKeyW, SetupOpenInfFileW,
+    SetupInitializeFileLogW and -1 for SetupGetLineCountW; 1 (DPROMPT_CANCEL) for SetupPromptForDiskW and
+    SetupCopy/Delete/RenameErrorW; ERROR_CALL_NOT_IMPLEMENTED as the return value (last error untouched) for
+    SetupDecompressOrCopyFileW and SetupGetFileCompressionInfoW. InstallHinfSectionW, SetupFreeSourceListW and
+    SetupLogErrorW are real on 98 SE and stay. (2) Directory IDs: 98 SE's SETUPAPI does not use the SETUPX IDs of
+    Windows 9x: 12 is SYSTEM\DRIVERS; 18 help, 20 fonts, 21 SYSTEM\viewers, 23 SYSTEM\color, 51 SYSTEM\spool (lower
+    case); 50 <Windows>\system; 52 the spooler's printer driver folder (SYSTEM on 98 SE; wine: its spool folder) and
+    55 its print processor folder (wine); 53 %USERPROFILE%, ERROR_ENVVAR_NOT_FOUND without one (98 SE has none);
+    13, 22, 99, 16384+CSIDL and every other unknown ID give SYSTEM\unknown (16, 19, 26, 28, 16384 too: wine).
+    (3) Directory ID 1 (and the default source root of an INF): an INF in the Windows folder or below has the
+    system's setup source (HKLM\...\Setup SourcePath, without its trailing backslash; "A:\" when unset - wine),
+    any other INF its own folder (wine: C:\windowsx\temp gives the INF folder, C:\windows\a\b the source); the
+    real 98 SE answered C:\WINCD for an INF in C:\WINDOWS\TEMP. (4) Contexts of an appended INF's lines carry
+    that file as CurrentInf (a handle of its own, accepted by every function taking a context) and the line's
+    number within that file's part of the section (98 SE: "line 0, same Inf 0" for the first appended line).
+    (5) SP_INF_INFORMATION's VersionData in 98 SE's layout (wine, buffers read back): per INF a 24-byte header
+    (offset of the next entry from the structure's start, 0 in the last; the INF's last write time; WORD number
+    of [Version] pairs; WORD path length with NUL; DWORD strings length; DWORD entry length), the path, then
+    key\0value\0 pairs - the sizes now match 98 SE's (99 bytes for the probe's INF on 98 SE). SetupGetInfInformation
+    by file name leaves NO_ERROR for both styles (wine left ERROR_LINE_NOT_FOUND for OLDNT files: a wine effect).
+    (6) SetupDiGetClassDescription(Ex) with no class succeeds (what it returns is not known yet: the root class
+    key's default value here, "" without one; the probe prints it now). (7) SetupDiOpenDeviceInfo with NULL or
+    "": ERROR_CLASS_MISMATCH in a set of a class. (8) SetupDiSetDeviceInstallParams refuses DI_NOVCP without a
+    FileQueue (FALSE; the last error is left - the old probe line showed a stale 0; the probe sets 0xdead now).
+    (9) SetupDiCreateDeviceInfo: DICD_GENERATE_ID fails with ERROR_INVALID_DATA, measured with "K98DEVTEST" and
+    with "BAD\NAME" (98 SE leaves an empty Enum\ROOT\<name> key behind, which its Plug and Play then offered to the
+    Add New Hardware wizard - not copied); the ID of an existing (started) device is accepted (98 SE then removed
+    that device when the set was destroyed - its Plug and Play installed SWENUM again; here an existing device's
+    element is that device and is never removed; a registry-only device gets an element over its key, also kept:
+    reasoned, the probe measures that case now). (10) SetupDiGetHwProfileFriendlyName(Ex) of a profile that is not
+    there: ERROR_INVALID_DATA. (11) CM_Get_Version answers 0x040B. (12) File queues (wine, the real 98 SE agrees
+    where it got): copies go by source media (description, tag file, source root) in the order of each medium's
+    first copy, also in SetupScanFileQueue; SPFILENOTIFY_NEEDMEDIA comes before a medium's first copy whether the
+    file is there or not (tag file in lower case, NULL description/tag when none), FILEOP_SKIP skips that copy
+    without STARTCOPY and the next copy of the medium asks again; STARTCOPY/ENDCOPY name the file actually read
+    (B.TX_ when only the compressed one is there); SP_COPY_NOOVERWRITE with the target there sends
+    SPFILENOTIFY_TARGETEXISTS (TRUE: replace); a STARTQUEUE answered with FALSE still gets ENDQUEUE. (13) The
+    default queue callback answers STARTQUEUE with FALSE for the owner INVALID_HANDLE_VALUE (wine: 98 SE cannot make
+    its progress window; its ENDQUEUE then waits for messages forever - the probe's hang). (14)
+    SetupInstallFromInfSection takes only the flags 0x0006001F (98 SE's SPINST_ALL 0x1F, LOGCONFIG_IS_FORCED,
+    LOGCONFIGS_ARE_OVERRIDES); others - the 0x3FF of later headers too - fail with ERROR_INVALID_FLAGS (wine).
+    (15) SetupInstallServicesFromInfSection checks an AddService line first (wine): no install section named -
+    ERROR_INVALID_PARAMETER, a missing one or one without ServiceType/StartType/ErrorControl/ServiceBinary -
+    ERROR_BAD_SERVICE_INSTALLSECT (only a section with none of them was measured). (16) Disk space lists name
+    drives in lower case ("c:", wine).
+    Machine state, not differences: the device tree and counts, the spelling of the System class key (98 SE
+    answered "SYSTEM" for the System class: the probe now prints the Services\Class key's own spelling, which this
+    DLL returns), the setup source path behind directory ID 1. Kept different on purpose: a NULL callback for
+    SetupInstallFromInfSection with SPINST_FILES (98 SE calls it and crashes, wine; here ERROR_INVALID_PARAMETER);
+    98 SE crashes on a NULL queue in SetupQueueDelete/Rename/DeleteSection, SetupCommitFileQueue and
+    SetupCloseFileQueue (these fail cleanly here); the empty key and the device removal of (9). Not followed yet,
+    seen only under wine, waiting for the next 98 SE run: SetupInstallFile without an INF (wine: ERROR_FILE_NOT_FOUND
+    for a plain file, ERROR_LINE_NOT_FOUND for B.TXT with only B.TX_ there), SetupDiInstallClass and
+    SetupDiOpenDeviceInterface (wine answers depend on aux95 CFGMGR32 under it), the NULL-context error codes of
+    SetupGetFieldCount/StringField/IntField, the number of oem<n>.inf files left by the SetupCopyOEMInf part (wine:
+    one of the two is gone at the end; not reproduced with the same calls alone).
   Still stubs (ERROR_CALL_NOT_IMPLEMENTED): driver lists and driver selection (SetupDiBuildDriverInfoList & co.,
   no INF search), SetupDiCallClassInstaller and the class installer/wizard/property sheet functions, class icons
   and image lists (98 SE's come from its own resources), removing/changing devices (SetupDiRemoveDevice,
@@ -872,7 +920,7 @@ with this build:
 | `verify/k98aux.c` (the DLLs 95 lacks) | all load | all load (KernelEx's aux95 DLLs) |
 | `verify/k98iph.c` (IPHLPAPI) | reference | the same tables and parameters; interface numbers are each stack's own |
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
-| `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. The sections added since (machine names, argument counts, adding to sets, more INF, files and queues, argument checks, file logs, SetupCopyOEMInf, helpers) are not yet run on 98 or 95. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
+| `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98cab.c` new parts (FCI with LZX/Quantum: layout and files; LZX/Quantum cabinets from KernelEx's FCI extracted by FDI, also with a Quantum memory outside 10..21; FDITruncateCabinet with every file callback logged; `k98cab qbad 0..3`) | not run yet | not run yet (under Wine with the aux95 DLL: every file extracted with the expected CRC; `qbad` 0..3 FCIERR_MCI_FAIL) |
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |

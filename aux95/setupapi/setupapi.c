@@ -423,28 +423,12 @@ X95 BOOL WINAPI x95_SetupDiClassNameFromGuidA(const GUID* ClassGuid, PSTR ClassN
 	return class_name_from_guid(ClassGuid, kn, sizeof(kn), NULL) && out_a(kn, ClassName, ClassNameSize, RequiredSize);
 }
 
-X95 BOOL WINAPI x95_SetupDiClassNameFromGuidW(const GUID* ClassGuid, PWSTR ClassName, DWORD ClassNameSize, PDWORD RequiredSize)
-{
-	char kn[64];
-	return class_name_from_guid(ClassGuid, kn, sizeof(kn), NULL) && out_w(kn, ClassName, ClassNameSize, RequiredSize);
-}
-
 X95 BOOL WINAPI x95_SetupDiClassNameFromGuidExA(const GUID* ClassGuid, PSTR ClassName, DWORD ClassNameSize, PDWORD RequiredSize,
 		PCSTR MachineName, PVOID Reserved)
 {
 	char kn[64];
 	return reserved_ok(Reserved) && class_name_from_guid(ClassGuid, kn, sizeof(kn), MachineName)
 			&& out_a(kn, ClassName, ClassNameSize, RequiredSize);
-}
-
-X95 BOOL WINAPI x95_SetupDiClassNameFromGuidExW(const GUID* ClassGuid, PWSTR ClassName, DWORD ClassNameSize, PDWORD RequiredSize,
-		PCWSTR MachineName, PVOID Reserved)
-{
-	char kn[64], *m = w2a(MachineName);
-	BOOL r = reserved_ok(Reserved) && class_name_from_guid(ClassGuid, kn, sizeof(kn), m)
-			&& out_w(kn, ClassName, ClassNameSize, RequiredSize);
-	xfree(m);
-	return r;
 }
 
 X95 BOOL WINAPI x95_SetupDiClassGuidsFromNameA(PCSTR ClassName, LPGUID ClassGuidList, DWORD ClassGuidListSize, PDWORD RequiredSize)
@@ -469,14 +453,6 @@ X95 BOOL WINAPI x95_SetupDiClassGuidsFromNameA(PCSTR ClassName, LPGUID ClassGuid
 	return TRUE;
 }
 
-X95 BOOL WINAPI x95_SetupDiClassGuidsFromNameW(PCWSTR ClassName, LPGUID ClassGuidList, DWORD ClassGuidListSize, PDWORD RequiredSize)
-{
-	char* a = w2a(ClassName);
-	BOOL r = x95_SetupDiClassGuidsFromNameA(a, ClassGuidList, ClassGuidListSize, RequiredSize);
-	xfree(a);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupDiClassGuidsFromNameExA(PCSTR ClassName, LPGUID ClassGuidList, DWORD ClassGuidListSize,
 		PDWORD RequiredSize, PCSTR MachineName, PVOID Reserved)
 {
@@ -488,24 +464,6 @@ X95 BOOL WINAPI x95_SetupDiClassGuidsFromNameExA(PCSTR ClassName, LPGUID ClassGu
 		return FALSE;
 	}
 	return check_machine(MachineName) && x95_SetupDiClassGuidsFromNameA(ClassName, ClassGuidList, ClassGuidListSize, RequiredSize);
-}
-
-X95 BOOL WINAPI x95_SetupDiClassGuidsFromNameExW(PCWSTR ClassName, LPGUID ClassGuidList, DWORD ClassGuidListSize,
-		PDWORD RequiredSize, PCWSTR MachineName, PVOID Reserved)
-{
-	char* m;
-	BOOL r;
-	if (!reserved_ok(Reserved))
-		return FALSE;
-	if (!ClassName)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	m = w2a(MachineName);
-	r = check_machine(m) && x95_SetupDiClassGuidsFromNameW(ClassName, ClassGuidList, ClassGuidListSize, RequiredSize);
-	xfree(m);
-	return r;
 }
 
 static BOOL class_desc(const GUID* g, char* out, DWORD size)
@@ -531,8 +489,19 @@ static BOOL class_description(const GUID* g, char* out, DWORD size, const char* 
 		return FALSE;
 	if (!g)
 	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
+		/* Windows 98 SE succeeds without a class (measured: TRUE, error untouched). What it returns is not known
+		   yet (verify/k98dev.c prints it now); here the default value of the classes' root key, the key
+		   SetupDiOpenClassRegKey opens for no class, "" when it has none */
+		HKEY k;
+		LONG sz = size;
+		out[0] = 0;
+		if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, class_key, 0, KEY_READ, &k))
+		{
+			if (RegQueryValueA(k, NULL, out, &sz))
+				out[0] = 0;
+			RegCloseKey(k);
+		}
+		return TRUE;
 	}
 	if (!class_desc(g, out, size))
 	{
@@ -548,28 +517,12 @@ X95 BOOL WINAPI x95_SetupDiGetClassDescriptionA(const GUID* ClassGuid, PSTR Clas
 	return class_description(ClassGuid, d, sizeof(d), NULL) && out_a(d, ClassDescription, ClassDescriptionSize, RequiredSize);
 }
 
-X95 BOOL WINAPI x95_SetupDiGetClassDescriptionW(const GUID* ClassGuid, PWSTR ClassDescription, DWORD ClassDescriptionSize, PDWORD RequiredSize)
-{
-	char d[LINE_LEN];
-	return class_description(ClassGuid, d, sizeof(d), NULL) && out_w(d, ClassDescription, ClassDescriptionSize, RequiredSize);
-}
-
 X95 BOOL WINAPI x95_SetupDiGetClassDescriptionExA(const GUID* ClassGuid, PSTR ClassDescription, DWORD ClassDescriptionSize,
 		PDWORD RequiredSize, PCSTR MachineName, PVOID Reserved)
 {
 	char d[LINE_LEN];
 	return reserved_ok(Reserved) && class_description(ClassGuid, d, sizeof(d), MachineName)
 			&& out_a(d, ClassDescription, ClassDescriptionSize, RequiredSize);
-}
-
-X95 BOOL WINAPI x95_SetupDiGetClassDescriptionExW(const GUID* ClassGuid, PWSTR ClassDescription, DWORD ClassDescriptionSize,
-		PDWORD RequiredSize, PCWSTR MachineName, PVOID Reserved)
-{
-	char d[LINE_LEN], *m = w2a(MachineName);
-	BOOL r = reserved_ok(Reserved) && class_description(ClassGuid, d, sizeof(d), m)
-			&& out_w(d, ClassDescription, ClassDescriptionSize, RequiredSize);
-	xfree(m);
-	return r;
 }
 
 static BOOL build_class_info_list(DWORD Flags, LPGUID ClassGuidList, DWORD ClassGuidListSize, PDWORD RequiredSize,
@@ -614,15 +567,6 @@ X95 BOOL WINAPI x95_SetupDiBuildClassInfoListExA(DWORD Flags, LPGUID ClassGuidLi
 		PCSTR MachineName, PVOID Reserved)
 {
 	return reserved_ok(Reserved) && build_class_info_list(Flags, ClassGuidList, ClassGuidListSize, RequiredSize, MachineName);
-}
-
-X95 BOOL WINAPI x95_SetupDiBuildClassInfoListExW(DWORD Flags, LPGUID ClassGuidList, DWORD ClassGuidListSize, PDWORD RequiredSize,
-		PCWSTR MachineName, PVOID Reserved)
-{
-	char* m = w2a(MachineName);
-	BOOL r = reserved_ok(Reserved) && build_class_info_list(Flags, ClassGuidList, ClassGuidListSize, RequiredSize, m);
-	xfree(m);
-	return r;
 }
 
 /* the class key (DIOCR_INSTALLER: Services\Class\<name>, the root of all with a NULL GUID) or the device interface
@@ -678,18 +622,6 @@ X95 HKEY WINAPI x95_SetupDiOpenClassRegKeyExA(const GUID* ClassGuid, REGSAM samD
 	return open_class_reg_key(ClassGuid, samDesired, Flags, MachineName);
 }
 
-X95 HKEY WINAPI x95_SetupDiOpenClassRegKeyExW(const GUID* ClassGuid, REGSAM samDesired, DWORD Flags, PCWSTR MachineName, PVOID Reserved)
-{
-	char* m;
-	HKEY k;
-	if (!reserved_ok(Reserved))
-		return (HKEY) INVALID_HANDLE_VALUE;
-	m = w2a(MachineName);
-	k = open_class_reg_key(ClassGuid, samDesired, Flags, m);
-	xfree(m);
-	return k;
-}
-
 /* the class of an INF: [Version] ClassGUID, else the GUID of its Class name */
 static BOOL inf_class(const char* InfName, GUID* g, char* name, DWORD size)
 {
@@ -739,14 +671,6 @@ X95 BOOL WINAPI x95_SetupDiGetINFClassA(PCSTR InfName, LPGUID ClassGuid, PSTR Cl
 {
 	char n[MAX_CLASS_NAME_LEN + 1];
 	return inf_class(InfName, ClassGuid, n, sizeof(n)) && out_a(n, ClassName, ClassNameSize, RequiredSize);
-}
-
-X95 BOOL WINAPI x95_SetupDiGetINFClassW(PCWSTR InfName, LPGUID ClassGuid, PWSTR ClassName, DWORD ClassNameSize, PDWORD RequiredSize)
-{
-	char n[MAX_CLASS_NAME_LEN + 1], *a = w2a(InfName);
-	BOOL r = inf_class(a, ClassGuid, n, sizeof(n)) && out_w(n, ClassName, ClassNameSize, RequiredSize);
-	xfree(a);
-	return r;
 }
 
 /******************************** device information sets ********************************/
@@ -1008,14 +932,6 @@ X95 HDEVINFO WINAPI x95_SetupDiGetClassDevsA(const GUID* ClassGuid, PCSTR Enumer
 	return get_class_devs(ClassGuid, Enumerator, hwndParent, Flags, NULL);
 }
 
-X95 HDEVINFO WINAPI x95_SetupDiGetClassDevsW(const GUID* ClassGuid, PCWSTR Enumerator, HWND hwndParent, DWORD Flags)
-{
-	char* e = w2a(Enumerator);
-	HDEVINFO h = get_class_devs(ClassGuid, e, hwndParent, Flags, NULL);
-	xfree(e);
-	return h;
-}
-
 /* Windows 98 SE's form: 6 arguments (Windows 2000 added DeviceInfoSet before MachineName). A program built with a
    later setupapi.h passes 7; then, as on Windows 98 SE, its DeviceInfoSet is read as the machine name and its
    machine name as Reserved, and 4 bytes stay on its stack. */
@@ -1025,21 +941,6 @@ X95 HDEVINFO WINAPI x95_SetupDiGetClassDevsExA(const GUID* ClassGuid, PCSTR Enum
 	if (!reserved_ok(Reserved))
 		return INVALID_HANDLE_VALUE;
 	return get_class_devs(ClassGuid, Enumerator, hwndParent, Flags, MachineName);
-}
-
-X95 HDEVINFO WINAPI x95_SetupDiGetClassDevsExW(const GUID* ClassGuid, PCWSTR Enumerator, HWND hwndParent, DWORD Flags,
-		PCWSTR MachineName, PVOID Reserved)
-{
-	char *e, *m;
-	HDEVINFO h;
-	if (!reserved_ok(Reserved))
-		return INVALID_HANDLE_VALUE;
-	e = w2a(Enumerator);
-	m = w2a(MachineName);
-	h = get_class_devs(ClassGuid, e, hwndParent, Flags, m);
-	xfree(e);
-	xfree(m);
-	return h;
 }
 
 X95 HDEVINFO WINAPI x95_SetupDiCreateDeviceInfoList(const GUID* ClassGuid, HWND hwndParent)
@@ -1052,14 +953,6 @@ X95 HDEVINFO WINAPI x95_SetupDiCreateDeviceInfoListExA(const GUID* ClassGuid, HW
 	if (!reserved_ok(Reserved))
 		return INVALID_HANDLE_VALUE;
 	return create_list(ClassGuid, hwndParent, MachineName);
-}
-
-X95 HDEVINFO WINAPI x95_SetupDiCreateDeviceInfoListExW(const GUID* ClassGuid, HWND hwndParent, PCWSTR MachineName, PVOID Reserved)
-{
-	char* m = w2a(MachineName);
-	HDEVINFO h = x95_SetupDiCreateDeviceInfoListExA(ClassGuid, hwndParent, m, Reserved);
-	xfree(m);
-	return h;
 }
 
 X95 BOOL WINAPI x95_SetupDiDestroyDeviceInfoList(HDEVINFO DeviceInfoSet)
@@ -1132,30 +1025,6 @@ X95 BOOL WINAPI x95_SetupDiGetDeviceInfoListDetailA(HDEVINFO DeviceInfoSet, PSP_
 	return TRUE;
 }
 
-X95 BOOL WINAPI x95_SetupDiGetDeviceInfoListDetailW(HDEVINFO DeviceInfoSet, PSP_DEVINFO_LIST_DETAIL_DATA_W d)
-{
-	devset* s = to_set(DeviceInfoSet);
-	if (!s)
-	{
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	if (!d || d->cbSize != LIST_DETAIL_SIZE_98W)
-	{
-		SetLastError(ERROR_INVALID_USER_BUFFER);
-		return FALSE;
-	}
-	if (s->has_cls)
-		d->ClassGuid = s->cls;
-	else
-		memset(&d->ClassGuid, 0, sizeof(GUID));
-	d->RemoteMachineHandle = s->hm;
-	d->RemoteMachineName[0] = 0;
-	MultiByteToWideChar(CP_ACP, 0, s->machine, -1, d->RemoteMachineName, LIST_DETAIL_NAME_98);
-	d->RemoteMachineName[LIST_DETAIL_NAME_98 - 1] = 0;
-	return TRUE;
-}
-
 X95 BOOL WINAPI x95_SetupDiEnumDeviceInfo(HDEVINFO DeviceInfoSet, DWORD MemberIndex, PSP_DEVINFO_DATA DeviceInfoData)
 {
 	devset* s = to_set(DeviceInfoSet);
@@ -1219,15 +1088,6 @@ X95 BOOL WINAPI x95_SetupDiGetDeviceInstanceIdA(HDEVINFO DeviceInfoSet, PSP_DEVI
 	return out_a(id, DeviceInstanceId, DeviceInstanceIdSize, RequiredSize);
 }
 
-X95 BOOL WINAPI x95_SetupDiGetDeviceInstanceIdW(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData, PWSTR DeviceInstanceId,
-		DWORD DeviceInstanceIdSize, PDWORD RequiredSize)
-{
-	char id[MAX_DEVICE_ID_LEN];
-	if (!check_data(DeviceInfoSet, DeviceInfoData) || !elem_id(DeviceInfoSet, DeviceInfoData, id))
-		return FALSE;
-	return out_w(id, DeviceInstanceId, DeviceInstanceIdSize, RequiredSize);
-}
-
 /* opening and creating elements */
 
 static BOOL valid_instance_id(const char* id)
@@ -1286,26 +1146,39 @@ static BOOL open_device_info(HDEVINFO h, const char* id, HWND hwnd, DWORD flags,
 		SetLastError(ERROR_INVALID_FLAGS);
 		return FALSE;
 	}
-	if (!id)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
 	if (d && d->cbSize != sizeof(SP_DEVINFO_DATA))
 	{
 		SetLastError(ERROR_INVALID_USER_BUFFER);
 		return FALSE;
+	}
+	if (!id || !*id)
+	{
+		/* NULL and "" name the root of the device tree, as in CM_Locate_DevNode: Windows 98 SE answers
+		   ERROR_CLASS_MISMATCH for both in a set of a class (measured); the root has no class */
+		if (s->has_cls)
+		{
+			SetLastError(ERROR_CLASS_MISMATCH);
+			return FALSE;
+		}
+		if (CM_Locate_DevNodeA(&dn, NULL, 0) != CR_SUCCESS)
+		{
+			SetLastError(ERROR_NO_SUCH_DEVINST);
+			return FALSE;
+		}
+		memset(&g, 0, sizeof(g));
+		goto add;
 	}
 	if ((e = find_created(s, id)))
 	{
 		fill_data(d, e);
 		return TRUE;
 	}
-	if (!*id || CM_Locate_DevNodeA(&dn, (DEVINSTID_A) id, 0) != CR_SUCCESS || !is_device(dn, &g))
+	if (CM_Locate_DevNodeA(&dn, (DEVINSTID_A) id, 0) != CR_SUCCESS || !is_device(dn, &g))
 	{
 		SetLastError(ERROR_NO_SUCH_DEVINST);
 		return FALSE;
 	}
+add:
 	if ((e = find_dn(s, dn)))
 	{
 		fill_data(d, e);
@@ -1331,15 +1204,6 @@ X95 BOOL WINAPI x95_SetupDiOpenDeviceInfoA(HDEVINFO DeviceInfoSet, PCSTR DeviceI
 		PSP_DEVINFO_DATA DeviceInfoData)
 {
 	return open_device_info(DeviceInfoSet, DeviceInstanceId, hwndParent, OpenFlags, DeviceInfoData);
-}
-
-X95 BOOL WINAPI x95_SetupDiOpenDeviceInfoW(HDEVINFO DeviceInfoSet, PCWSTR DeviceInstanceId, HWND hwndParent, DWORD OpenFlags,
-		PSP_DEVINFO_DATA DeviceInfoData)
-{
-	char* a = w2a(DeviceInstanceId);
-	BOOL r = open_device_info(DeviceInfoSet, a, hwndParent, OpenFlags, DeviceInfoData);
-	xfree(a);
-	return r;
 }
 
 static void set_reg_sz(HKEY k, const char* name, const char* v)
@@ -1383,37 +1247,60 @@ static BOOL create_device_info(HDEVINFO h, const char* name, const GUID* cls, co
 	}
 	if (flags & DICD_GENERATE_ID)
 	{
-		/* a root-enumerated device: ROOT\<name>\<first free 4-digit instance> */
-		int i;
-		if (!*name || strchr(name, '\\') || lstrlenA(name) > MAX_DEVICE_ID_LEN - 12)
-		{
-			SetLastError(ERROR_INVALID_DEVINST_NAME);
-			return FALSE;
-		}
-		sprintf(path, "Enum\\ROOT\\%s", name);
-		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &k))
-			made_parent = TRUE;
-		else
-			RegCloseKey(k);
-		for (i = 0 ; i < 10000 ; i++)
-		{
-			sprintf(id, "ROOT\\%s\\%04d", name, i);
-			if (!enum_key_exists(id) && !find_created(s, id))
-				break;
-		}
+		/* Windows 98 SE fails every generated ID with ERROR_INVALID_DATA (measured with a plain name and with
+		   one holding a backslash; it leaves an empty Enum\ROOT\<name> key behind, which 98's Plug and Play
+		   then offers to the Add New Hardware wizard - not copied here) */
+		SetLastError(ERROR_INVALID_DATA);
+		return FALSE;
 	}
 	else
 	{
+		DEVINST dn;
+		GUID g;
 		lstrcpynA(id, name, sizeof(id));
 		if (!valid_instance_id(id))
 		{
 			SetLastError(ERROR_INVALID_DEVINST_NAME);
 			return FALSE;
 		}
-		if (enum_key_exists(id) || find_created(s, id))
+		if (find_created(s, id))
 		{
 			SetLastError(ERROR_DEVINST_ALREADY_EXISTS);
 			return FALSE;
+		}
+		/* an existing device: Windows 98 SE accepts its ID (measured with a started device) - the element is that
+		   device's. 98 SE then removes the device when the set is destroyed (its Plug and Play installs it again);
+		   here an existing device is never removed */
+		if (CM_Locate_DevNodeA(&dn, (DEVINSTID_A) id, 0) == CR_SUCCESS && is_device(dn, &g))
+		{
+			if (!(e = find_dn(s, dn)) && !(e = set_add(s, dn, &g)))
+			{
+				SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+				return FALSE;
+			}
+			if (hwnd)
+				e->ip.hwndParent = hwnd;
+			fill_data(d, e);
+			SetLastError(NO_ERROR);
+			return TRUE;
+		}
+		if (enum_key_exists(id))
+		{
+			/* only in the registry (not present): an element over its key, kept when the set goes */
+			CharUpperA(id);
+			if (!(e = set_add(s, CREATED_DEVINST | (++serial & 0xFFFF), cls)))
+			{
+				SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+				return FALSE;
+			}
+			e->created = TRUE;
+			e->registered = TRUE;
+			e->id = xstrdup(id);
+			if (hwnd)
+				e->ip.hwndParent = hwnd;
+			fill_data(d, e);
+			SetLastError(NO_ERROR);
+			return TRUE;
 		}
 		lstrcpynA(path, "Enum\\", sizeof(path));
 		lstrcatA(path, id);
@@ -1458,16 +1345,6 @@ X95 BOOL WINAPI x95_SetupDiCreateDeviceInfoA(HDEVINFO DeviceInfoSet, PCSTR Devic
 {
 	return create_device_info(DeviceInfoSet, DeviceName, ClassGuid, DeviceDescription, hwndParent, CreationFlags,
 			DeviceInfoData);
-}
-
-X95 BOOL WINAPI x95_SetupDiCreateDeviceInfoW(HDEVINFO DeviceInfoSet, PCWSTR DeviceName, const GUID* ClassGuid,
-		PCWSTR DeviceDescription, HWND hwndParent, DWORD CreationFlags, PSP_DEVINFO_DATA DeviceInfoData)
-{
-	char *n = w2a(DeviceName), *ds = w2a(DeviceDescription);
-	BOOL r = create_device_info(DeviceInfoSet, n, ClassGuid, ds, hwndParent, CreationFlags, DeviceInfoData);
-	xfree(n);
-	xfree(ds);
-	return r;
 }
 
 X95 BOOL WINAPI x95_SetupDiRegisterDeviceInfo(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData, DWORD Flags,
@@ -1567,29 +1444,6 @@ X95 BOOL WINAPI x95_SetupDiGetDeviceInstallParamsA(HDEVINFO DeviceInfoSet, PSP_D
 	return TRUE;
 }
 
-X95 BOOL WINAPI x95_SetupDiGetDeviceInstallParamsW(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData,
-		PSP_DEVINSTALL_PARAMS_W p)
-{
-	SP_DEVINSTALL_PARAMS_A* ip;
-	if (!install_params(DeviceInfoSet, DeviceInfoData, &ip, NULL, NULL))
-		return FALSE;
-	if (!p || p->cbSize != sizeof(*p))
-	{
-		SetLastError(ERROR_INVALID_USER_BUFFER);
-		return FALSE;
-	}
-	p->Flags = ip->Flags;
-	p->FlagsEx = ip->FlagsEx;
-	p->hwndParent = ip->hwndParent;
-	p->InstallMsgHandler = ip->InstallMsgHandler;
-	p->InstallMsgHandlerContext = ip->InstallMsgHandlerContext;
-	p->FileQueue = ip->FileQueue;
-	p->ClassInstallReserved = ip->ClassInstallReserved;
-	p->Reserved = ip->Reserved;
-	MultiByteToWideChar(CP_ACP, 0, ip->DriverPath, -1, p->DriverPath, MAX_PATH);
-	return TRUE;
-}
-
 X95 BOOL WINAPI x95_SetupDiSetDeviceInstallParamsA(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData,
 		PSP_DEVINSTALL_PARAMS_A p)
 {
@@ -1601,30 +1455,11 @@ X95 BOOL WINAPI x95_SetupDiSetDeviceInstallParamsA(HDEVINFO DeviceInfoSet, PSP_D
 		SetLastError(ERROR_INVALID_USER_BUFFER);
 		return FALSE;
 	}
+	/* DI_NOVCP asks for the caller's file queue: Windows 98 SE refuses the flag without one (measured: FALSE, the
+	   last error left as it was) */
+	if ((p->Flags & DI_NOVCP) && (!p->FileQueue || p->FileQueue == INVALID_HANDLE_VALUE))
+		return FALSE;
 	*ip = *p;
-	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupDiSetDeviceInstallParamsW(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData,
-		PSP_DEVINSTALL_PARAMS_W p)
-{
-	SP_DEVINSTALL_PARAMS_A* ip;
-	if (!install_params(DeviceInfoSet, DeviceInfoData, &ip, NULL, NULL))
-		return FALSE;
-	if (!p || p->cbSize != sizeof(*p))
-	{
-		SetLastError(ERROR_INVALID_USER_BUFFER);
-		return FALSE;
-	}
-	ip->Flags = p->Flags;
-	ip->FlagsEx = p->FlagsEx;
-	ip->hwndParent = p->hwndParent;
-	ip->InstallMsgHandler = p->InstallMsgHandler;
-	ip->InstallMsgHandlerContext = p->InstallMsgHandlerContext;
-	ip->FileQueue = p->FileQueue;
-	ip->ClassInstallReserved = p->ClassInstallReserved;
-	ip->Reserved = p->Reserved;
-	WideCharToMultiByte(CP_ACP, 0, p->DriverPath, -1, ip->DriverPath, MAX_PATH, NULL, NULL);
 	return TRUE;
 }
 
@@ -1671,12 +1506,6 @@ X95 BOOL WINAPI x95_SetupDiSetClassInstallParamsA(HDEVINFO DeviceInfoSet, PSP_DE
 	return TRUE;
 }
 
-X95 BOOL WINAPI x95_SetupDiSetClassInstallParamsW(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData,
-		PSP_CLASSINSTALL_HEADER ClassInstallParams, DWORD ClassInstallParamsSize)
-{
-	return x95_SetupDiSetClassInstallParamsA(DeviceInfoSet, DeviceInfoData, ClassInstallParams, ClassInstallParamsSize);
-}
-
 X95 BOOL WINAPI x95_SetupDiGetClassInstallParamsA(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData,
 		PSP_CLASSINSTALL_HEADER ClassInstallParams, DWORD ClassInstallParamsSize, PDWORD RequiredSize)
 {
@@ -1705,13 +1534,6 @@ X95 BOOL WINAPI x95_SetupDiGetClassInstallParamsA(HDEVINFO DeviceInfoSet, PSP_DE
 	}
 	memcpy(ClassInstallParams, *cip, *cipsize);
 	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupDiGetClassInstallParamsW(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData,
-		PSP_CLASSINSTALL_HEADER ClassInstallParams, DWORD ClassInstallParamsSize, PDWORD RequiredSize)
-{
-	return x95_SetupDiGetClassInstallParamsA(DeviceInfoSet, DeviceInfoData, ClassInstallParams, ClassInstallParamsSize,
-			RequiredSize);
 }
 
 X95 BOOL WINAPI x95_SetupDiGetSelectedDevice(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData)
@@ -1883,12 +1705,6 @@ X95 BOOL WINAPI x95_SetupDiGetDeviceRegistryPropertyA(HDEVINFO h, PSP_DEVINFO_DA
 	return get_prop(h, d, Property, PropertyRegDataType, PropertyBuffer, PropertyBufferSize, RequiredSize, FALSE);
 }
 
-X95 BOOL WINAPI x95_SetupDiGetDeviceRegistryPropertyW(HDEVINFO h, PSP_DEVINFO_DATA d, DWORD Property, PDWORD PropertyRegDataType,
-		PBYTE PropertyBuffer, DWORD PropertyBufferSize, PDWORD RequiredSize)
-{
-	return get_prop(h, d, Property, PropertyRegDataType, PropertyBuffer, PropertyBufferSize, RequiredSize, TRUE);
-}
-
 /* writing goes to the device key under HKLM\Enum, in Windows 9x's form: ID lists comma-separated; a class GUID
    also sets the class name, as the class is kept by name on Windows 95 */
 static BOOL set_prop(HDEVINFO h, PSP_DEVINFO_DATA d, DWORD prop, const BYTE* buf, DWORD size, BOOL wide)
@@ -1992,12 +1808,6 @@ X95 BOOL WINAPI x95_SetupDiSetDeviceRegistryPropertyA(HDEVINFO h, PSP_DEVINFO_DA
 		DWORD PropertyBufferSize)
 {
 	return set_prop(h, d, Property, PropertyBuffer, PropertyBufferSize, FALSE);
-}
-
-X95 BOOL WINAPI x95_SetupDiSetDeviceRegistryPropertyW(HDEVINFO h, PSP_DEVINFO_DATA d, DWORD Property, const BYTE* PropertyBuffer,
-		DWORD PropertyBufferSize)
-{
-	return set_prop(h, d, Property, PropertyBuffer, PropertyBufferSize, TRUE);
 }
 
 /* device registry keys: DIREG_DEV is the device key itself (HKLM\Enum\<id>; with DICS_FLAG_CONFIGSPECIFIC the one
@@ -2179,15 +1989,6 @@ X95 HKEY WINAPI x95_SetupDiCreateDevRegKeyA(HDEVINFO h, PSP_DEVINFO_DATA d, DWOR
 	return create_dev_reg_key(h, d, Scope, HwProfile, KeyType, InfHandle, InfSectionName);
 }
 
-X95 HKEY WINAPI x95_SetupDiCreateDevRegKeyW(HDEVINFO h, PSP_DEVINFO_DATA d, DWORD Scope, DWORD HwProfile, DWORD KeyType,
-		HINF InfHandle, PCWSTR InfSectionName)
-{
-	char* s = w2a(InfSectionName);
-	HKEY k = create_dev_reg_key(h, d, Scope, HwProfile, KeyType, InfHandle, s);
-	xfree(s);
-	return k;
-}
-
 /* device interfaces: Windows 95 has none, so a set never has any */
 
 X95 BOOL WINAPI x95_SetupDiEnumDeviceInterfaces(HDEVINFO DeviceInfoSet, PSP_DEVINFO_DATA DeviceInfoData,
@@ -2226,12 +2027,6 @@ X95 BOOL WINAPI x95_SetupDiOpenDeviceInterfaceA(HDEVINFO DeviceInfoSet, PCSTR De
 	return FALSE;
 }
 
-X95 BOOL WINAPI x95_SetupDiOpenDeviceInterfaceW(HDEVINFO DeviceInfoSet, PCWSTR DevicePath, DWORD OpenFlags,
-		PSP_DEVICE_INTERFACE_DATA DeviceInterfaceData)
-{
-	return x95_SetupDiOpenDeviceInterfaceA(DeviceInfoSet, DevicePath ? "" : NULL, OpenFlags, DeviceInterfaceData);
-}
-
 /* no interface data can come from a set here: whatever is passed names none */
 X95 BOOL WINAPI x95_SetupDiGetDeviceInterfaceDetailA(HDEVINFO DeviceInfoSet, PSP_DEVICE_INTERFACE_DATA DeviceInterfaceData,
 		PSP_DEVICE_INTERFACE_DETAIL_DATA_A DeviceInterfaceDetailData, DWORD DeviceInterfaceDetailDataSize, PDWORD RequiredSize,
@@ -2246,12 +2041,6 @@ X95 BOOL WINAPI x95_SetupDiGetDeviceInterfaceDetailA(HDEVINFO DeviceInfoSet, PSP
 	return FALSE;
 }
 
-X95 BOOL WINAPI x95_SetupDiGetDeviceInterfaceDetailW(HDEVINFO DeviceInfoSet, PSP_DEVICE_INTERFACE_DATA DeviceInterfaceData,
-		PSP_DEVICE_INTERFACE_DETAIL_DATA_W DeviceInterfaceDetailData, DWORD DeviceInterfaceDetailDataSize, PDWORD RequiredSize,
-		PSP_DEVINFO_DATA DeviceInfoData)
-{
-	return x95_SetupDiGetDeviceInterfaceDetailA(DeviceInfoSet, DeviceInterfaceData, NULL, 0, RequiredSize, DeviceInfoData);
-}
 /* the hardware profiles: Windows 9x lists them under IDConfigDB as FriendlyName<NNNN> */
 static const char idconfig_key[] = "System\\CurrentControlSet\\Control\\IDConfigDB";
 
@@ -2318,15 +2107,6 @@ X95 BOOL WINAPI x95_SetupDiGetHwProfileListExA(PDWORD HwProfileList, DWORD HwPro
 			MachineName);
 }
 
-X95 BOOL WINAPI x95_SetupDiGetHwProfileListExW(PDWORD HwProfileList, DWORD HwProfileListSize, PDWORD RequiredSize,
-		PDWORD CurrentlyActiveIndex, PCWSTR MachineName, PVOID Reserved)
-{
-	char* m = w2a(MachineName);
-	BOOL r = reserved_ok(Reserved) && get_hw_profile_list(HwProfileList, HwProfileListSize, RequiredSize, CurrentlyActiveIndex, m);
-	xfree(m);
-	return r;
-}
-
 static BOOL hw_profile_name(DWORD HwProfile, char* out, DWORD size, const char* machine)
 {
 	HKEY k;
@@ -2340,17 +2120,18 @@ static BOOL hw_profile_name(DWORD HwProfile, char* out, DWORD size, const char* 
 		current_config(cur);
 		HwProfile = strtoul(cur, NULL, 10);
 	}
+	/* a profile that is not there: ERROR_INVALID_DATA, as Windows 98 SE answers (measured) */
 	sprintf(name, "FriendlyName%04lu", (unsigned long) HwProfile);
 	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, idconfig_key, 0, KEY_READ, &k))
 	{
-		SetLastError(ERROR_INVALID_HWPROFILE);
+		SetLastError(ERROR_INVALID_DATA);
 		return FALSE;
 	}
 	e = RegQueryValueExA(k, name, NULL, NULL, (BYTE*) out, &sz);
 	RegCloseKey(k);
 	if (e)
 	{
-		SetLastError(ERROR_INVALID_HWPROFILE);
+		SetLastError(ERROR_INVALID_DATA);
 		return FALSE;
 	}
 	return TRUE;
@@ -2362,28 +2143,12 @@ X95 BOOL WINAPI x95_SetupDiGetHwProfileFriendlyNameA(DWORD HwProfile, PSTR Frien
 	return hw_profile_name(HwProfile, n, sizeof(n), NULL) && out_a(n, FriendlyName, FriendlyNameSize, RequiredSize);
 }
 
-X95 BOOL WINAPI x95_SetupDiGetHwProfileFriendlyNameW(DWORD HwProfile, PWSTR FriendlyName, DWORD FriendlyNameSize, PDWORD RequiredSize)
-{
-	char n[MAX_PATH];
-	return hw_profile_name(HwProfile, n, sizeof(n), NULL) && out_w(n, FriendlyName, FriendlyNameSize, RequiredSize);
-}
-
 X95 BOOL WINAPI x95_SetupDiGetHwProfileFriendlyNameExA(DWORD HwProfile, PSTR FriendlyName, DWORD FriendlyNameSize,
 		PDWORD RequiredSize, PCSTR MachineName, PVOID Reserved)
 {
 	char n[MAX_PATH];
 	return reserved_ok(Reserved) && hw_profile_name(HwProfile, n, sizeof(n), MachineName)
 			&& out_a(n, FriendlyName, FriendlyNameSize, RequiredSize);
-}
-
-X95 BOOL WINAPI x95_SetupDiGetHwProfileFriendlyNameExW(DWORD HwProfile, PWSTR FriendlyName, DWORD FriendlyNameSize,
-		PDWORD RequiredSize, PCWSTR MachineName, PVOID Reserved)
-{
-	char n[MAX_PATH], *m = w2a(MachineName);
-	BOOL r = reserved_ok(Reserved) && hw_profile_name(HwProfile, n, sizeof(n), m)
-			&& out_w(n, FriendlyName, FriendlyNameSize, RequiredSize);
-	xfree(m);
-	return r;
 }
 
 /* driver lists are not built on Windows 95 (no driver search): destroying one has nothing to do */

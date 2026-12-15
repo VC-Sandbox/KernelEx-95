@@ -83,14 +83,6 @@ X95 HSPFILELOG WINAPI x95_SetupInitializeFileLogA(PCSTR LogFileName, DWORD Flags
 	return init_log(LogFileName, Flags);
 }
 
-X95 HSPFILELOG WINAPI x95_SetupInitializeFileLogW(PCWSTR LogFileName, DWORD Flags)
-{
-	char* a = w2a(LogFileName);
-	HSPFILELOG h = init_log(a, Flags);
-	xfree(a);
-	return h;
-}
-
 X95 BOOL WINAPI x95_SetupTerminateFileLog(HSPFILELOG FileLogHandle)
 {
 	filelog* l = to_log(FileLogHandle);
@@ -141,20 +133,6 @@ X95 BOOL WINAPI x95_SetupLogFileA(HSPFILELOG FileLogHandle, PCSTR LogSectionName
 		DWORD Checksum, PCSTR DiskTagfile, PCSTR DiskDescription, PCSTR OtherInfo, DWORD Flags)
 {
 	return log_file(FileLogHandle, LogSectionName, SourceFilename, TargetFilename, Checksum, DiskTagfile, DiskDescription);
-}
-
-X95 BOOL WINAPI x95_SetupLogFileW(HSPFILELOG FileLogHandle, PCWSTR LogSectionName, PCWSTR SourceFilename, PCWSTR TargetFilename,
-		DWORD Checksum, PCWSTR DiskTagfile, PCWSTR DiskDescription, PCWSTR OtherInfo, DWORD Flags)
-{
-	char *s = w2a(LogSectionName), *src = w2a(SourceFilename), *t = w2a(TargetFilename), *tag = w2a(DiskTagfile),
-		*d = w2a(DiskDescription);
-	BOOL r = log_file(FileLogHandle, s, src, t, Checksum, tag, d);
-	xfree(s);
-	xfree(src);
-	xfree(t);
-	xfree(tag);
-	xfree(d);
-	return r;
 }
 
 /* field n of a logged value: separated by commas outside double quotes, quotes kept; a blank outside quotes ends
@@ -218,25 +196,6 @@ X95 BOOL WINAPI x95_SetupQueryFileLogA(HSPFILELOG FileLogHandle, PCSTR LogSectio
 	return out_a(f, DataOut, ReturnBufferSize, RequiredSize);
 }
 
-X95 BOOL WINAPI x95_SetupQueryFileLogW(HSPFILELOG FileLogHandle, PCWSTR LogSectionName, PCWSTR TargetFilename,
-		SetupFileLogInfo DesiredInfo, PWSTR DataOut, DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	char f[1024], *s = w2a(LogSectionName), *t = w2a(TargetFilename);
-	BOOL r = query_log(FileLogHandle, s, t, DesiredInfo, f, sizeof(f));
-	xfree(s);
-	xfree(t);
-	if (!r)
-		return FALSE;
-	if (!DataOut)
-	{
-		if (RequiredSize)
-			*RequiredSize = MultiByteToWideChar(CP_ACP, 0, f, -1, NULL, 0);
-		SetLastError(NO_ERROR);
-		return TRUE;
-	}
-	return out_w(f, DataOut, ReturnBufferSize, RequiredSize);
-}
-
 static BOOL remove_log_entry(HSPFILELOG h, const char* section, const char* target)
 {
 	filelog* l = to_log(h);
@@ -250,15 +209,6 @@ static BOOL remove_log_entry(HSPFILELOG h, const char* section, const char* targ
 X95 BOOL WINAPI x95_SetupRemoveFileLogEntryA(HSPFILELOG FileLogHandle, PCSTR LogSectionName, PCSTR TargetFilename)
 {
 	return remove_log_entry(FileLogHandle, LogSectionName, TargetFilename);
-}
-
-X95 BOOL WINAPI x95_SetupRemoveFileLogEntryW(HSPFILELOG FileLogHandle, PCWSTR LogSectionName, PCWSTR TargetFilename)
-{
-	char *s = w2a(LogSectionName), *t = w2a(TargetFilename);
-	BOOL r = remove_log_entry(FileLogHandle, s, t);
-	xfree(s);
-	xfree(t);
-	return r;
 }
 
 /******************************** SetupCopyOEMInf ********************************/
@@ -372,39 +322,11 @@ X95 BOOL WINAPI x95_SetupCopyOEMInfA(PCSTR SourceInfFileName, PCSTR OEMSourceMed
 	return r;
 }
 
-X95 BOOL WINAPI x95_SetupCopyOEMInfW(PCWSTR SourceInfFileName, PCWSTR OEMSourceMediaLocation, DWORD OEMSourceMediaType,
-		DWORD CopyStyle, PWSTR DestinationInfFileName, DWORD DestinationInfFileNameSize, PDWORD RequiredSize,
-		PWSTR* DestinationInfFileNameComponent)
-{
-	char name[MAX_PATH + 16], *src = w2a(SourceInfFileName);
-	BOOL r = copy_oem_inf(src, OEMSourceMediaType, CopyStyle, name);
-	DWORD e = GetLastError();
-	xfree(src);
-	if (!r && e != ERROR_FILE_EXISTS)
-		return FALSE;
-	if (!DestinationInfFileName)
-	{
-		if (RequiredSize)
-			*RequiredSize = MultiByteToWideChar(CP_ACP, 0, name, -1, NULL, 0);
-		SetLastError(e);
-		return r;
-	}
-	if (!out_w(name, DestinationInfFileName, DestinationInfFileNameSize, RequiredSize))
-		return FALSE;
-	SetLastError(e);
-	return r;
-}
-
 /******************************** smaller ones ********************************/
 
 /* Windows 9x has one platform: the override is accepted and changes nothing (Windows 98 SE: TRUE, error code
    untouched) */
 X95 BOOL WINAPI x95_SetupSetPlatformPathOverrideA(PCSTR Override)
-{
-	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupSetPlatformPathOverrideW(PCWSTR Override)
 {
 	return TRUE;
 }

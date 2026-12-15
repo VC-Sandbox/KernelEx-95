@@ -165,16 +165,6 @@ X95 BOOL WINAPI x95_SetupQueueCopyA(HSPFILEQ QueueHandle, PCSTR SourceRootPath, 
 			TargetDirectory, TargetFilename, CopyStyle);
 }
 
-X95 BOOL WINAPI x95_SetupQueueCopyW(HSPFILEQ QueueHandle, PCWSTR SourceRootPath, PCWSTR SourcePath, PCWSTR SourceFilename,
-		PCWSTR SourceDescription, PCWSTR SourceTagfile, PCWSTR TargetDirectory, PCWSTR TargetFilename, DWORD CopyStyle)
-{
-	char *a = w2a(SourceRootPath), *b = w2a(SourcePath), *c = w2a(SourceFilename), *d = w2a(SourceDescription),
-		*e = w2a(SourceTagfile), *f = w2a(TargetDirectory), *g = w2a(TargetFilename);
-	BOOL r = x95_SetupQueueCopyA(QueueHandle, a, b, c, d, e, f, g, CopyStyle);
-	xfree(a); xfree(b); xfree(c); xfree(d); xfree(e); xfree(f); xfree(g);
-	return r;
-}
-
 /* the INF's own folder, the default source root */
 static void inf_dir(inf_file* f, char* out)
 {
@@ -220,15 +210,6 @@ X95 BOOL WINAPI x95_SetupQueueDefaultCopyA(HSPFILEQ QueueHandle, HINF InfHandle,
 	}
 	target_dir(f, NULL, dir, sizeof(dir));
 	return queue_inf_copy(q, f, SourceRootPath, SourceFilename, dir, TargetFilename ? TargetFilename : SourceFilename, CopyStyle);
-}
-
-X95 BOOL WINAPI x95_SetupQueueDefaultCopyW(HSPFILEQ QueueHandle, HINF InfHandle, PCWSTR SourceRootPath, PCWSTR SourceFilename,
-		PCWSTR TargetFilename, DWORD CopyStyle)
-{
-	char *a = w2a(SourceRootPath), *b = w2a(SourceFilename), *c = w2a(TargetFilename);
-	BOOL r = x95_SetupQueueDefaultCopyA(QueueHandle, InfHandle, a, b, c, CopyStyle);
-	xfree(a); xfree(b); xfree(c);
-	return r;
 }
 
 /* COPYFLG_ of a copy line -> SP_COPY_; without COPYFLG_NOVERSIONCHECK a newer target is kept */
@@ -306,15 +287,6 @@ X95 BOOL WINAPI x95_SetupQueueCopySectionA(HSPFILEQ QueueHandle, PCSTR SourceRoo
 	return queue_copy_section(q, SourceRootPath, l, f, Section, CopyStyle);
 }
 
-X95 BOOL WINAPI x95_SetupQueueCopySectionW(HSPFILEQ QueueHandle, PCWSTR SourceRootPath, HINF InfHandle, HINF ListInfHandle,
-		PCWSTR Section, DWORD CopyStyle)
-{
-	char *a = w2a(SourceRootPath), *b = w2a(Section);
-	BOOL r = x95_SetupQueueCopySectionA(QueueHandle, a, InfHandle, ListInfHandle, b, CopyStyle);
-	xfree(a); xfree(b);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupQueueDeleteA(HSPFILEQ QueueHandle, PCSTR PathPart1, PCSTR PathPart2)
 {
 	fqueue* q = to_queue(QueueHandle);
@@ -329,14 +301,6 @@ X95 BOOL WINAPI x95_SetupQueueDeleteA(HSPFILEQ QueueHandle, PCSTR PathPart1, PCS
 		return FALSE;
 	}
 	return queue_add(q, FILEOP_DELETE, NULL, NULL, NULL, NULL, NULL, PathPart1, PathPart2 ? PathPart2 : "", 0);
-}
-
-X95 BOOL WINAPI x95_SetupQueueDeleteW(HSPFILEQ QueueHandle, PCWSTR PathPart1, PCWSTR PathPart2)
-{
-	char *a = w2a(PathPart1), *b = w2a(PathPart2);
-	BOOL r = x95_SetupQueueDeleteA(QueueHandle, a, b);
-	xfree(a); xfree(b);
-	return r;
 }
 
 static BOOL queue_list_section(fqueue* q, inf_file* f, const char* section, UINT op)
@@ -383,14 +347,6 @@ X95 BOOL WINAPI x95_SetupQueueDeleteSectionA(HSPFILEQ QueueHandle, HINF InfHandl
 	return queue_list_section(q, f, Section, FILEOP_DELETE);
 }
 
-X95 BOOL WINAPI x95_SetupQueueDeleteSectionW(HSPFILEQ QueueHandle, HINF InfHandle, HINF ListInfHandle, PCWSTR Section)
-{
-	char* a = w2a(Section);
-	BOOL r = x95_SetupQueueDeleteSectionA(QueueHandle, InfHandle, ListInfHandle, a);
-	xfree(a);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupQueueRenameA(HSPFILEQ QueueHandle, PCSTR SourcePath, PCSTR SourceFilename, PCSTR TargetPath,
 		PCSTR TargetFilename)
 {
@@ -409,15 +365,6 @@ X95 BOOL WINAPI x95_SetupQueueRenameA(HSPFILEQ QueueHandle, PCSTR SourcePath, PC
 			TargetPath ? TargetPath : SourcePath, TargetFilename, 0);
 }
 
-X95 BOOL WINAPI x95_SetupQueueRenameW(HSPFILEQ QueueHandle, PCWSTR SourcePath, PCWSTR SourceFilename, PCWSTR TargetPath,
-		PCWSTR TargetFilename)
-{
-	char *a = w2a(SourcePath), *b = w2a(SourceFilename), *c = w2a(TargetPath), *d = w2a(TargetFilename);
-	BOOL r = x95_SetupQueueRenameA(QueueHandle, a, b, c, d);
-	xfree(a); xfree(b); xfree(c); xfree(d);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupQueueRenameSectionA(HSPFILEQ QueueHandle, HINF InfHandle, HINF ListInfHandle, PCSTR Section)
 {
 	fqueue* q = to_queue(QueueHandle);
@@ -428,14 +375,6 @@ X95 BOOL WINAPI x95_SetupQueueRenameSectionA(HSPFILEQ QueueHandle, HINF InfHandl
 		return FALSE;
 	}
 	return queue_list_section(q, f, Section, FILEOP_RENAME);
-}
-
-X95 BOOL WINAPI x95_SetupQueueRenameSectionW(HSPFILEQ QueueHandle, HINF InfHandle, HINF ListInfHandle, PCWSTR Section)
-{
-	char* a = w2a(Section);
-	BOOL r = x95_SetupQueueRenameSectionA(QueueHandle, InfHandle, ListInfHandle, a);
-	xfree(a);
-	return r;
 }
 
 /* paths of an operation */
@@ -599,6 +538,35 @@ static DWORD copy_one(const char* src, const char* dst, DWORD style, BOOL* in_us
 	return NO_ERROR;
 }
 
+/* Windows 98 SE handles copies by source media (measured): a medium is a description, tag file and source root;
+   the media come in the order of their first copy, each with its copies in queue order. Committing and scanning
+   go through the copies in that order. Fills idx with the op indexes of kind op, returns their number. */
+static BOOL same_media(qop* a, qop* b)
+{
+	return !lstrcmpiA(a->desc, b->desc) && !lstrcmpiA(a->tag, b->tag) && !lstrcmpiA(a->src_root, b->src_root);
+}
+
+static int op_order(fqueue* q, UINT op, int* idx)
+{
+	int i, j, n = 0;
+	char* done = (char*) xalloc(q->n + 1);
+	if (!done)
+		return 0;
+	for (i = 0 ; i < q->n ; i++)
+	{
+		if (q->ops[i].op != op || done[i])
+			continue;
+		for (j = i ; j < q->n ; j++)
+			if (q->ops[j].op == op && !done[j] && (op != FILEOP_COPY || same_media(&q->ops[i], &q->ops[j])))
+			{
+				done[j] = 1;
+				idx[n++] = j;
+			}
+	}
+	xfree(done);
+	return n;
+}
+
 static UINT notify(PSP_FILE_CALLBACK_A cb, PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
 {
 	return cb ? cb(ctx, n, p1, p2) : (n == SPFILENOTIFY_STARTCOPY || n == SPFILENOTIFY_STARTDELETE ||
@@ -609,42 +577,111 @@ static UINT notify(PSP_FILE_CALLBACK_A cb, PVOID ctx, UINT n, UINT_PTR p1, UINT_
 /* the sub-queue of one operation kind; FALSE when the callback aborts */
 static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 {
-	int i, count = 0;
-	for (i = 0 ; i < q->n ; i++)
-		if (q->ops[i].op == op)
-			count++;
+	int i, k, count, *idx = (int*) xalloc((q->n + 1) * sizeof(int));
+	qop* media = NULL;                  /* the medium whose NEEDMEDIA was answered with "there" */
+	if (!idx)
+	{
+		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+		return FALSE;
+	}
+	count = op_order(q, op, idx);
 	if (!count)
+	{
+		xfree(idx);
 		return TRUE;
+	}
 	if (!notify(cb, ctx, SPFILENOTIFY_STARTSUBQUEUE, op, count))
 	{
+		xfree(idx);
 		SetLastError(ERROR_OPERATION_ABORTED);
 		return FALSE;
 	}
-	for (i = 0 ; i < q->n ; i++)
+	for (k = 0 ; k < count ; k++)
 	{
-		qop* o = &q->ops[i];
-		char src[MAX_PATH], dst[MAX_PATH];
+		qop* o = &q->ops[idx[k]];
+		char src[MAX_PATH], dst[MAX_PATH], actual[MAX_PATH];
 		FILEPATHS_A fp;
 		UINT r, start = op == FILEOP_COPY ? SPFILENOTIFY_STARTCOPY : op == FILEOP_DELETE ? SPFILENOTIFY_STARTDELETE :
 				SPFILENOTIFY_STARTRENAME;
 		UINT end = start + 1, err_n = start + 2;
-		DWORD e;
-		if (o->op != op)
-			continue;
+		DWORD e, style = o->style, ss, ds;
+		UINT t;
 		op_target(o, dst);
 		op_source(o, src);
+		if (op == FILEOP_COPY && (!media || !same_media(media, o)))
+		{
+			/* a new medium: Windows 98 SE asks for it before its first copy, whether the file is there or not,
+			   and again before each next copy of it while the answer is "skip" (measured) */
+			SOURCE_MEDIA_A sm;
+			char root[MAX_PATH], tag[MAX_PATH], newpath[MAX_PATH];
+			lstrcpynA(root, o->src_root, sizeof(root));
+			path_cat(root, o->src_path, sizeof(root));
+			lstrcpynA(tag, o->tag, sizeof(tag));
+			CharLowerA(tag);                    /* 98 SE hands the tag file over in lower case */
+			sm.Reserved = NULL;
+			sm.Tagfile = tag[0] ? tag : NULL;
+			sm.Description = o->desc[0] ? o->desc : NULL;
+			sm.SourcePath = root;
+			sm.SourceFile = o->src_file;
+			sm.Flags = o->style & (SP_COPY_NOSKIP | SP_COPY_WARNIFSKIP | SP_COPY_NOBROWSE);
+			newpath[0] = 0;
+			r = notify(cb, ctx, SPFILENOTIFY_NEEDMEDIA, (UINT_PTR) &sm, (UINT_PTR) newpath);
+			if (r == FILEOP_ABORT)
+			{
+				xfree(idx);
+				SetLastError(ERROR_OPERATION_ABORTED);
+				return FALSE;
+			}
+			if (r == FILEOP_SKIP)
+				continue;                       /* no STARTCOPY for it */
+			if (r == FILEOP_NEWPATH && newpath[0])
+			{
+				/* the medium is elsewhere: all its copies come from there */
+				char old_root[MAX_PATH];
+				int m;
+				lstrcpynA(old_root, o->src_root, sizeof(old_root));
+				for (m = k ; m < count ; m++)
+				{
+					qop* x = &q->ops[idx[m]];
+					if (!lstrcmpiA(x->src_root, old_root) && !lstrcmpiA(x->desc, o->desc) && !lstrcmpiA(x->tag, o->tag))
+					{
+						xfree(x->src_root);
+						x->src_root = xstrdup(newpath);
+						xfree(x->src_path);
+						x->src_path = xstrdup("");
+					}
+				}
+				op_source(o, src);
+			}
+			media = o;
+		}
 		fp.Target = dst;
 		fp.Source = op == FILEOP_DELETE ? NULL : src;
+		/* a copy names the file it reads: the compressed one (name ending in _) when only that is there (98 SE) */
+		if (op == FILEOP_COPY && !compression_info(src, actual, &ss, &ds, &t))
+			fp.Source = actual;
 		fp.Win32Error = NO_ERROR;
 		fp.Flags = 0;
 		r = notify(cb, ctx, start, (UINT_PTR) &fp, op);
 		if (r == FILEOP_ABORT)
 		{
+			xfree(idx);
 			SetLastError(ERROR_OPERATION_ABORTED);
 			return FALSE;
 		}
 		if (r == FILEOP_SKIP)
 			continue;
+		if (op == FILEOP_COPY && (style & SP_COPY_NOOVERWRITE) && GetFileAttributesA(dst) != 0xFFFFFFFF)
+		{
+			/* the target is there: the callback decides (TRUE: replace it), as Windows 98 SE asks */
+			if (notify(cb, ctx, SPFILENOTIFY_TARGETEXISTS, (UINT_PTR) &fp, 0))
+				style &= ~SP_COPY_NOOVERWRITE;
+			else
+			{
+				notify(cb, ctx, end, (UINT_PTR) &fp, 0);
+				continue;
+			}
+		}
 		for (;;)
 		{
 			BOOL in_use = FALSE;
@@ -665,49 +702,13 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 				e = MoveFileA(src, dst) ? NO_ERROR : GetLastError();
 			else
 			{
-				char actual[MAX_PATH];
-				DWORD ss, ds;
-				UINT t;
 				if (compression_info(src, actual, &ss, &ds, &t))
-				{
-					/* the source is not there: ask for the disk */
-					SOURCE_MEDIA_A sm;
-					char root[MAX_PATH], newpath[MAX_PATH];
-					lstrcpynA(root, o->src_root, sizeof(root));
-					path_cat(root, o->src_path, sizeof(root));
-					sm.Reserved = NULL;
-					sm.Tagfile = o->tag;
-					sm.Description = o->desc;
-					sm.SourcePath = root;
-					sm.SourceFile = o->src_file;
-					sm.Flags = o->style & (SP_COPY_NOSKIP | SP_COPY_WARNIFSKIP | SP_COPY_NOBROWSE);
-					newpath[0] = 0;
-					r = notify(cb, ctx, SPFILENOTIFY_NEEDMEDIA, (UINT_PTR) &sm, (UINT_PTR) newpath);
-					if (r == FILEOP_ABORT)
-					{
-						SetLastError(ERROR_OPERATION_ABORTED);
-						return FALSE;
-					}
-					if (r == FILEOP_SKIP)
-						break;
-					if (r == FILEOP_NEWPATH && newpath[0])
-					{
-						xfree(o->src_root);
-						o->src_root = xstrdup(newpath);
-						xfree(o->src_path);
-						o->src_path = xstrdup("");
-						op_source(o, src);
-					}
-					if (compression_info(src, actual, &ss, &ds, &t))
-						e = ERROR_FILE_NOT_FOUND;
-					else
-						e = copy_one(src, dst, o->style, &in_use);
-				}
+					e = ERROR_FILE_NOT_FOUND;
 				else
-					e = copy_one(src, dst, o->style, &in_use);
+					e = copy_one(src, dst, style, &in_use);
 				if (e == COPY_SKIPPED)
 					e = NO_ERROR;
-				if (!e && (o->style & SP_COPY_DELETESOURCE))
+				if (!e && (style & SP_COPY_DELETESOURCE))
 					DeleteFileA(actual);
 			}
 			if (in_use)
@@ -725,6 +726,7 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 				r = notify(cb, ctx, err_n, (UINT_PTR) &fp, op == FILEOP_COPY ? (UINT_PTR) newpath : 0);
 				if (r == FILEOP_ABORT)
 				{
+					xfree(idx);
 					SetLastError(e);
 					return FALSE;
 				}
@@ -744,6 +746,7 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 		}
 		notify(cb, ctx, end, (UINT_PTR) &fp, 0);
 	}
+	xfree(idx);
 	notify(cb, ctx, SPFILENOTIFY_ENDSUBQUEUE, op, 0);
 	return TRUE;
 }
@@ -753,6 +756,8 @@ static BOOL commit_queue(fqueue* q, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 	BOOL ok;
 	if (!notify(cb, ctx, SPFILENOTIFY_STARTQUEUE, 0, 0))
 	{
+		/* Windows 98 SE still sends ENDQUEUE (measured) */
+		notify(cb, ctx, SPFILENOTIFY_ENDQUEUE, FALSE, 0);
 		SetLastError(ERROR_OPERATION_ABORTED);
 		return FALSE;
 	}
@@ -774,81 +779,6 @@ X95 BOOL WINAPI x95_SetupCommitFileQueueA(HWND Owner, HSPFILEQ QueueHandle, PSP_
 	return commit_queue(q, MsgHandler, Context);
 }
 
-/* a W handler gets W structures */
-typedef struct { PSP_FILE_CALLBACK_W cb; PVOID ctx; } qbridge;
-
-static void a2w(const char* a, WCHAR* w)
-{
-	MultiByteToWideChar(CP_ACP, 0, a ? a : "", -1, w, MAX_PATH);
-}
-
-static UINT CALLBACK queue_bridge(PVOID c, UINT n, UINT_PTR p1, UINT_PTR p2)
-{
-	qbridge* b = (qbridge*) c;
-	WCHAR t[MAX_PATH], s[MAX_PATH], u[MAX_PATH], v[MAX_PATH], np[MAX_PATH];
-	UINT r;
-	switch (n)
-	{
-	case SPFILENOTIFY_STARTDELETE: case SPFILENOTIFY_ENDDELETE: case SPFILENOTIFY_DELETEERROR:
-	case SPFILENOTIFY_STARTRENAME: case SPFILENOTIFY_ENDRENAME: case SPFILENOTIFY_RENAMEERROR:
-	case SPFILENOTIFY_STARTCOPY: case SPFILENOTIFY_ENDCOPY: case SPFILENOTIFY_COPYERROR:
-	case SPFILENOTIFY_FILEOPDELAYED:
-	{
-		FILEPATHS_A* pa = (FILEPATHS_A*) p1;
-		FILEPATHS_W pw;
-		a2w(pa->Target, t);
-		a2w(pa->Source, s);
-		pw.Target = t;
-		pw.Source = pa->Source ? s : NULL;
-		pw.Win32Error = pa->Win32Error;
-		pw.Flags = pa->Flags;
-		np[0] = 0;
-		r = b->cb(b->ctx, n, (UINT_PTR) &pw, n == SPFILENOTIFY_COPYERROR ? (UINT_PTR) np : p2);
-		if (n == SPFILENOTIFY_COPYERROR && p2)
-			WideCharToMultiByte(CP_ACP, 0, np, -1, (char*) p2, MAX_PATH, NULL, NULL);
-		return r;
-	}
-	case SPFILENOTIFY_NEEDMEDIA:
-	{
-		SOURCE_MEDIA_A* ma = (SOURCE_MEDIA_A*) p1;
-		SOURCE_MEDIA_W mw;
-		a2w(ma->Tagfile, t);
-		a2w(ma->Description, s);
-		a2w(ma->SourcePath, u);
-		a2w(ma->SourceFile, v);
-		mw.Reserved = NULL;
-		mw.Tagfile = t;
-		mw.Description = s;
-		mw.SourcePath = u;
-		mw.SourceFile = v;
-		mw.Flags = ma->Flags;
-		np[0] = 0;
-		r = b->cb(b->ctx, n, (UINT_PTR) &mw, (UINT_PTR) np);
-		if (p2)
-			WideCharToMultiByte(CP_ACP, 0, np, -1, (char*) p2, MAX_PATH, NULL, NULL);
-		return r;
-	}
-	case SPFILENOTIFY_QUEUESCAN:
-		a2w((const char*) p1, t);
-		return b->cb(b->ctx, n, (UINT_PTR) t, p2);
-	}
-	return b->cb(b->ctx, n, p1, p2);
-}
-
-X95 BOOL WINAPI x95_SetupCommitFileQueueW(HWND Owner, HSPFILEQ QueueHandle, PSP_FILE_CALLBACK_W MsgHandler, PVOID Context)
-{
-	qbridge b;
-	fqueue* q = to_queue(QueueHandle);
-	if (!q)
-	{
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	b.cb = MsgHandler;
-	b.ctx = Context;
-	return commit_queue(q, MsgHandler ? queue_bridge : NULL, &b);
-}
-
 X95 BOOL WINAPI x95_SetupCommitFileQueue(HWND Owner, HSPFILEQ QueueHandle, PSP_FILE_CALLBACK_A MsgHandler, PVOID Context)
 {
 	return x95_SetupCommitFileQueueA(Owner, QueueHandle, MsgHandler, Context);
@@ -856,7 +786,7 @@ X95 BOOL WINAPI x95_SetupCommitFileQueue(HWND Owner, HSPFILEQ QueueHandle, PSP_F
 
 static BOOL scan_queue(fqueue* q, DWORD Flags, PSP_FILE_CALLBACK_A cb, PVOID ctx, PDWORD Result)
 {
-	int i;
+	int i, n, *idx;
 	if (!Result || !(Flags & (SPQ_SCAN_FILE_PRESENCE | SPQ_SCAN_USE_CALLBACK)) ||
 			((Flags & SPQ_SCAN_FILE_PRESENCE) && (Flags & SPQ_SCAN_USE_CALLBACK)) || ((Flags & SPQ_SCAN_USE_CALLBACK) && !cb))
 	{
@@ -864,17 +794,23 @@ static BOOL scan_queue(fqueue* q, DWORD Flags, PSP_FILE_CALLBACK_A cb, PVOID ctx
 		return FALSE;
 	}
 	*Result = (Flags & SPQ_SCAN_FILE_PRESENCE) ? 1 : 0;
-	for (i = 0 ; i < q->n ; i++)
+	idx = (int*) xalloc((q->n + 1) * sizeof(int));
+	if (!idx)
+	{
+		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+		return FALSE;
+	}
+	n = op_order(q, FILEOP_COPY, idx);
+	for (i = 0 ; i < n ; i++)
 	{
 		char dst[MAX_PATH];
-		if (q->ops[i].op != FILEOP_COPY)
-			continue;
-		op_target(&q->ops[i], dst);
+		op_target(&q->ops[idx[i]], dst);
 		if (Flags & SPQ_SCAN_USE_CALLBACK)
 		{
 			UINT r = cb(ctx, SPFILENOTIFY_QUEUESCAN, (UINT_PTR) dst, 0);
 			if (r)
 			{
+				xfree(idx);
 				SetLastError(r);
 				return FALSE;
 			}
@@ -882,6 +818,7 @@ static BOOL scan_queue(fqueue* q, DWORD Flags, PSP_FILE_CALLBACK_A cb, PVOID ctx
 		else if (GetFileAttributesA(dst) == 0xFFFFFFFF)
 			*Result = 0;
 	}
+	xfree(idx);
 	SetLastError(NO_ERROR);
 	return TRUE;
 }
@@ -896,21 +833,6 @@ X95 BOOL WINAPI x95_SetupScanFileQueueA(HSPFILEQ FileQueue, DWORD Flags, HWND Wi
 		return FALSE;
 	}
 	return scan_queue(q, Flags, CallbackRoutine, CallbackContext, Result);
-}
-
-X95 BOOL WINAPI x95_SetupScanFileQueueW(HSPFILEQ FileQueue, DWORD Flags, HWND Window, PSP_FILE_CALLBACK_W CallbackRoutine,
-		PVOID CallbackContext, PDWORD Result)
-{
-	qbridge b;
-	fqueue* q = to_queue(FileQueue);
-	if (!q)
-	{
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	b.cb = CallbackRoutine;
-	b.ctx = CallbackContext;
-	return scan_queue(q, Flags, CallbackRoutine ? queue_bridge : NULL, &b, Result);
 }
 
 X95 BOOL WINAPI x95_SetupScanFileQueue(HSPFILEQ FileQueue, DWORD Flags, HWND Window, PSP_FILE_CALLBACK_A CallbackRoutine,
@@ -985,29 +907,6 @@ X95 UINT WINAPI x95_SetupPromptForDiskA(HWND hwndParent, PCSTR DialogTitle, PCST
 	}
 }
 
-X95 UINT WINAPI x95_SetupPromptForDiskW(HWND hwndParent, PCWSTR DialogTitle, PCWSTR DiskName, PCWSTR PathToSource, PCWSTR FileSought,
-		PCWSTR TagFile, DWORD DiskPromptStyle, PWSTR PathBuffer, DWORD PathBufferSize, PDWORD PathRequiredSize)
-{
-	char *a = w2a(DialogTitle), *b = w2a(DiskName), *c = w2a(PathToSource), *d = w2a(FileSought), *e = w2a(TagFile);
-	char path[MAX_PATH];
-	DWORD req = 0;
-	UINT r = x95_SetupPromptForDiskA(NULL, a, b, c, d, e, DiskPromptStyle, path, sizeof(path), &req);
-	xfree(a); xfree(b); xfree(c); xfree(d); xfree(e);
-	if (r == DPROMPT_SUCCESS)
-	{
-		DWORD n = MultiByteToWideChar(CP_ACP, 0, path, -1, NULL, 0);
-		if (PathRequiredSize)
-			*PathRequiredSize = n;
-		if (PathBuffer)
-		{
-			if (PathBufferSize < n)
-				return DPROMPT_BUFFERTOOSMALL;
-			MultiByteToWideChar(CP_ACP, 0, path, -1, PathBuffer, PathBufferSize);
-		}
-	}
-	return r;
-}
-
 static UINT error_prompt(HWND hwnd, const char* title, const char* what, UINT e, DWORD style)
 {
 	char text[1024], et[512];
@@ -1032,43 +931,11 @@ X95 UINT WINAPI x95_SetupCopyErrorA(HWND hwndParent, PCSTR DialogTitle, PCSTR Di
 	return r;
 }
 
-X95 UINT WINAPI x95_SetupCopyErrorW(HWND hwndParent, PCWSTR DialogTitle, PCWSTR DiskName, PCWSTR PathToSource, PCWSTR SourceFile,
-		PCWSTR TargetPathFile, UINT Win32ErrorCode, DWORD Style, PWSTR PathBuffer, DWORD PathBufferSize, PDWORD PathRequiredSize)
-{
-	char *a = w2a(DialogTitle), *b = w2a(DiskName), *c = w2a(PathToSource), *d = w2a(SourceFile), *e = w2a(TargetPathFile);
-	char path[MAX_PATH];
-	UINT r = x95_SetupCopyErrorA(hwndParent, a, b, c, d, e, Win32ErrorCode, Style, path, sizeof(path), NULL);
-	xfree(a); xfree(b); xfree(d); xfree(e);
-	if (r == DPROMPT_SUCCESS)
-	{
-		DWORD n = MultiByteToWideChar(CP_ACP, 0, path, -1, NULL, 0);
-		if (PathRequiredSize)
-			*PathRequiredSize = n;
-		if (PathBuffer)
-		{
-			if (PathBufferSize < n)
-				r = DPROMPT_BUFFERTOOSMALL;
-			else
-				MultiByteToWideChar(CP_ACP, 0, path, -1, PathBuffer, PathBufferSize);
-		}
-	}
-	xfree(c);
-	return r;
-}
-
 X95 UINT WINAPI x95_SetupDeleteErrorA(HWND hwndParent, PCSTR DialogTitle, PCSTR File, UINT Win32ErrorCode, DWORD Style)
 {
 	char what[MAX_PATH + 64];
 	sprintf(what, "The file %s could not be deleted.", File ? File : "");
 	return error_prompt(hwndParent, DialogTitle ? DialogTitle : "Delete Error", what, Win32ErrorCode, Style);
-}
-
-X95 UINT WINAPI x95_SetupDeleteErrorW(HWND hwndParent, PCWSTR DialogTitle, PCWSTR File, UINT Win32ErrorCode, DWORD Style)
-{
-	char *a = w2a(DialogTitle), *b = w2a(File);
-	UINT r = x95_SetupDeleteErrorA(hwndParent, a, b, Win32ErrorCode, Style);
-	xfree(a); xfree(b);
-	return r;
 }
 
 X95 UINT WINAPI x95_SetupRenameErrorA(HWND hwndParent, PCSTR DialogTitle, PCSTR SourceFile, PCSTR TargetFile, UINT Win32ErrorCode,
@@ -1077,15 +944,6 @@ X95 UINT WINAPI x95_SetupRenameErrorA(HWND hwndParent, PCSTR DialogTitle, PCSTR 
 	char what[MAX_PATH * 2 + 64];
 	sprintf(what, "The file %s could not be renamed to %s.", SourceFile ? SourceFile : "", TargetFile ? TargetFile : "");
 	return error_prompt(hwndParent, DialogTitle ? DialogTitle : "Rename Error", what, Win32ErrorCode, Style);
-}
-
-X95 UINT WINAPI x95_SetupRenameErrorW(HWND hwndParent, PCWSTR DialogTitle, PCWSTR SourceFile, PCWSTR TargetFile,
-		UINT Win32ErrorCode, DWORD Style)
-{
-	char *a = w2a(DialogTitle), *b = w2a(SourceFile), *c = w2a(TargetFile);
-	UINT r = x95_SetupRenameErrorA(hwndParent, a, b, c, Win32ErrorCode, Style);
-	xfree(a); xfree(b); xfree(c);
-	return r;
 }
 
 X95 INT WINAPI x95_SetupPromptReboot(HSPFILEQ FileQueue, HWND Owner, BOOL ScanOnly)
@@ -1178,8 +1036,14 @@ X95 UINT WINAPI x95_SetupDefaultQueueCallbackA(PVOID Context, UINT Notification,
 	switch (Notification)
 	{
 	case SPFILENOTIFY_STARTQUEUE:
+		/* Windows 98 SE's default callback opens its progress window here and fails when it cannot: with the
+		   owner INVALID_HANDLE_VALUE (Windows 2000's "no UI") it answers FALSE and the queue is not committed
+		   (measured under wine, where it answers ENDQUEUE by waiting for that window forever) */
+		if (c && c->quiet)
+			return FALSE;
+		return TRUE;
 	case SPFILENOTIFY_STARTSUBQUEUE:
-		if (c && c->progress && Notification == SPFILENOTIFY_STARTSUBQUEUE)
+		if (c && c->progress)
 			SendMessageA(c->progress, c->msg, 0, Param2);
 		return TRUE;
 	case SPFILENOTIFY_ENDQUEUE:
@@ -1234,53 +1098,6 @@ X95 UINT WINAPI x95_SetupDefaultQueueCallbackA(PVOID Context, UINT Notification,
 	}
 	}
 	return 0;
-}
-
-X95 UINT WINAPI x95_SetupDefaultQueueCallbackW(PVOID Context, UINT Notification, UINT_PTR Param1, UINT_PTR Param2)
-{
-	/* the W structures back to A */
-	char t[MAX_PATH], s[MAX_PATH], u[MAX_PATH], v[MAX_PATH], w[MAX_PATH], np[MAX_PATH];
-	UINT r;
-	switch (Notification)
-	{
-	case SPFILENOTIFY_DELETEERROR: case SPFILENOTIFY_RENAMEERROR: case SPFILENOTIFY_COPYERROR:
-	{
-		FILEPATHS_W* pw = (FILEPATHS_W*) Param1;
-		FILEPATHS_A pa;
-		WideCharToMultiByte(CP_ACP, 0, pw->Target ? pw->Target : L"", -1, t, MAX_PATH, NULL, NULL);
-		WideCharToMultiByte(CP_ACP, 0, pw->Source ? pw->Source : L"", -1, s, MAX_PATH, NULL, NULL);
-		pa.Target = t;
-		pa.Source = s;
-		pa.Win32Error = pw->Win32Error;
-		pa.Flags = pw->Flags;
-		np[0] = 0;
-		r = x95_SetupDefaultQueueCallbackA(Context, Notification, (UINT_PTR) &pa, Param2 ? (UINT_PTR) np : 0);
-		if (Param2)
-			MultiByteToWideChar(CP_ACP, 0, np, -1, (WCHAR*) Param2, MAX_PATH);
-		return r;
-	}
-	case SPFILENOTIFY_NEEDMEDIA:
-	{
-		SOURCE_MEDIA_W* mw = (SOURCE_MEDIA_W*) Param1;
-		SOURCE_MEDIA_A ma;
-		WideCharToMultiByte(CP_ACP, 0, mw->Tagfile ? mw->Tagfile : L"", -1, t, MAX_PATH, NULL, NULL);
-		WideCharToMultiByte(CP_ACP, 0, mw->Description ? mw->Description : L"", -1, u, MAX_PATH, NULL, NULL);
-		WideCharToMultiByte(CP_ACP, 0, mw->SourcePath ? mw->SourcePath : L"", -1, v, MAX_PATH, NULL, NULL);
-		WideCharToMultiByte(CP_ACP, 0, mw->SourceFile ? mw->SourceFile : L"", -1, w, MAX_PATH, NULL, NULL);
-		ma.Reserved = NULL;
-		ma.Tagfile = t;
-		ma.Description = u;
-		ma.SourcePath = v;
-		ma.SourceFile = w;
-		ma.Flags = mw->Flags;
-		np[0] = 0;
-		r = x95_SetupDefaultQueueCallbackA(Context, Notification, (UINT_PTR) &ma, Param2 ? (UINT_PTR) np : 0);
-		if (Param2)
-			MultiByteToWideChar(CP_ACP, 0, np, -1, (WCHAR*) Param2, MAX_PATH);
-		return r;
-	}
-	}
-	return x95_SetupDefaultQueueCallbackA(Context, Notification, Param1, Param2);
 }
 
 X95 UINT WINAPI x95_SetupDefaultQueueCallback(PVOID Context, UINT Notification, UINT_PTR Param1, UINT_PTR Param2)
@@ -1629,15 +1446,6 @@ X95 BOOL WINAPI x95_SetupInstallFilesFromInfSectionA(HINF InfHandle, HINF Layout
 	return queue_install_files(q, f, LayoutInfHandle ? to_inf(LayoutInfHandle) : NULL, SectionName, SourceRootPath, CopyFlags);
 }
 
-X95 BOOL WINAPI x95_SetupInstallFilesFromInfSectionW(HINF InfHandle, HINF LayoutInfHandle, HSPFILEQ FileQueue, PCWSTR SectionName,
-		PCWSTR SourceRootPath, UINT CopyFlags)
-{
-	char *a = w2a(SectionName), *b = w2a(SourceRootPath);
-	BOOL r = x95_SetupInstallFilesFromInfSectionA(InfHandle, LayoutInfHandle, FileQueue, a, b, CopyFlags);
-	xfree(a); xfree(b);
-	return r;
-}
-
 static BOOL install_section(HWND Owner, inf_file* f, const char* section, UINT Flags, HKEY hkr, const char* root,
 		UINT CopyFlags, PSP_FILE_CALLBACK_A cb, PVOID ctx, HDEVINFO set, PSP_DEVINFO_DATA dev)
 {
@@ -1684,9 +1492,15 @@ static BOOL install_section(HWND Owner, inf_file* f, const char* section, UINT F
 	return TRUE;
 }
 
-X95 BOOL WINAPI x95_SetupInstallFromInfSectionA(HWND Owner, HINF InfHandle, PCSTR SectionName, UINT Flags, HKEY RelativeKeyRoot,
+/* the flags Windows 98 SE's SetupInstallFromInfSection takes (measured; others: ERROR_INVALID_FLAGS): its
+   SPINST_ALL (LOGCONFIG, INIFILES, REGISTRY, INI2REG, FILES = 0x1F), SPINST_LOGCONFIG_IS_FORCED and
+   SPINST_LOGCONFIGS_ARE_OVERRIDES - not SPINST_BITREG/REGSVR/UNREGSVR (later setupapi.h files' SPINST_ALL is 0x3FF)
+   nor SPINST_SINGLESECTION */
+#define SPINST_FLAGS_98 0x0006001F
+
+static BOOL install_from_section(HWND Owner, HINF InfHandle, PCSTR SectionName, UINT Flags, HKEY RelativeKeyRoot,
 		PCSTR SourceRootPath, UINT CopyFlags, PSP_FILE_CALLBACK_A MsgHandler, PVOID Context, HDEVINFO DeviceInfoSet,
-		PSP_DEVINFO_DATA DeviceInfoData)
+		PSP_DEVINFO_DATA DeviceInfoData, BOOL check_flags)
 {
 	inf_file* f = to_inf(InfHandle);
 	/* Windows 98 SE (measured): with nothing to do it succeeds - no flags (error code untouched), a NULL handle
@@ -1699,6 +1513,11 @@ X95 BOOL WINAPI x95_SetupInstallFromInfSectionA(HWND Owner, HINF InfHandle, PCST
 	if (!f)
 	{
 		SetLastError(ERROR_INVALID_HANDLE);
+		return FALSE;
+	}
+	if (check_flags && (Flags & ~SPINST_FLAGS_98))
+	{
+		SetLastError(ERROR_INVALID_FLAGS);
 		return FALSE;
 	}
 	if (!Flags)
@@ -1717,32 +1536,12 @@ X95 BOOL WINAPI x95_SetupInstallFromInfSectionA(HWND Owner, HINF InfHandle, PCST
 			DeviceInfoSet == INVALID_HANDLE_VALUE ? NULL : DeviceInfoSet, DeviceInfoData);
 }
 
-X95 BOOL WINAPI x95_SetupInstallFromInfSectionW(HWND Owner, HINF InfHandle, PCWSTR SectionName, UINT Flags, HKEY RelativeKeyRoot,
-		PCWSTR SourceRootPath, UINT CopyFlags, PSP_FILE_CALLBACK_W MsgHandler, PVOID Context, HDEVINFO DeviceInfoSet,
+X95 BOOL WINAPI x95_SetupInstallFromInfSectionA(HWND Owner, HINF InfHandle, PCSTR SectionName, UINT Flags, HKEY RelativeKeyRoot,
+		PCSTR SourceRootPath, UINT CopyFlags, PSP_FILE_CALLBACK_A MsgHandler, PVOID Context, HDEVINFO DeviceInfoSet,
 		PSP_DEVINFO_DATA DeviceInfoData)
 {
-	qbridge b;
-	char *a = w2a(SectionName), *r = w2a(SourceRootPath);
-	inf_file* f = to_inf(InfHandle);
-	BOOL ok;
-	if (!f)
-	{
-		xfree(a); xfree(r);
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	if (!a || ((Flags & SPINST_FILES) && !MsgHandler))
-	{
-		xfree(a); xfree(r);
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	b.cb = MsgHandler;
-	b.ctx = Context;
-	ok = install_section(Owner, f, a, Flags, RelativeKeyRoot, r, CopyFlags, MsgHandler ? queue_bridge : NULL, &b,
-			DeviceInfoSet == INVALID_HANDLE_VALUE ? NULL : DeviceInfoSet, DeviceInfoData);
-	xfree(a); xfree(r);
-	return ok;
+	return install_from_section(Owner, InfHandle, SectionName, Flags, RelativeKeyRoot, SourceRootPath, CopyFlags, MsgHandler,
+			Context, DeviceInfoSet, DeviceInfoData, TRUE);
 }
 
 /* rundll32 setupapi,InstallHinfSection <section> <reboot mode> <inf path> */
@@ -1777,8 +1576,8 @@ static void install_hinf(HWND Window, const char* cmd)
 		return;
 	dirid_path(to_inf(inf), DIRID_SRCPATH, root, sizeof(root));
 	ctx = x95_SetupInitDefaultQueueCallback(Window);
-	ok = x95_SetupInstallFromInfSectionA(Window, inf, section, SPINST_ALL, NULL, root, SP_COPY_NEWER,
-			(PSP_FILE_CALLBACK_A) x95_SetupDefaultQueueCallbackA, ctx, NULL, NULL);
+	ok = install_from_section(Window, inf, section, SPINST_ALL, NULL, root, SP_COPY_NEWER,
+			(PSP_FILE_CALLBACK_A) x95_SetupDefaultQueueCallbackA, ctx, NULL, NULL, FALSE);
 	x95_SetupTermDefaultQueueCallback(ctx);
 	x95_SetupCloseInfFile(inf);
 	if (!ok)
@@ -1893,24 +1692,6 @@ X95 BOOL WINAPI x95_SetupInstallFileA(HINF InfHandle, PINFCONTEXT InfContext, PC
 	return install_file(InfHandle, InfContext, SourceFile, SourcePathRoot, DestinationName, CopyStyle, NULL);
 }
 
-X95 BOOL WINAPI x95_SetupInstallFileExW(HINF InfHandle, PINFCONTEXT InfContext, PCWSTR SourceFile, PCWSTR SourcePathRoot,
-		PCWSTR DestinationName, DWORD CopyStyle, PSP_FILE_CALLBACK_W CopyMsgHandler, PVOID Context, PBOOL FileWasInUse)
-{
-	char *a = w2a(SourceFile), *b = w2a(SourcePathRoot), *c = w2a(DestinationName);
-	BOOL r = install_file(InfHandle, InfContext, a, b, c, CopyStyle, FileWasInUse);
-	DWORD e = GetLastError();
-	xfree(a); xfree(b); xfree(c);
-	SetLastError(e);
-	return r;
-}
-
-X95 BOOL WINAPI x95_SetupInstallFileW(HINF InfHandle, PINFCONTEXT InfContext, PCWSTR SourceFile, PCWSTR SourcePathRoot,
-		PCWSTR DestinationName, DWORD CopyStyle, PSP_FILE_CALLBACK_W CopyMsgHandler, PVOID Context)
-{
-	return x95_SetupInstallFileExW(InfHandle, InfContext, SourceFile, SourcePathRoot, DestinationName, CopyStyle,
-			CopyMsgHandler, Context, NULL);
-}
-
 /******************************** disk space lists ********************************/
 
 typedef struct { char* path; LONGLONG delta; UINT op; } dsentry;
@@ -1965,11 +1746,6 @@ X95 HDSKSPC WINAPI x95_SetupCreateDiskSpaceListA(PVOID Reserved1, DWORD Reserved
 	return d;
 }
 
-X95 HDSKSPC WINAPI x95_SetupCreateDiskSpaceListW(PVOID Reserved1, DWORD Reserved2, UINT Flags)
-{
-	return x95_SetupCreateDiskSpaceListA(Reserved1, Reserved2, Flags);
-}
-
 X95 HDSKSPC WINAPI x95_SetupDuplicateDiskSpaceListA(HDSKSPC DiskSpace, PVOID Reserved1, DWORD Reserved2, UINT Flags)
 {
 	dslist *s = to_ds(DiskSpace), *c;
@@ -2001,11 +1777,6 @@ X95 HDSKSPC WINAPI x95_SetupDuplicateDiskSpaceListA(HDSKSPC DiskSpace, PVOID Res
 	return (HDSKSPC) c;
 }
 
-X95 HDSKSPC WINAPI x95_SetupDuplicateDiskSpaceListW(HDSKSPC DiskSpace, PVOID Reserved1, DWORD Reserved2, UINT Flags)
-{
-	return x95_SetupDuplicateDiskSpaceListA(DiskSpace, Reserved1, Reserved2, Flags);
-}
-
 X95 BOOL WINAPI x95_SetupDestroyDiskSpaceList(HDSKSPC DiskSpace)
 {
 	dslist* s = to_ds(DiskSpace);
@@ -2023,9 +1794,11 @@ X95 BOOL WINAPI x95_SetupDestroyDiskSpaceList(HDSKSPC DiskSpace)
 	return TRUE;
 }
 
-static char up(char c)
+/* drives are kept (and listed by SetupQueryDrivesInDiskSpaceList) in lower case, "c:", as Windows 98 SE lists them
+   (measured) */
+static char low(char c)
 {
-	return c >= 'a' && c <= 'z' ? c - 32 : c;
+	return c >= 'A' && c <= 'Z' ? c + 32 : c;
 }
 
 static dsdrive* ds_drive(dslist* s, const char* path, BOOL add)
@@ -2034,7 +1807,7 @@ static dsdrive* ds_drive(dslist* s, const char* path, BOOL add)
 	int i;
 	if (!path || !path[0] || path[1] != ':')
 		return NULL;
-	d[0] = up(path[0]);
+	d[0] = low(path[0]);
 	d[1] = ':';
 	d[2] = 0;
 	for (i = 0 ; i < s->nd ; i++)
@@ -2124,15 +1897,6 @@ X95 BOOL WINAPI x95_SetupAddToDiskSpaceListA(HDSKSPC DiskSpace, PCSTR TargetFile
 	return ds_add(s, TargetFilespec, FileSize, Operation);
 }
 
-X95 BOOL WINAPI x95_SetupAddToDiskSpaceListW(HDSKSPC DiskSpace, PCWSTR TargetFilespec, LONGLONG FileSize, UINT Operation,
-		PVOID Reserved1, UINT Reserved2)
-{
-	char* a = w2a(TargetFilespec);
-	BOOL r = x95_SetupAddToDiskSpaceListA(DiskSpace, a, FileSize, Operation, Reserved1, Reserved2);
-	xfree(a);
-	return r;
-}
-
 static BOOL ds_remove(dslist* s, const char* file, UINT op)
 {
 	char full[MAX_PATH], *fp;
@@ -2168,15 +1932,6 @@ X95 BOOL WINAPI x95_SetupRemoveFromDiskSpaceListA(HDSKSPC DiskSpace, PCSTR Targe
 		return FALSE;
 	}
 	return ds_remove(s, TargetFilespec, Operation);
-}
-
-X95 BOOL WINAPI x95_SetupRemoveFromDiskSpaceListW(HDSKSPC DiskSpace, PCWSTR TargetFilespec, UINT Operation, PVOID Reserved1,
-		UINT Reserved2)
-{
-	char* a = w2a(TargetFilespec);
-	BOOL r = x95_SetupRemoveFromDiskSpaceListA(DiskSpace, a, Operation, Reserved1, Reserved2);
-	xfree(a);
-	return r;
 }
 
 /* the files of a copy or delete section, in its target folder; sizes from [SourceDisksFiles] */
@@ -2240,15 +1995,6 @@ X95 BOOL WINAPI x95_SetupAddSectionToDiskSpaceListA(HDSKSPC DiskSpace, HINF InfH
 	return ds_section(s, l, f, SectionName, Operation, TRUE);
 }
 
-X95 BOOL WINAPI x95_SetupAddSectionToDiskSpaceListW(HDSKSPC DiskSpace, HINF InfHandle, HINF ListInfHandle, PCWSTR SectionName,
-		UINT Operation, PVOID Reserved1, UINT Reserved2)
-{
-	char* a = w2a(SectionName);
-	BOOL r = x95_SetupAddSectionToDiskSpaceListA(DiskSpace, InfHandle, ListInfHandle, a, Operation, Reserved1, Reserved2);
-	xfree(a);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupRemoveSectionFromDiskSpaceListA(HDSKSPC DiskSpace, HINF InfHandle, HINF ListInfHandle,
 		PCSTR SectionName, UINT Operation, PVOID Reserved1, UINT Reserved2)
 {
@@ -2266,15 +2012,6 @@ X95 BOOL WINAPI x95_SetupRemoveSectionFromDiskSpaceListA(HDSKSPC DiskSpace, HINF
 		return FALSE;
 	}
 	return ds_section(s, l, f, SectionName, Operation, FALSE);
-}
-
-X95 BOOL WINAPI x95_SetupRemoveSectionFromDiskSpaceListW(HDSKSPC DiskSpace, HINF InfHandle, HINF ListInfHandle,
-		PCWSTR SectionName, UINT Operation, PVOID Reserved1, UINT Reserved2)
-{
-	char* a = w2a(SectionName);
-	BOOL r = x95_SetupRemoveSectionFromDiskSpaceListA(DiskSpace, InfHandle, ListInfHandle, a, Operation, Reserved1, Reserved2);
-	xfree(a);
-	return r;
 }
 
 typedef struct { dslist* s; inf_file* layout; BOOL add; UINT op; } dsargs;
@@ -2318,28 +2055,10 @@ X95 BOOL WINAPI x95_SetupAddInstallSectionToDiskSpaceListA(HDSKSPC DiskSpace, HI
 	return ds_install_section(DiskSpace, InfHandle, LayoutInfHandle, SectionName, TRUE);
 }
 
-X95 BOOL WINAPI x95_SetupAddInstallSectionToDiskSpaceListW(HDSKSPC DiskSpace, HINF InfHandle, HINF LayoutInfHandle,
-		PCWSTR SectionName, PVOID Reserved1, UINT Reserved2)
-{
-	char* a = w2a(SectionName);
-	BOOL r = ds_install_section(DiskSpace, InfHandle, LayoutInfHandle, a, TRUE);
-	xfree(a);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupRemoveInstallSectionFromDiskSpaceListA(HDSKSPC DiskSpace, HINF InfHandle, HINF LayoutInfHandle,
 		PCSTR SectionName, PVOID Reserved1, UINT Reserved2)
 {
 	return ds_install_section(DiskSpace, InfHandle, LayoutInfHandle, SectionName, FALSE);
-}
-
-X95 BOOL WINAPI x95_SetupRemoveInstallSectionFromDiskSpaceListW(HDSKSPC DiskSpace, HINF InfHandle, HINF LayoutInfHandle,
-		PCWSTR SectionName, PVOID Reserved1, UINT Reserved2)
-{
-	char* a = w2a(SectionName);
-	BOOL r = ds_install_section(DiskSpace, InfHandle, LayoutInfHandle, a, FALSE);
-	xfree(a);
-	return r;
 }
 
 X95 BOOL WINAPI x95_SetupAdjustDiskSpaceListA(HDSKSPC DiskSpace, LPCSTR DriveRoot, LONGLONG Amount, PVOID Reserved1, UINT Reserved2)
@@ -2363,14 +2082,6 @@ X95 BOOL WINAPI x95_SetupAdjustDiskSpaceListA(HDSKSPC DiskSpace, LPCSTR DriveRoo
 	}
 	d->adjust += Amount;
 	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupAdjustDiskSpaceListW(HDSKSPC DiskSpace, LPCWSTR DriveRoot, LONGLONG Amount, PVOID Reserved1, UINT Reserved2)
-{
-	char* a = w2a(DriveRoot);
-	BOOL r = x95_SetupAdjustDiskSpaceListA(DiskSpace, a, Amount, Reserved1, Reserved2);
-	xfree(a);
-	return r;
 }
 
 X95 BOOL WINAPI x95_SetupQuerySpaceRequiredOnDriveA(HDSKSPC DiskSpace, PCSTR DriveSpec, LONGLONG* SpaceRequired, PVOID Reserved1,
@@ -2397,19 +2108,10 @@ X95 BOOL WINAPI x95_SetupQuerySpaceRequiredOnDriveA(HDSKSPC DiskSpace, PCSTR Dri
 	}
 	total = d->adjust;
 	for (i = 0 ; i < s->n ; i++)
-		if (up(s->e[i].path[0]) == up(DriveSpec[0]))
+		if (low(s->e[i].path[0]) == low(DriveSpec[0]))
 			total += s->e[i].delta;
 	*SpaceRequired = total;
 	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupQuerySpaceRequiredOnDriveW(HDSKSPC DiskSpace, PCWSTR DriveSpec, LONGLONG* SpaceRequired, PVOID Reserved1,
-		UINT Reserved2)
-{
-	char* a = w2a(DriveSpec);
-	BOOL r = x95_SetupQuerySpaceRequiredOnDriveA(DiskSpace, a, SpaceRequired, Reserved1, Reserved2);
-	xfree(a);
-	return r;
 }
 
 static char* ds_drives(dslist* s)
@@ -2437,23 +2139,6 @@ X95 BOOL WINAPI x95_SetupQueryDrivesInDiskSpaceListA(HDSKSPC DiskSpace, PSTR Ret
 	}
 	l = ds_drives(s);
 	r = out_multi_a(l, ReturnBuffer, ReturnBufferSize, RequiredSize);
-	xfree(l);
-	return r;
-}
-
-X95 BOOL WINAPI x95_SetupQueryDrivesInDiskSpaceListW(HDSKSPC DiskSpace, PWSTR ReturnBuffer, DWORD ReturnBufferSize,
-		PDWORD RequiredSize)
-{
-	dslist* s = to_ds(DiskSpace);
-	char* l;
-	BOOL r;
-	if (!s)
-	{
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	l = ds_drives(s);
-	r = out_multi_w(l, ReturnBuffer, ReturnBufferSize, RequiredSize);
 	xfree(l);
 	return r;
 }
@@ -2556,25 +2241,9 @@ X95 BOOL WINAPI x95_SetupAddToSourceListA(DWORD Flags, PCSTR Source)
 	return source_list_edit(Flags, Source, TRUE);
 }
 
-X95 BOOL WINAPI x95_SetupAddToSourceListW(DWORD Flags, PCWSTR Source)
-{
-	char* a = w2a(Source);
-	BOOL r = source_list_edit(Flags, a, TRUE);
-	xfree(a);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupRemoveFromSourceListA(DWORD Flags, PCSTR Source)
 {
 	return source_list_edit(Flags, Source, FALSE);
-}
-
-X95 BOOL WINAPI x95_SetupRemoveFromSourceListW(DWORD Flags, PCWSTR Source)
-{
-	char* a = w2a(Source);
-	BOOL r = source_list_edit(Flags, a, FALSE);
-	xfree(a);
-	return r;
 }
 
 /* the list as an array of strings, freed with SetupFreeSourceList */
@@ -2594,33 +2263,6 @@ X95 BOOL WINAPI x95_SetupQuerySourceListA(DWORD Flags, PCSTR** List, PUINT Count
 	arr = (PCSTR*) xalloc((n + 1) * sizeof(PCSTR));
 	for (p = l ; *p ; p += lstrlenA(p) + 1)
 		arr[i++] = xstrdup(p);
-	xfree(l);
-	*List = arr;
-	*Count = n;
-	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupQuerySourceListW(DWORD Flags, PCWSTR** List, PUINT Count)
-{
-	char *l, *p;
-	UINT n = 0, i = 0;
-	PCWSTR* arr;
-	if (!List || !Count)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	l = read_sources();
-	for (p = l ; *p ; p += lstrlenA(p) + 1)
-		n++;
-	arr = (PCWSTR*) xalloc((n + 1) * sizeof(PCWSTR));
-	for (p = l ; *p ; p += lstrlenA(p) + 1)
-	{
-		int c = MultiByteToWideChar(CP_ACP, 0, p, -1, NULL, 0);
-		WCHAR* w = (WCHAR*) xalloc(c * sizeof(WCHAR));
-		MultiByteToWideChar(CP_ACP, 0, p, -1, w, c);
-		arr[i++] = w;
-	}
 	xfree(l);
 	*List = arr;
 	*Count = n;
@@ -2684,26 +2326,6 @@ X95 BOOL WINAPI x95_SetupSetSourceListA(DWORD Flags, PCSTR* SourceList, UINT Sou
 		lstrcpyA(m + o, SourceList[i]);
 		o += lstrlenA(SourceList[i]) + 1;
 	}
-	m[o] = 0;
-	return set_source_list(Flags, m);
-}
-
-X95 BOOL WINAPI x95_SetupSetSourceListW(DWORD Flags, PCWSTR* SourceList, UINT SourceCount)
-{
-	UINT i;
-	DWORD n = 1, o = 0;
-	char* m;
-	if ((!SourceList && SourceCount) || !(Flags & (SRCLIST_SYSTEM | SRCLIST_USER | SRCLIST_TEMPORARY)))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	SetLastError(NO_ERROR);
-	for (i = 0 ; i < SourceCount ; i++)
-		n += WideCharToMultiByte(CP_ACP, 0, SourceList[i], -1, NULL, 0, NULL, NULL);
-	m = (char*) xalloc(n + 1);
-	for (i = 0 ; i < SourceCount ; i++)
-		o += WideCharToMultiByte(CP_ACP, 0, SourceList[i], -1, m + o, n - o, NULL, NULL);
 	m[o] = 0;
 	return set_source_list(Flags, m);
 }
@@ -2782,8 +2404,8 @@ X95 BOOL WINAPI x95_SetupLogErrorW(LPCWSTR MessageString, LogSeverity Severity)
 
 /******************************** services, classes, the master INF ********************************/
 
-/* Windows 9x has no service control manager: a section with AddService/DelService lines fails as the service
-   functions fail there; one without them has nothing to do */
+/* Windows 9x has no service control manager: a section with (valid) AddService or DelService lines fails as the
+   service functions fail there; one without them has nothing to do */
 static BOOL install_services(HINF InfHandle, const char* SectionName)
 {
 	inf_file* f = to_inf(InfHandle);
@@ -2801,11 +2423,38 @@ static BOOL install_services(HINF InfHandle, const char* SectionName)
 		return FALSE;
 	}
 	for (i = 0 ; i < s->n ; i++)
-		if (s->lines[i].key && (!lstrcmpiA(s->lines[i].key, "AddService") || !lstrcmpiA(s->lines[i].key, "DelService")))
+	{
+		inf_line* l = &s->lines[i];
+		if (l->key && !lstrcmpiA(l->key, "AddService"))
+		{
+			/* Windows 98 SE checks the line first (measured under wine, whose service manager then creates the
+			   service): no install section named - ERROR_INVALID_PARAMETER; a section that is missing or lacks
+			   the entries a service needs (ServiceType, StartType, ErrorControl, ServiceBinary - the required
+			   ones of the documentation; a section with none of them was measured) -
+			   ERROR_BAD_SERVICE_INSTALLSECT. A valid line fails as the service functions fail on Windows 9x */
+			static const char* need[] = { "ServiceType", "StartType", "ErrorControl", "ServiceBinary", NULL };
+			const char* sec = l->nfields >= 3 ? l->fields[2] : NULL;
+			int k;
+			if (!sec || !*sec)
+			{
+				SetLastError(ERROR_INVALID_PARAMETER);
+				return FALSE;
+			}
+			for (k = 0 ; need[k] ; k++)
+				if (!find_section(f, sec) || !inf_value(f, sec, need[k]))
+				{
+					SetLastError(ERROR_BAD_SERVICE_INSTALLSECT);
+					return FALSE;
+				}
+			SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+			return FALSE;
+		}
+		if (l->key && !lstrcmpiA(l->key, "DelService"))
 		{
 			SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
 			return FALSE;
 		}
+	}
 	SetLastError(NO_ERROR);
 	return TRUE;
 }
@@ -2815,27 +2464,10 @@ X95 BOOL WINAPI x95_SetupInstallServicesFromInfSectionA(HINF InfHandle, PCSTR Se
 	return install_services(InfHandle, SectionName);
 }
 
-X95 BOOL WINAPI x95_SetupInstallServicesFromInfSectionW(HINF InfHandle, PCWSTR SectionName, DWORD Flags)
-{
-	char* a = w2a(SectionName);
-	BOOL r = install_services(InfHandle, a);
-	xfree(a);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupInstallServicesFromInfSectionExA(HINF InfHandle, PCSTR SectionName, DWORD Flags, HDEVINFO DeviceInfoSet,
 		PSP_DEVINFO_DATA DeviceInfoData, PVOID Reserved1, PVOID Reserved2)
 {
 	return install_services(InfHandle, SectionName);
-}
-
-X95 BOOL WINAPI x95_SetupInstallServicesFromInfSectionExW(HINF InfHandle, PCWSTR SectionName, DWORD Flags, HDEVINFO DeviceInfoSet,
-		PSP_DEVINFO_DATA DeviceInfoData, PVOID Reserved1, PVOID Reserved2)
-{
-	char* a = w2a(SectionName);
-	BOOL r = install_services(InfHandle, a);
-	xfree(a);
-	return r;
 }
 
 /* LAYOUT.INF, the system's list of source files */
@@ -2916,14 +2548,6 @@ X95 BOOL WINAPI x95_SetupDiInstallClassA(HWND hwndParent, PCSTR InfFileName, DWO
 	return install_class(hwndParent, InfFileName, Flags, FileQueue);
 }
 
-X95 BOOL WINAPI x95_SetupDiInstallClassW(HWND hwndParent, PCWSTR InfFileName, DWORD Flags, HSPFILEQ FileQueue)
-{
-	char* a = w2a(InfFileName);
-	BOOL r = install_class(hwndParent, a, Flags, FileQueue);
-	xfree(a);
-	return r;
-}
-
 /* the Ex form also installs device interface classes (InterfaceClassGuid): Windows 95 has none */
 X95 BOOL WINAPI x95_SetupDiInstallClassExA(HWND hwndParent, PCSTR InfFileName, DWORD Flags, HSPFILEQ FileQueue,
 		const GUID* InterfaceClassGuid, PVOID Reserved1, PVOID Reserved2)
@@ -2936,18 +2560,3 @@ X95 BOOL WINAPI x95_SetupDiInstallClassExA(HWND hwndParent, PCSTR InfFileName, D
 	return install_class(hwndParent, InfFileName, Flags, FileQueue);
 }
 
-X95 BOOL WINAPI x95_SetupDiInstallClassExW(HWND hwndParent, PCWSTR InfFileName, DWORD Flags, HSPFILEQ FileQueue,
-		const GUID* InterfaceClassGuid, PVOID Reserved1, PVOID Reserved2)
-{
-	char* a;
-	BOOL r;
-	if (InterfaceClassGuid)
-	{
-		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-		return FALSE;
-	}
-	a = w2a(InfFileName);
-	r = install_class(hwndParent, a, Flags, FileQueue);
-	xfree(a);
-	return r;
-}

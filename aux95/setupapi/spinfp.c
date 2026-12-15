@@ -13,13 +13,55 @@
 /******************************** INF files ********************************/
 
 #define INF_MAGIC 0x46494E39    /* "9NIF" */
+#define SUB_MAGIC 0x42554E39    /* "9NUB" */
+
+/* An appended file's lines join the first file's sections, but (as in Windows 98 SE, measured) a context of one
+   of its lines carries a handle of that file as CurrentInf (not the HINF) and the line's number within that file's
+   part of the section. That handle is an inf_sub; the functions that take a context accept it. */
+struct inf_sub { DWORD magic; inf_file* f; int file; };
 
 inf_file* to_inf(HINF h)
 {
 	inf_file* f = (inf_file*) h;
-	if (!f || h == INVALID_HANDLE_VALUE || IsBadReadPtr(f, sizeof(*f)) || f->magic != INF_MAGIC)
+	if (!f || h == INVALID_HANDLE_VALUE || IsBadReadPtr(f, sizeof(DWORD)))
+		return NULL;
+	if (f->magic == SUB_MAGIC && !IsBadReadPtr(f, sizeof(struct inf_sub)))
+		f = ((struct inf_sub*) h)->f;
+	if (IsBadReadPtr(f, sizeof(*f)) || f->magic != INF_MAGIC)
 		return NULL;
 	return f;
+}
+
+/* the file a context's CurrentInf names: 0 the first, else the appended one's index */
+static int ctx_file(PVOID cur)
+{
+	struct inf_sub* u = (struct inf_sub*) cur;
+	return u && u->magic == SUB_MAGIC ? u->file : 0;
+}
+
+/* a context for line gi of section sec */
+static void make_ctx(inf_file* f, int sec, int gi, PINFCONTEXT c)
+{
+	int k = f->sec[sec].lines[gi].file, j, n = 0;
+	for (j = 0 ; j < gi ; j++)
+		if (f->sec[sec].lines[j].file == k)
+			n++;
+	c->Inf = (PVOID) f;
+	c->CurrentInf = k && f->subs && f->subs[k] ? (PVOID) f->subs[k] : (PVOID) f;
+	c->Section = sec;
+	c->Line = n;
+}
+
+/* the index in the joined section of the line a context names, -1 if none */
+static int ctx_index(inf_file* f, PINFCONTEXT c)
+{
+	int k = ctx_file(c->CurrentInf), j, n = 0;
+	if ((int) c->Section < 0 || (int) c->Section >= f->n)
+		return -1;
+	for (j = 0 ; j < f->sec[c->Section].n ; j++)
+		if (f->sec[c->Section].lines[j].file == k && n++ == (int) c->Line)
+			return j;
+	return -1;
 }
 
 inf_section* find_section(inf_file* f, const char* name)
@@ -323,8 +365,16 @@ void inf_free(inf_file* f)
 	}
 	xfree(f->sec);
 	for (i = 0 ; i < f->nfiles ; i++)
+	{
 		xfree(f->files[i]);
+		if (f->subs && f->subs[i])
+		{
+			f->subs[i]->magic = 0;
+			xfree(f->subs[i]);
+		}
+	}
 	xfree(f->files);
+	xfree(f->subs);
 	for (i = 0 ; i < f->ndirids ; i++)
 		xfree(f->dirids[i].path);
 	xfree(f->dirids);
@@ -530,11 +580,19 @@ static BOOL append_file(inf_file* f, const char* name, PUINT ErrorLine)
 				s->lines = (inf_line*) np;
 				s->cap = c;
 			}
-			s->lines[s->n++] = a->sec[i].lines[j];
+			s->lines[s->n] = a->sec[i].lines[j];
+			s->lines[s->n++].file = f->nfiles;
 		}
 		a->sec[i].n = 0;              /* the lines moved */
 	}
 	f->files = (char**) xrealloc(f->files, (f->nfiles + 1) * sizeof(char*));
+	f->subs = (struct inf_sub**) xrealloc(f->subs, (f->nfiles + 1) * sizeof(struct inf_sub*));
+	if (f->subs && (f->subs[f->nfiles] = (struct inf_sub*) xalloc(sizeof(struct inf_sub))))
+	{
+		f->subs[f->nfiles]->magic = SUB_MAGIC;
+		f->subs[f->nfiles]->f = f;
+		f->subs[f->nfiles]->file = f->nfiles;
+	}
 	f->files[f->nfiles++] = xstrdup(a->path);
 	f->path = f->files[0];
 	inf_free(a);
@@ -593,23 +651,6 @@ X95 BOOL WINAPI x95_SetupOpenAppendInfFileA(PCSTR FileName, HINF InfHandle, PUIN
 	return TRUE;
 }
 
-X95 BOOL WINAPI x95_SetupOpenAppendInfFileW(PCWSTR FileName, HINF InfHandle, PUINT ErrorLine)
-{
-	char* a = w2a(FileName);
-	BOOL r = x95_SetupOpenAppendInfFileA(a, InfHandle, ErrorLine);
-	xfree(a);
-	return r;
-}
-
-X95 HINF WINAPI x95_SetupOpenInfFileW(PCWSTR FileName, PCWSTR InfClass, DWORD InfStyle, PUINT ErrorLine)
-{
-	char *a = w2a(FileName), *c = w2a(InfClass);
-	HINF h = x95_SetupOpenInfFileA(a, c, InfStyle, ErrorLine);
-	xfree(a);
-	xfree(c);
-	return h;
-}
-
 X95 void WINAPI x95_SetupCloseInfFile(HINF InfHandle)
 {
 	inf_file* f = to_inf(InfHandle);
@@ -621,9 +662,8 @@ X95 void WINAPI x95_SetupCloseInfFile(HINF InfHandle)
 inf_line* ctx_line(PINFCONTEXT c)
 {
 	inf_file* f = c ? to_inf(c->CurrentInf) : NULL;
-	if (!f || (int) c->Section >= f->n || (int) c->Line >= f->sec[c->Section].n)
-		return NULL;
-	return &f->sec[c->Section].lines[c->Line];
+	int i = f ? ctx_index(f, c) : -1;
+	return i < 0 ? NULL : &f->sec[c->Section].lines[i];
 }
 
 static BOOL find_line(inf_file* f, int sec, int from, const char* key, PINFCONTEXT c)
@@ -637,9 +677,7 @@ static BOOL find_line(inf_file* f, int sec, int from, const char* key, PINFCONTE
 	for (i = from ; i < f->sec[sec].n ; i++)
 		if (!key || (f->sec[sec].lines[i].key && !lstrcmpiA(f->sec[sec].lines[i].key, key)))
 		{
-			c->Inf = c->CurrentInf = (PVOID) f;
-			c->Section = sec;
-			c->Line = i;
+			make_ctx(f, sec, i, c);
 			return TRUE;
 		}
 	SetLastError(ERROR_LINE_NOT_FOUND);
@@ -663,15 +701,6 @@ X95 BOOL WINAPI x95_SetupFindFirstLineA(HINF InfHandle, PCSTR Section, PCSTR Key
 	return find_line(f, section_index(f, Section), 0, Key, Context);
 }
 
-X95 BOOL WINAPI x95_SetupFindFirstLineW(HINF InfHandle, PCWSTR Section, PCWSTR Key, PINFCONTEXT Context)
-{
-	char *s = w2a(Section), *k = w2a(Key);
-	BOOL r = x95_SetupFindFirstLineA(InfHandle, s, k, Context);
-	xfree(s);
-	xfree(k);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupFindNextLine(PINFCONTEXT ContextIn, PINFCONTEXT ContextOut)
 {
 	inf_file* f = ContextIn ? to_inf(ContextIn->CurrentInf) : NULL;
@@ -681,7 +710,12 @@ X95 BOOL WINAPI x95_SetupFindNextLine(PINFCONTEXT ContextIn, PINFCONTEXT Context
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	if (!find_line(f, ContextIn->Section, ContextIn->Line + 1, NULL, &c))
+	if (ctx_index(f, ContextIn) < 0)
+	{
+		SetLastError(ERROR_LINE_NOT_FOUND);
+		return FALSE;
+	}
+	if (!find_line(f, ContextIn->Section, ctx_index(f, ContextIn) + 1, NULL, &c))
 		return FALSE;
 	*ContextOut = c;
 	return TRUE;
@@ -696,18 +730,15 @@ X95 BOOL WINAPI x95_SetupFindNextMatchLineA(PINFCONTEXT ContextIn, PCSTR Key, PI
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	if (!find_line(f, ContextIn->Section, ContextIn->Line + 1, Key && *Key ? Key : NULL, &c))
+	if (ctx_index(f, ContextIn) < 0)
+	{
+		SetLastError(ERROR_LINE_NOT_FOUND);
+		return FALSE;
+	}
+	if (!find_line(f, ContextIn->Section, ctx_index(f, ContextIn) + 1, Key && *Key ? Key : NULL, &c))
 		return FALSE;
 	*ContextOut = c;
 	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupFindNextMatchLineW(PINFCONTEXT ContextIn, PCWSTR Key, PINFCONTEXT ContextOut)
-{
-	char* k = w2a(Key);
-	BOOL r = x95_SetupFindNextMatchLineA(ContextIn, k, ContextOut);
-	xfree(k);
-	return r;
 }
 
 X95 BOOL WINAPI x95_SetupGetLineByIndexA(HINF InfHandle, PCSTR Section, DWORD Index, PINFCONTEXT Context)
@@ -730,18 +761,8 @@ X95 BOOL WINAPI x95_SetupGetLineByIndexA(HINF InfHandle, PCSTR Section, DWORD In
 		SetLastError(ERROR_LINE_NOT_FOUND);
 		return FALSE;
 	}
-	Context->Inf = Context->CurrentInf = (PVOID) f;
-	Context->Section = s;
-	Context->Line = Index;
+	make_ctx(f, s, Index, Context);
 	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupGetLineByIndexW(HINF InfHandle, PCWSTR Section, DWORD Index, PINFCONTEXT Context)
-{
-	char* s = w2a(Section);
-	BOOL r = x95_SetupGetLineByIndexA(InfHandle, s, Index, Context);
-	xfree(s);
-	return r;
 }
 
 X95 LONG WINAPI x95_SetupGetLineCountA(HINF InfHandle, PCSTR Section)
@@ -760,14 +781,6 @@ X95 LONG WINAPI x95_SetupGetLineCountA(HINF InfHandle, PCSTR Section)
 		return -1;
 	}
 	return f->sec[s].n;
-}
-
-X95 LONG WINAPI x95_SetupGetLineCountW(HINF InfHandle, PCWSTR Section)
-{
-	char* s = w2a(Section);
-	LONG r = x95_SetupGetLineCountA(InfHandle, s);
-	xfree(s);
-	return r;
 }
 
 X95 DWORD WINAPI x95_SetupGetFieldCount(PINFCONTEXT Context)
@@ -802,19 +815,6 @@ X95 BOOL WINAPI x95_SetupGetStringFieldA(PINFCONTEXT Context, DWORD FieldIndex, 
 		return FALSE;
 	}
 	return outq_a(s, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
-}
-
-X95 BOOL WINAPI x95_SetupGetStringFieldW(PINFCONTEXT Context, DWORD FieldIndex, PWSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	inf_line* l = ctx_line(Context);
-	const char* s = l ? line_field(l, FieldIndex) : NULL;
-	if (!s)
-	{
-		if (l)
-			SetLastError(NO_ERROR);
-		return FALSE;
-	}
-	return outq_w(s, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 X95 BOOL WINAPI x95_SetupGetIntField(PINFCONTEXT Context, DWORD FieldIndex, PINT IntegerValue)
@@ -898,16 +898,6 @@ X95 BOOL WINAPI x95_SetupGetLineTextA(PINFCONTEXT Context, HINF InfHandle, PCSTR
 	return outq_a(t, ReturnBuffer, ReturnBufferSize, RequiredSize, Context != NULL);
 }
 
-X95 BOOL WINAPI x95_SetupGetLineTextW(PINFCONTEXT Context, HINF InfHandle, PCWSTR Section, PCWSTR Key, PWSTR ReturnBuffer,
-		DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	char t[4096], *s = w2a(Section), *k = w2a(Key);
-	BOOL r = line_text(Context, InfHandle, s, k, t, sizeof(t));
-	xfree(s);
-	xfree(k);
-	return r ? outq_w(t, ReturnBuffer, ReturnBufferSize, RequiredSize, Context != NULL) : FALSE;
-}
-
 X95 BOOL WINAPI x95_SetupGetMultiSzFieldA(PINFCONTEXT Context, DWORD FieldIndex, PSTR ReturnBuffer, DWORD ReturnBufferSize, LPDWORD RequiredSize)
 {
 	inf_line* l = ctx_line(Context);
@@ -936,36 +926,6 @@ X95 BOOL WINAPI x95_SetupGetMultiSzFieldA(PINFCONTEXT Context, DWORD FieldIndex,
 	}
 	ReturnBuffer[n] = 0;
 	return TRUE;
-}
-
-X95 BOOL WINAPI x95_SetupGetMultiSzFieldW(PINFCONTEXT Context, DWORD FieldIndex, PWSTR ReturnBuffer, DWORD ReturnBufferSize, LPDWORD RequiredSize)
-{
-	inf_line* l = ctx_line(Context);
-	char* a;
-	DWORD n = 1, i, o = 0;
-	BOOL r;
-	if (!l || !FieldIndex)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	for (i = FieldIndex ; (int) i <= l->nfields ; i++)
-		n += lstrlenA(l->fields[i - 1]) + 1;
-	a = (char*) xalloc(n + 1);
-	if (!a)
-	{
-		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-		return FALSE;
-	}
-	for (i = FieldIndex ; (int) i <= l->nfields ; i++)
-	{
-		lstrcpyA(a + o, l->fields[i - 1]);
-		o += lstrlenA(l->fields[i - 1]) + 1;
-	}
-	a[o] = 0;
-	r = outq_multi_w(a, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
-	xfree(a);
-	return r;
 }
 
 X95 BOOL WINAPI x95_SetupGetBinaryField(PINFCONTEXT Context, DWORD FieldIndex, PBYTE ReturnBuffer, DWORD ReturnBufferSize, LPDWORD RequiredSize)

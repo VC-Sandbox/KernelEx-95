@@ -1,13 +1,12 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  SETUPAPI.DLL for Windows 95: what INF files say about files - directory IDs (the Windows 9x ones), target
+ *  SETUPAPI.DLL for Windows 95: what INF files say about files - directory IDs (Windows 98 SE's), target
  *  directories ([DestinationDirs]), source disks and files ([SourceDisksNames], [SourceDisksFiles]), INF file lists
  *  and their [Version] data, and compressed files: LZ (SZDD, as COMPRESS.EXE writes them) is expanded here, cabinets
  *  through CABINET.DLL's FDI (SetupIterateCabinet, SetupDecompressOrCopyFile).
  */
 #include "spint.h"
-#include <shlobj.h>
 #include <fdi.h>
 #include <string.h>
 #include <stdio.h>
@@ -44,42 +43,60 @@ static void strip_slash(char* p)
 		p[n - 1] = 0;
 }
 
-static BOOL shell_folder(int csidl, char* out, DWORD size)
+/* the system's setup source (HKLM\...\Setup SourcePath), without a trailing backslash except at a drive's root;
+   "A:\" when none is set (Windows 98 SE's answers, measured) */
+static void system_source(char* out, DWORD size)
 {
-	LPITEMIDLIST pidl = NULL;
-	IMalloc* m = NULL;
-	char tmp[MAX_PATH];
-	BOOL ok = FALSE;
-	if (csidl == CSIDL_PROGRAM_FILES || csidl == CSIDL_PROGRAM_FILES_COMMON)
+	HKEY k;
+	DWORD sz = size;
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\Microsoft\\Windows\\CurrentVersion\\Setup", 0, KEY_READ, &k))
+		sz = 0;
+	else
 	{
-		/* Windows 95's SHELL32 does not know these: the values Windows keeps for them */
-		HKEY k;
-		DWORD sz = size;
-		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\Microsoft\\Windows\\CurrentVersion", 0, KEY_READ, &k))
-			return FALSE;
-		ok = !RegQueryValueExA(k, csidl == CSIDL_PROGRAM_FILES ? "ProgramFilesDir" : "CommonFilesDir", NULL, NULL,
-				(BYTE*) out, &sz);
+		if (RegQueryValueExA(k, "SourcePath", NULL, NULL, (BYTE*) out, &sz) || !out[0])
+			sz = 0;
 		RegCloseKey(k);
-		return ok;
 	}
-	if (SHGetSpecialFolderLocation(NULL, csidl, &pidl) == S_OK && pidl)
-	{
-		if (SHGetPathFromIDListA(pidl, tmp) && tmp[0])
-		{
-			lstrcpynA(out, tmp, size);
-			ok = TRUE;
-		}
-		if (SHGetMalloc(&m) == S_OK && m)
-		{
-			m->lpVtbl->Free(m, pidl);
-			m->lpVtbl->Release(m);
-		}
-	}
-	return ok;
+	if (!sz)
+		lstrcpynA(out, "A:\\", size);
+	strip_slash(out);
 }
 
-/* a directory ID's path: the Windows 9x logical disk IDs (10 Windows, 11 SYSTEM, 12 IOSUBSYS, 13 COMMAND, ...), the
-   shell folders (16384 + CSIDL), and the INF's own ones (SetupSetDirectoryId) */
+/* is the folder the Windows folder or one inside it */
+static BOOL in_windows(const char* dir)
+{
+	char win[MAX_PATH];
+	int n;
+	GetWindowsDirectoryA(win, sizeof(win));
+	strip_slash(win);
+	n = lstrlenA(win);
+	return lstrlenA(dir) >= n && CompareStringA(LOCALE_SYSTEM_DEFAULT, NORM_IGNORECASE, dir, n, win, n) == CSTR_EQUAL &&
+			(!dir[n] || dir[n] == '\\');
+}
+
+/* the printer driver (52) and print processor (55) folders, from the spooler as Windows 98 SE takes them (under
+   wine its SETUPAPI gives wine's spool folders; on 98 SE and 95 the spooler answers the SYSTEM folder) */
+static BOOL spool_dir(BOOL processors, char* out, DWORD size)
+{
+	typedef BOOL (WINAPI *dir_t)(LPSTR, LPSTR, DWORD, LPBYTE, DWORD, LPDWORD);
+	HMODULE m = LoadLibraryA("WINSPOOL.DRV");
+	dir_t f = m ? (dir_t) GetProcAddress(m, processors ? "GetPrintProcessorDirectoryA" : "GetPrinterDriverDirectoryA") : NULL;
+	DWORD need = 0;
+	BOOL ok = f && f(NULL, NULL, 1, (LPBYTE) out, size, &need) && out[0];
+	if (m)
+		FreeLibrary(m);
+	if (!ok)
+		GetSystemDirectoryA(out, size);
+	return TRUE;
+}
+
+/* a directory ID's path, as Windows 98 SE's SETUPAPI answers them (measured on 98 SE, and the structure of each one
+   under wine): 10 Windows, 11 SYSTEM, 12 SYSTEM\DRIVERS, 17 INF, 18 help, 20 fonts, 21 SYSTEM\viewers, 23
+   SYSTEM\color, 24 and 30 and 54 the Windows drive's root, 25 Windows, 50 <Windows>\system, 51 SYSTEM\spool, 52 and
+   55 the spooler's folders, 53 %USERPROFILE% (ERROR_ENVVAR_NOT_FOUND without it), 1 the INF's source (the system's
+   setup source for an INF in the Windows folder, else the INF's folder). Every other ID - also the Windows 9x
+   SETUPX ones (13 COMMAND, 22 VMM32, ...) and the shell folders (16384 + CSIDL) - is SYSTEM\unknown. The INF's own
+   IDs (SetupSetDirectoryId) as set. */
 BOOL dirid_path(inf_file* f, DWORD id, char* out, DWORD size)
 {
 	char root[MAX_PATH];
@@ -97,8 +114,6 @@ BOOL dirid_path(inf_file* f, DWORD id, char* out, DWORD size)
 			}
 		return FALSE;
 	}
-	if (id >= 0x4000 && id < 0x4100)
-		return shell_folder(id - 0x4000, out, size);
 	switch (id)
 	{
 	case (DWORD) DIRID_ABSOLUTE:
@@ -112,48 +127,63 @@ BOOL dirid_path(inf_file* f, DWORD id, char* out, DWORD size)
 			lstrcpynA(out, f->path, size);
 			if ((p = strrchr(out, '\\')))
 				*p = 0;
+			if (in_windows(out))
+				system_source(out, size);
 			return TRUE;
 		}
 		return FALSE;
-	case 10: case 25: case 26: case 53:
+	case 10: case 25:
 		win_dir(out, NULL, size);
 		return TRUE;
-	case 11: case 50:
+	case 11:
 		GetSystemDirectoryA(out, size);
 		return TRUE;
 	case 12:
 		GetSystemDirectoryA(out, size);
-		path_cat(out, "IOSUBSYS", size);
-		return TRUE;
-	case 13:
-		win_dir(out, "COMMAND", size);
+		path_cat(out, "DRIVERS", size);
 		return TRUE;
 	case 17:
 		win_dir(out, "INF", size);
 		return TRUE;
 	case 18:
-		win_dir(out, "HELP", size);
+		win_dir(out, "help", size);
 		return TRUE;
 	case 20:
-		win_dir(out, "FONTS", size);
+		win_dir(out, "fonts", size);
 		return TRUE;
 	case 21:
 		GetSystemDirectoryA(out, size);
-		path_cat(out, "VIEWERS", size);
-		return TRUE;
-	case 22:
-		GetSystemDirectoryA(out, size);
-		path_cat(out, "VMM32", size);
+		path_cat(out, "viewers", size);
 		return TRUE;
 	case 23:
 		GetSystemDirectoryA(out, size);
-		path_cat(out, "COLOR", size);
+		path_cat(out, "color", size);
 		return TRUE;
 	case 24: case 30: case 54:
 		lstrcpynA(out, root, size);
 		return TRUE;
+	case 50:
+		win_dir(out, "system", size);
+		return TRUE;
+	case 51:
+		GetSystemDirectoryA(out, size);
+		path_cat(out, "spool", size);
+		return TRUE;
+	case 52: case 55:
+		return spool_dir(id == 55, out, size);
+	case 53:
+		if (!GetEnvironmentVariableA("USERPROFILE", out, size) || !out[0])
+		{
+			out[0] = 0;
+			SetLastError(ERROR_ENVVAR_NOT_FOUND);
+			return FALSE;
+		}
+		strip_slash(out);
+		return TRUE;
 	}
-	return FALSE;
+	GetSystemDirectoryA(out, size);
+	path_cat(out, "unknown", size);
+	return TRUE;
 }
 
 /* "dirid[,subdir]" of a [DestinationDirs] line */
@@ -209,21 +239,10 @@ X95 BOOL WINAPI x95_SetupGetTargetPathA(HINF InfHandle, PINFCONTEXT InfContext, 
 		}
 		Section = f->sec[InfContext->Section].name;
 	}
+	SetLastError(ERROR_INVALID_DATA);           /* unless the directory ID says why (53: ERROR_ENVVAR_NOT_FOUND) */
 	if (!target_dir(f, Section, path, sizeof(path)))
-	{
-		SetLastError(ERROR_INVALID_DATA);
 		return FALSE;
-	}
 	return outq_a(path, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
-}
-
-X95 BOOL WINAPI x95_SetupGetTargetPathW(HINF InfHandle, PINFCONTEXT InfContext, PCWSTR Section, PWSTR ReturnBuffer,
-		DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	char path[MAX_PATH], *s = w2a(Section);
-	BOOL r = x95_SetupGetTargetPathA(InfHandle, InfContext, s, path, sizeof(path), NULL);
-	xfree(s);
-	return r && outq_w(path, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
 static BOOL set_directory_id(HINF InfHandle, DWORD Id, const char* Directory)
@@ -284,14 +303,6 @@ X95 BOOL WINAPI x95_SetupSetDirectoryIdA(HINF InfHandle, DWORD Id, PCSTR Directo
 	return set_directory_id(InfHandle, Id, Directory);
 }
 
-X95 BOOL WINAPI x95_SetupSetDirectoryIdW(HINF InfHandle, DWORD Id, PCWSTR Directory)
-{
-	char* d = w2a(Directory);
-	BOOL r = set_directory_id(InfHandle, Id, d);
-	xfree(d);
-	return r;
-}
-
 X95 BOOL WINAPI x95_SetupSetDirectoryIdExA(HINF InfHandle, DWORD Id, PCSTR Directory, DWORD Flags, DWORD Reserved1, PVOID Reserved2)
 {
 	if ((Flags & ~SETDIRID_NOT_FULL_PATH) || Reserved1 || Reserved2)
@@ -300,14 +311,6 @@ X95 BOOL WINAPI x95_SetupSetDirectoryIdExA(HINF InfHandle, DWORD Id, PCSTR Direc
 		return FALSE;
 	}
 	return set_directory_id(InfHandle, Id, Directory);
-}
-
-X95 BOOL WINAPI x95_SetupSetDirectoryIdExW(HINF InfHandle, DWORD Id, PCWSTR Directory, DWORD Flags, DWORD Reserved1, PVOID Reserved2)
-{
-	char* d = w2a(Directory);
-	BOOL r = x95_SetupSetDirectoryIdExA(InfHandle, Id, d, Flags, Reserved1, Reserved2);
-	xfree(d);
-	return r;
 }
 
 /* the section to install: Windows 9x knows no platform decorations (.NT, .NTx86), so it is the section itself */
@@ -346,26 +349,6 @@ X95 BOOL WINAPI x95_SetupDiGetActualSectionToInstallA(HINF InfHandle, PCSTR InfS
 		DWORD InfSectionWithExtSize, PDWORD RequiredSize, PSTR* Extension)
 {
 	return actual_section(InfSectionName, InfSectionWithExt, NULL, InfSectionWithExtSize, RequiredSize, (void**) Extension);
-}
-
-X95 BOOL WINAPI x95_SetupDiGetActualSectionToInstallW(HINF InfHandle, PCWSTR InfSectionName, PWSTR InfSectionWithExt,
-		DWORD InfSectionWithExtSize, PDWORD RequiredSize, PWSTR* Extension)
-{
-	char* s = w2a(InfSectionName);
-	BOOL r;
-	if (InfSectionWithExt)
-		r = actual_section(s, NULL, InfSectionWithExt, InfSectionWithExtSize, RequiredSize, (void**) Extension);
-	else
-	{
-		/* the size in characters of the wide name */
-		DWORD n = InfSectionName ? (DWORD) lstrlenW(InfSectionName) + 1 : 1;
-		if (RequiredSize)
-			*RequiredSize = n;
-		SetLastError(NO_ERROR);
-		r = TRUE;
-	}
-	xfree(s);
-	return r;
 }
 
 /******************************** source disks and files ********************************/
@@ -439,15 +422,6 @@ X95 BOOL WINAPI x95_SetupGetSourceFileLocationA(HINF InfHandle, PINFCONTEXT InfC
 	return outq_a(sub, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
-X95 BOOL WINAPI x95_SetupGetSourceFileLocationW(HINF InfHandle, PINFCONTEXT InfContext, PCWSTR FileName, PUINT SourceId,
-		PWSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	char sub[MAX_PATH], *n = w2a(FileName);
-	BOOL r = x95_SetupGetSourceFileLocationA(InfHandle, InfContext, n, SourceId, sub, sizeof(sub), NULL);
-	xfree(n);
-	return r && outq_w(sub, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
-}
-
 /* [SourceDisksNames]: "diskid = description, tagfile, unused, path" */
 BOOL source_info(inf_file* f, UINT id, DWORD what, char* out, DWORD size)
 {
@@ -498,22 +472,6 @@ X95 BOOL WINAPI x95_SetupGetSourceInfoA(HINF InfHandle, UINT SourceId, UINT Info
 	if (!source_info(f, SourceId, InfoDesired, s, sizeof(s)))
 		return FALSE;
 	return outq_a(s, ReturnBuffer, ReturnBufferSize, RequiredSize, GetLastError() == ERROR_LINE_NOT_FOUND);
-}
-
-X95 BOOL WINAPI x95_SetupGetSourceInfoW(HINF InfHandle, UINT SourceId, UINT InfoDesired, PWSTR ReturnBuffer,
-		DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	inf_file* f = to_inf(InfHandle);
-	char s[MAX_PATH];
-	if (!f)
-	{
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	SetLastError(NO_ERROR);
-	if (!source_info(f, SourceId, InfoDesired, s, sizeof(s)))
-		return FALSE;
-	return outq_w(s, ReturnBuffer, ReturnBufferSize, RequiredSize, GetLastError() == ERROR_LINE_NOT_FOUND);
 }
 
 static BOOL file_size_of(inf_file* f, const char* file, DWORD* size)
@@ -583,36 +541,54 @@ X95 BOOL WINAPI x95_SetupGetSourceFileSizeA(HINF InfHandle, PINFCONTEXT InfConte
 	return TRUE;
 }
 
-X95 BOOL WINAPI x95_SetupGetSourceFileSizeW(HINF InfHandle, PINFCONTEXT InfContext, PCWSTR FileName, PCWSTR Section,
-		PDWORD FileSize, UINT RoundingFactor)
-{
-	char *n = w2a(FileName), *s = w2a(Section);
-	BOOL r = x95_SetupGetSourceFileSizeA(InfHandle, InfContext, n, s, FileSize, RoundingFactor);
-	xfree(n);
-	xfree(s);
-	return r;
-}
-
 /******************************** INF lists and [Version] data ********************************/
 
-/* SP_INF_INFORMATION's VersionData (its layout is the DLL's own): per INF its full path, then the [Version] lines
-   as key and value strings, ended by an empty key */
-static DWORD version_data(const char* path, char* out)
+/* SP_INF_INFORMATION's VersionData, laid out as Windows 98 SE lays it out (measured: its SETUPAPI's buffers read
+   back under wine), one entry per INF:
+     DWORD    offset of the next entry from the start of SP_INF_INFORMATION (0 in the last one)
+     FILETIME the INF's last write time
+     WORD     number of [Version] key/value pairs
+     WORD     length of the path, with its NUL
+     DWORD    length of the key/value strings
+     DWORD    length of the whole entry (these 24 bytes, the path, the strings)
+     path\0, then key\0value\0 for each [Version] line with a key, in file order (strings substituted)
+   The next-entry offsets are set by the caller. Returns the entry's length; out NULL only measures. */
+#define VD_HEADER 24
+static DWORD version_data(const char* path, BYTE* out)
 {
 	inf_file* f = inf_load(path);
 	inf_section* v = f ? find_section(f, "Version") : NULL;
-	DWORD n = 0;
+	DWORD plen = lstrlenA(path) + 1, slen = 0, npairs = 0, n;
 	int i;
-#define PUT(s) do { DWORD l_ = lstrlenA(s) + 1; if (out) memcpy(out + n, s, l_); n += l_; } while (0)
-	PUT(path);
 	for (i = 0 ; v && i < v->n ; i++)
 		if (v->lines[i].key && v->lines[i].key[0])
 		{
-			PUT(v->lines[i].key);
-			PUT(v->lines[i].nfields ? v->lines[i].fields[0] : "");
+			const char* val = v->lines[i].nfields ? v->lines[i].fields[0] : "";
+			if (out)
+			{
+				lstrcpyA((char*) out + VD_HEADER + plen + slen, v->lines[i].key);
+				lstrcpyA((char*) out + VD_HEADER + plen + slen + lstrlenA(v->lines[i].key) + 1, val);
+			}
+			slen += lstrlenA(v->lines[i].key) + 1 + lstrlenA(val) + 1;
+			npairs++;
 		}
-	PUT("");
-#undef PUT
+	n = VD_HEADER + plen + slen;
+	if (out)
+	{
+		WIN32_FIND_DATAA fd;
+		HANDLE h = FindFirstFileA(path, &fd);
+		memset(out, 0, VD_HEADER);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			memcpy(out + 4, &fd.ftLastWriteTime, sizeof(FILETIME));
+			FindClose(h);
+		}
+		*(WORD*) (out + 12) = (WORD) npairs;
+		*(WORD*) (out + 14) = (WORD) plen;
+		*(DWORD*) (out + 16) = slen;
+		*(DWORD*) (out + 20) = n;
+		memcpy(out + VD_HEADER, path, plen);
+	}
 	if (f)
 		inf_free(f);
 	return n;
@@ -714,9 +690,9 @@ static BOOL get_inf_information(LPCVOID InfSpec, DWORD SearchControl, PSP_INF_IN
 			return FALSE;
 		style = f->style;
 		inf_free(f);
-		/* what Windows 98 SE leaves as the error code after reading a file (measured; it looks for the
-		   [Version] signature) */
-		e = style == INF_STYLE_WIN4 ? NO_ERROR : ERROR_LINE_NOT_FOUND;
+		/* Windows 98 SE leaves NO_ERROR after reading a file of either style (measured on 98 SE; under wine the
+		   same DLL leaves ERROR_LINE_NOT_FOUND for an OLDNT file) */
+		e = NO_ERROR;
 		f = NULL;
 		files = (char**) xalloc(sizeof(char*));
 		files[0] = path;
@@ -731,8 +707,13 @@ static BOOL get_inf_information(LPCVOID InfSpec, DWORD SearchControl, PSP_INF_IN
 	{
 		ReturnBuffer->InfStyle = style;
 		ReturnBuffer->InfCount = nfiles;
-		for (i = 0, n = 0 ; i < nfiles ; i++)
-			n += version_data(files[i], (char*) ReturnBuffer->VersionData + n);
+		for (i = 0, n = FIELD_OFFSET(SP_INF_INFORMATION, VersionData) ; i < nfiles ; i++)
+		{
+			BYTE* entry = (BYTE*) ReturnBuffer + n;
+			n += version_data(files[i], entry);
+			if (i + 1 < nfiles)
+				*(DWORD*) entry = n;
+		}
 	}
 	if (!f)
 		xfree(files);
@@ -752,71 +733,47 @@ X95 BOOL WINAPI x95_SetupGetInfInformationA(LPCVOID InfSpec, DWORD SearchControl
 	return get_inf_information(InfSpec, SearchControl, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
-X95 BOOL WINAPI x95_SetupGetInfInformationW(LPCVOID InfSpec, DWORD SearchControl, PSP_INF_INFORMATION ReturnBuffer,
-		DWORD ReturnBufferSize, PDWORD RequiredSize)
+/* the entry of INF number index in VersionData (layout: version_data) */
+static const BYTE* inf_entry(PSP_INF_INFORMATION info, UINT index)
 {
-	return get_inf_information(InfSpec, SearchControl, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
-}
-
-/* the entry of INF number index in VersionData */
-static const char* inf_entry(PSP_INF_INFORMATION info, UINT index)
-{
-	const char* p = (const char*) info->VersionData;
+	const BYTE* p = (const BYTE*) info->VersionData;
 	UINT i;
 	if (!info || index >= info->InfCount)
 		return NULL;
 	for (i = 0 ; i < index ; i++)
-	{
-		p += lstrlenA(p) + 1;               /* the path */
-		while (*p)
-		{
-			p += lstrlenA(p) + 1;           /* key */
-			p += lstrlenA(p) + 1;           /* value */
-		}
-		p++;
-	}
+		p += *(const DWORD*) (p + 20);
 	return p;
 }
 
 X95 BOOL WINAPI x95_SetupQueryInfFileInformationA(PSP_INF_INFORMATION InfInformation, UINT InfIndex, PSTR ReturnBuffer,
 		DWORD ReturnBufferSize, PDWORD RequiredSize)
 {
-	const char* p = InfInformation ? inf_entry(InfInformation, InfIndex) : NULL;
+	const BYTE* p = InfInformation ? inf_entry(InfInformation, InfIndex) : NULL;
 	if (!p)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	return outq_a(p, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
-}
-
-X95 BOOL WINAPI x95_SetupQueryInfFileInformationW(PSP_INF_INFORMATION InfInformation, UINT InfIndex, PWSTR ReturnBuffer,
-		DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	const char* p = InfInformation ? inf_entry(InfInformation, InfIndex) : NULL;
-	if (!p)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	return outq_w(p, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
+	return outq_a((const char*) p + VD_HEADER, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
 }
 
 /* one key's value; without a key all of them as a multi-string of keys and values, "key\0value\0...\0" (Windows 98
    SE, measured) */
 static char* version_value(PSP_INF_INFORMATION info, UINT index, const char* key, BOOL* multi)
 {
-	const char* p = info ? inf_entry(info, index) : NULL;
+	const BYTE* e = info ? inf_entry(info, index) : NULL;
+	const char* p;
 	char* all = NULL;
-	DWORD n = 0;
+	DWORD n = 0, pairs;
 	*multi = !key;
-	if (!p)
+	if (!e)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return NULL;
 	}
-	p += lstrlenA(p) + 1;
-	while (*p)
+	pairs = *(const WORD*) (e + 12);
+	p = (const char*) e + VD_HEADER + *(const WORD*) (e + 14);
+	for ( ; pairs ; pairs--)
 	{
 		const char* v = p + lstrlenA(p) + 1;
 		if (key && !lstrcmpiA(p, key))
@@ -854,20 +811,6 @@ X95 BOOL WINAPI x95_SetupQueryInfVersionInformationA(PSP_INF_INFORMATION InfInfo
 		return FALSE;
 	r = multi ? outq_multi_a(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE) :
 			outq_a(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
-	xfree(v);
-	return r;
-}
-
-X95 BOOL WINAPI x95_SetupQueryInfVersionInformationW(PSP_INF_INFORMATION InfInformation, UINT InfIndex, PCWSTR Key,
-		PWSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
-{
-	BOOL multi, r;
-	char *k = w2a(Key), *v = version_value(InfInformation, InfIndex, k, &multi);
-	xfree(k);
-	if (!v)
-		return FALSE;
-	r = multi ? outq_multi_w(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE) :
-			outq_w(v, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 	xfree(v);
 	return r;
 }
@@ -934,24 +877,6 @@ X95 BOOL WINAPI x95_SetupGetInfFileListA(PCSTR DirectoryPath, DWORD InfStyle, PS
 	}
 	l = inf_file_list(DirectoryPath, InfStyle);
 	r = outq_multi_a(l, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
-	xfree(l);
-	return r;
-}
-
-X95 BOOL WINAPI x95_SetupGetInfFileListW(PCWSTR DirectoryPath, DWORD InfStyle, PWSTR ReturnBuffer, DWORD ReturnBufferSize,
-		PDWORD RequiredSize)
-{
-	char *d, *l;
-	BOOL r;
-	if (!(InfStyle & (INF_STYLE_OLDNT | INF_STYLE_WIN4)))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	d = w2a(DirectoryPath);
-	l = inf_file_list(d, InfStyle);
-	r = outq_multi_w(l, ReturnBuffer, ReturnBufferSize, RequiredSize, TRUE);
-	xfree(d);
 	xfree(l);
 	return r;
 }
@@ -1140,26 +1065,6 @@ X95 DWORD WINAPI x95_SetupGetFileCompressionInfoA(PCSTR SourceFileName, PSTR* Ac
 	if (!*ActualSourceFileName)
 		return ERROR_NOT_ENOUGH_MEMORY;
 	lstrcpyA(*ActualSourceFileName, actual);
-	return NO_ERROR;
-}
-
-X95 DWORD WINAPI x95_SetupGetFileCompressionInfoW(PCWSTR SourceFileName, PWSTR* ActualSourceFileName, PDWORD SourceFileSize,
-		PDWORD TargetFileSize, PUINT CompressionType)
-{
-	char actual[MAX_PATH], *s;
-	DWORD e, n;
-	if (!SourceFileName || !ActualSourceFileName || !SourceFileSize || !TargetFileSize || !CompressionType)
-		return ERROR_INVALID_PARAMETER;
-	s = w2a(SourceFileName);
-	e = compression_info(s, actual, SourceFileSize, TargetFileSize, CompressionType);
-	xfree(s);
-	if (e)
-		return e;
-	n = MultiByteToWideChar(CP_ACP, 0, actual, -1, NULL, 0);
-	*ActualSourceFileName = (PWSTR) LocalAlloc(LMEM_FIXED, n * sizeof(WCHAR));
-	if (!*ActualSourceFileName)
-		return ERROR_NOT_ENOUGH_MEMORY;
-	MultiByteToWideChar(CP_ACP, 0, actual, -1, *ActualSourceFileName, n);
 	return NO_ERROR;
 }
 
@@ -1452,18 +1357,6 @@ static UINT CALLBACK cab_bridge(PVOID c, UINT n, UINT_PTR p1, UINT_PTR p2)
 	return NO_ERROR;
 }
 
-X95 BOOL WINAPI x95_SetupIterateCabinetW(PCWSTR CabinetFile, DWORD Reserved, PSP_FILE_CALLBACK_W MsgHandler, PVOID Context)
-{
-	wbridge b;
-	char* c = w2a(CabinetFile);
-	BOOL r;
-	b.cb = MsgHandler;
-	b.ctx = Context;
-	r = x95_SetupIterateCabinetA(c, Reserved, MsgHandler ? cab_bridge : NULL, &b);
-	xfree(c);
-	return r;
-}
-
 /* expanding or copying one file; the compression type is found out when not given */
 DWORD decompress_or_copy(const char* src, const char* dst, UINT* type)
 {
@@ -1528,16 +1421,3 @@ X95 DWORD WINAPI x95_SetupDecompressOrCopyFileA(PCSTR SourceFileName, PCSTR Targ
 	return decompress_or_copy(SourceFileName, TargetFileName, CompressionType);
 }
 
-X95 DWORD WINAPI x95_SetupDecompressOrCopyFileW(PCWSTR SourceFileName, PCWSTR TargetFileName, PUINT CompressionType)
-{
-	char *s, *t;
-	DWORD e;
-	if (!SourceFileName || !TargetFileName)
-		return ERROR_INVALID_PARAMETER;
-	s = w2a(SourceFileName);
-	t = w2a(TargetFileName);
-	e = decompress_or_copy(s, t, CompressionType);
-	xfree(s);
-	xfree(t);
-	return e;
-}
