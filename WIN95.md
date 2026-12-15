@@ -455,8 +455,10 @@ Not possible on 95:
     forms a pair of the "diagonal" kind with gap 0, and the new one goes to the right of the placed one with its y
     kept (C4081: rectangle 1 moves up onto rectangle 2, which 98 then puts right of 1, not into the corner of 3);
     and a move that would leave the moved rectangle deep in another one (overlap with one center inside the other,
-    the test of the overlap step; placed or not) is skipped for the next pair (C4785: closing rectangle 2 onto 3
-    would cover rectangle 0, so 98 places 1 and 0 first and then closes 2 onto 0). Other overlaps a move leaves are
+    the test of the overlap step; a plain overlap does not count) is skipped for the next pair (C4785: closing
+    rectangle 2 onto 3 would cover rectangle 0, not yet placed, so 98 places 1 and 0 first and then closes 2 onto
+    0; only a deep overlap with a rectangle not yet placed is measured - that placed ones and touching pairs, which
+    do not move, are checked too is this code's choice). Other overlaps a move leaves are
     kept; 98 itself leaves one in a generated layout (C3762), and so does this code.
   Result: `verify/k98alr.c` built with `-DK98ALR_LOCAL` around this code (clang++ for i686, run under wine) gives
   98's log for all 4816 case lines (fresh 98 SE log of the current probe, 2026-12-14; the `[arguments]` lines are

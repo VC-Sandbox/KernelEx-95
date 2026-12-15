@@ -42,9 +42,11 @@
  *                layout C4081: rectangle 1 moves up onto rectangle 2, which then goes right of it rather than
  *                into the corner of rectangle 3).
  *                A move that would leave the new rectangle deep in another one (overlapping, with the center of
- *                one inside the other as for overlaps above; placed or not) is not made: the next pair is
- *                taken (generated layout C4785: rectangle 2 would cover rectangle 0, so rectangles 1 and 0
- *                are placed first and 2 then goes next to 0).
+ *                one inside the other as for overlaps above; a plain overlap does not count) is not made: the
+ *                next pair is taken (generated layout C4785: rectangle 2 would cover rectangle 0, not yet
+ *                placed, so rectangles 1 and 0 are placed first and 2 then goes next to 0). Measured only
+ *                against a rectangle not yet placed; that placed ones count too, and that a touching pair
+ *                (no move) is checked as well, is this code's choice.
  *                Other overlaps the move leaves are kept: 98 itself leaves them in some layouts (generated
  *                layout C3762: 320,1000,640,1200 over 0,0,1280,1024), and so does this code.
  *    bit 2 set   overlaps are still removed, gaps are left.
