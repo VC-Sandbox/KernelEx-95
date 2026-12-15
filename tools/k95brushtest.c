@@ -105,7 +105,7 @@ static HBRUSH sim_dib(const void* p, UINT usage)
 	if (bi->bmiHeader.biWidth <= 8 && abs(bi->bmiHeader.biHeight) <= 8)
 		return CreateDIBPatternBrushPt(p, usage);
 	c = (BYTE*) malloc(head + dib_stride(8, bi->bmiHeader.biBitCount) * 8);
-	dib_crop(bi, head, c);
+	dib_crop(bi, head, c, 8, 8);
 	h = CreateDIBPatternBrushPt(c, usage);
 	free(c);
 	return h;
@@ -128,6 +128,8 @@ static HBRUSH WINAPI sim_CreateDIBPatternBrush(HGLOBAL g, UINT usage)
 
 static HBRUSH WINAPI sim_CreateBrushIndirect(const LOGBRUSH* lb)
 {
+	if (!lb)
+		return NULL;                              /* 95 (measured; wine faults) */
 	if (lb)
 		switch (lb->lbStyle)
 		{

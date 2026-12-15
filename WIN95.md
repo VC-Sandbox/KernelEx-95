@@ -185,14 +185,14 @@ On 95 KernelEx now:
 * makes the brush for every bitmap 98 accepts: CreatePatternBrush, CreateDIBPatternBrush, CreateDIBPatternBrushPt and
   CreateBrushIndirect (BS_PATTERN, BS_DIBPATTERN, BS_DIBPATTERNPT) first ask 95; when 95 refuses (DIB sections, large
   packed DIBs) the handle the program gets is a real 95 brush made from an 8x8 copy of the top-left corner - or, for
-  a DIB section that fits 8x8, from a DDB copy of the whole of it, so 95 answers as for a DDB of that size (3x5:
-  white, as 98). That real brush is what every fill call but FillRect and PatBlt draws, as on 98. For every pattern
-  larger than 8x8 (and every larger DIB section) KernelEx keeps its own copy of the whole pattern (repeated to at
+  a DIB section that fits 8x8 or has a side below 8 pixels, from a DDB copy of the whole of it, so 95 answers as for
+  a DDB of that size (3x5, 16x5, 64x3: white, as 98). That real brush is what every fill call but FillRect and PatBlt
+  draws, as on 98. For every pattern larger than 8x8 with both sides at least 8 (and every such DIB section) KernelEx keeps its own copy of the whole pattern (repeated to at
   least 256x256 pixels; DDBs as a DDB of the same kind - monochrome stays monochrome - DIBs as a 32-bit DIB section,
   DIB_PAL_COLORS patterns as the packed DIB, drawn against the target DC's palette at each fill), so the program may
   delete its bitmap or free its DIB at once, as on 98. The last error is left as 95's call leaves it.
-  CreateBrushIndirect(BS_DIBPATTERNPT) with a colour use above DIB_PAL_COLORS answers NULL (98, measured with 2; 95
-  made a brush);
+  CreateBrushIndirect(BS_DIBPATTERNPT and BS_DIBPATTERN) with a colour use above DIB_PAL_COLORS answers NULL (98,
+  measured with 2; 95 made a brush); CreateBrushIndirect(NULL) a brush of style 0x1000 (below);
 * draws the whole pattern in USER32 FillRect and GDI32 PatBlt (every ROP that uses the pattern and no source:
   PATCOPY, PATINVERT, DPa, Pn, ...): the copy is tiled with BitBlt (the ROP made the matching source ROP), clipped by
   the DC's clip region, aligned to the DC's current brush origin (SetBrushOrgEx, device units; 98 honours it here even
@@ -212,29 +212,57 @@ Still 95's 8x8 brush (painted inside 16-bit USER, out of reach of 32-bit code wi
 control backgrounds from WM_CTLCOLOR* brushes, the class background of dialogs (DefDlgProc) and of windows whose
 procedure passes WM_ERASEBKGND to something other than DefWindowProcA/W, WM_ICONERASEBKGND, menus and scroll bars;
 also metafile and printer DCs (only display and memory DCs are handled).
-Probe changes this round (`verify/k98brush.c`): FillRect's return value is logged as "nonzero"/"0" (98 returns
-varying 16-bit junk, 95+KernelEx 1); the 8-bit DIB target's expected colours are made with the probe's own copy of
-the colour table and a header of its own instead of GetDIBColorTable and the DIBSECTION header - on 95 the old way
-gave other expectations although the pixels were 98's (6 dib8 FillRect/PatBlt lines with equal checksums but
-different counts). New lines, all after the old 616 so those keep their places: [invalid] 34-38
-(CreateBrushIndirect(NULL)'s LOGBRUSH, BS_DIBPATTERN usage 2, BS_DIBPATTERNPT 0x10000, FillRect(dc, NULL, solid
-brush), FillRect(dc, NULL, pattern brush) and the pixels it changes), [small] (4x4, 8x4, 16x5, 5x16, 64x3 patterns of
-5 kinds: FillRect, PatBlt, Rectangle) and [window2] (the static control's WM_CTLCOLORSTATIC brush - and a solid one,
-to see whether the control fills with it at all - and the DefWindowProcW class background: commonest colours, best
-8x8 and whole-pattern offsets). `tools/k95brushtest.c` (wine, 95-like constructors) runs the probe around the new
-code: the eleven shape/region/flood calls now give 98's 8x8 counts (and 98's checksums where wine rasterizes like 98,
-e.g. Rectangle nullpen b2e4170f, dib8 Rectangle blackpen f15632b2), the dib8 FillRect/PatBlt lines 98's counts.
-Wine itself differs from 98 in other lines (it tiles 3x5 patterns, lbHatch of packed DIBs, top-down DIBs, the brush
-origin after selection, CreateBrushIndirect(NULL) faults), so it is no reference there.
-Not measured yet - reasoned only: that real 95 draws the eleven calls exactly as 98 (both use 16-bit GDI's 8x8
-brush; the 95 log's 8x8 DDB lines already equal 98's, e.g. dibsec8 and ddb3x5 in every call); that 95's
-8-bit-target colour matching for 8x8 brushes equals 98's; the DefWindowProcW fix (wine's harness hooks
-DefWindowProcW directly, not through thuni_layer). Remaining differences expected against 98 SE: [invalid] 18
-(CreateBrushIndirect(NULL): 98 makes a brush, 95 NULL - [invalid] 34 will show what brush) and 26 (FillRect(dc,
-NULL, pattern brush): 98 nonzero, 95 0 - 37/38 will show whether this holds for any brush and whether 98 draws), and
-the static WM_CTLCOLORSTATIC packed37x29 line (98: tile=287 8x8=288 / 0 286 of 60000; 95: 295 0 / 293 0 - neither
-draws the pattern at client or screen alignment; [window2] will show what each draws). Open question kept: a
-Rectangle/Ellipse/... with such a brush inside a BeginPath/EndPath bracket is no longer special (95's own call).
+Measured with the 731-line probe (stock 98 SE and 95 with the gaps-integ build, the same EXE; 52 lines differed).
+What they showed and what changed this round:
+* **Patterns narrower or lower than 8 pixels fill white on 98** - all 30 [small] patterns (4x4, 8x4, 16x5, 5x16, 64x3
+  of DIB sections at 32 and 8 bits, DDBs, monochrome DDBs and packed DIBs) in FillRect, PatBlt and Rectangle, like
+  the 3x5 ones; 8x8 and larger ones (8x8, 16x16, 37x29, ...) are tiled. 95's own brush of such a DDB or packed DIB
+  fills white too (measured: PatBlt and Rectangle, 16x5, 5x16, 64x3), but KernelEx tiled them in FillRect (9 lines)
+  and tiled DIB sections of those sizes everywhere (18 lines). Now a pattern with a side below 8 is left to 95's own
+  brush: DDBs and packed DIBs as 95 makes them, a DIB section as a DDB copy of the whole bitmap (as for one that fits
+  8x8), a packed DIB 95 refuses (too large) as its corner of at most 8x8; FillRect and PatBlt no longer draw it.
+  Rule used: either side < 8 -> white; derived from the six measured sizes, sizes such as 8x7 or 7x9 not measured.
+* **dib8 lines with equal checksums but other counts** (10 lines: FillRect, PATINVERT and the mono16 shape lines on
+  the 8-bit DIB target) were the probe's: its 8-bit expectations were made only when GetObjectType /
+  GetCurrentObject(OBJ_BITMAP) / GetObject of the target DC said "memory DC with a DIB section", and on 95 they did
+  not, so the expectations stayed 32-bit colours (only the 8 pixels that happen to be palette colours counted as
+  "tile"). Proof by elimination: GetObject(DIB section, sizeof(DIBSECTION)) answers 84 on 95 (KernelEx's own
+  CreatePatternBrush relies on it, and its DIB-section branch ran: those brushes were made); which of GetObjectType
+  (KernelEx's own `GetObjectType_fix` reads 16-bit GDI's DC flags at 98's offsets) or GetCurrentObject(OBJ_BITMAP)
+  answers otherwise on 95 is not yet known - the new [diag] line logs both. The probe now takes the target's kind
+  instead of asking the DC, so the same pixels give the same line (reasoned; both systems' 32-to-8-bit BitBlt give the
+  same colours: equal FillRect checksums). If [diag] shows a 95 answer that differs from 98's, that is a KernelEx gap
+  of its own.
+* **dib8 dibsec753 Rectangle blackpen, Ellipse nullpen, FillRgn, ExtFloodFill** (4 lines, checksums differ): 98 draws
+  the 8x8 corner in the 8-bit target in the colours its 32-to-8-bit BitBlt gives; 95 draws KernelEx's real brush (an
+  8x8 32-bit DDB copy) in other colours - 16-bit GDI's realization of a colour DDB brush for an 8-bit DIB matches
+  colours otherwise. Not changed yet: which construction 95 realizes in 98's colours is not known, and guessing
+  could break the 32-bit and screen targets that are right now. The new [dib8brush] section draws the same 8x8
+  corner as a 32-bit DDB, 32- and 24-bit packed DIBs and 32- and 24-bit DIB sections with Rectangle blackpen and
+  Ellipse nullpen on the 8-bit target: the construction whose 95 checksums equal 98's [targets] checksums (f15632b2,
+  6e0b82e1) is the one to use for the real brush.
+* **[invalid]**: 26/37/38 FillRect(dc, NULL rect, any brush): 98 nonzero, nothing drawn; 95 0 - FillRect now answers 1
+  without drawing for a NULL rectangle, a nonzero brush and a DC (display, memory or metafile DC), last error
+  unchanged. 35 CreateBrushIndirect(BS_DIBPATTERN, colour use 2): 98 NULL, 95 made a brush - now NULL for a colour use
+  above DIB_PAL_COLORS (LOWORD, as BS_DIBPATTERNPT: 36 with 0x10000 makes a brush on both). 18/34
+  CreateBrushIndirect(NULL): 98 makes a brush whose LOGBRUSH is style 0x1000, colour 0, hatch 0; 95 answers NULL -
+  now KernelEx asks 95 for a brush of exactly that LOGBRUSH (reasoned: 95 made one for style 99, [invalid] 22; not
+  run with style 0x1000 on 95, and whether 98's 0x1000 is the same on every machine is not known - [invalid2] 47
+  draws that brush and 52 passes a low non-NULL pointer). 31 ExtFloodFill(type 5) with a pattern brush: 98 1, 95 0 -
+  not changed: one value does not tell 98's rule (type & 1, or any type but 0 a surface fill?) - [invalid2] 39-46
+  try types 0, 1, 2, 3, 5, 0x10000 and 0x10001 with a solid and the pattern brush on a black area (surface fill:
+  1 and 4096 pixels).
+* **static WM_CTLCOLORSTATIC** (line 579 and the [window2] lines 722, 724, 726): 98 does draw the whole pattern in the
+  static control - [window2] finds it at offset 20,20 (all 60000 pixels for ddb64 and packed37x29), i.e. aligned to
+  the parent's client area, which the old [window] line does not try (client- and screen-aligned only), hence its
+  "neither". 95 paints the control in 16-bit USER with its 8x8 brush (8x8 at offset 4,4: 60000). Not changed: that
+  fill is inside USER.EXE, out of reach without patching it.
+Expected against 98 SE with this build and the new probe (reasoned, not run): 9 of the old 731 lines still differ -
+the 4 dib8 shape lines, [invalid] 31 and the 4 static-control lines - plus 18/34 if 95 will not make a brush of
+style 0x1000. Wine (`tools/k95brushtest.c`, its 95 simulation now answers NULL for CreateBrushIndirect(NULL)) runs
+the new probe through: dib8 lines as 98, [dib8brush] all f15632b2 (wine matches colours one way only), [diag]
+10 / =selected / 84. Open question kept: a Rectangle/Ellipse/... with such a brush inside a BeginPath/EndPath
+bracket is no longer special (95's own call).
 
 **UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
 KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the
@@ -801,7 +829,7 @@ they are repeatable; 95 gives the Windows 2000 behaviour programs expect and doe
 | `verify/k98regd.c` (typed default registry values) | reference | measured: the same except RegQueryValueA, RegQueryMultipleValuesA and the enumeration order - all three changed to 98's answers (Wine harness `tools/regdeftest.c`; not yet on 95) |
 | `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | reference | the same except: AlignRects (was a failing stub, implemented since: above); SetMagicColors' value (1391 on 95, 1455 on 98 - GDI.EXE's own answer through the same thunk; 95's and 98's GDI.EXE are different builds); LoadAlterBitmap ids 38, 576, 800 (NULL: 95's COMDLG32 has no bitmap resources, and Microsoft's pictures are not shipped); ExtractAssociatedIconA(.txt) last error 126 where 98 leaves 87 (95's own SHELL32 4.00 function, not replaced; which call inside it sets the error was not traced). Round 3 fixed SetMessageWaitingIndicator (87 everywhere), ColorCorrectPalette (no range check), ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList(NULL) and RealShellExecuteW/ExW (98's failures); `tools/k95stubtest.c` under wine gives 98's lines for all of them |
 | `verify/k98alr.c` (USER32 AlignRects: 4816 calls - grid snapping, every side/corner/inside position, chains, degenerate rectangles, generated layouts with every primary index and flags 0..7, bad arguments in child processes) | reference (round 4) | round 4 on 95 with the old code: 3300 lines differed. Rewritten from the 98 log: the code built into the probe (`-DK98ALR_LOCAL`, wine) differs from 98 in 16 case lines (two generated 4-rectangle layouts, gap-closing order not explained); not yet run on 95 |
-| `verify/k98brush.c` (pattern brushes: constructors, every fill call, targets, windows, bad arguments) | rewritten probe run (616 lines): whole pattern only in FillRect, PatBlt, DefWindowProc erase; 8x8 in the 11 shape/region/flood calls; 3x5 patterns white | rewritten probe with the previous build: 136 lines differed (shape/region/flood calls whole-pattern, 3x5 DIB sections tiled, DefWindowProcW class 8x8, dib8 expectations, 3 [invalid], static control); fixed this round except the 3 explained in the pattern-brush section; the new lines (after line 616) not yet run on either |
+| `verify/k98brush.c` (pattern brushes: constructors, every fill call, targets, windows, bad arguments) | 731-line probe run: whole pattern only in FillRect, PatBlt, DefWindowProc erase and static controls (aligned to the parent); 8x8 in the 11 shape/region/flood calls; patterns with a side below 8 white | 731-line probe with the gaps-integ build: 52 lines differed (27 [small], 10 dib8 probe expectations, 4 dib8 shape colours, 7 [invalid], 4 static control); this round fixes the [small] rule, the probe's dib8 expectations and [invalid] 26/35/37/38 (18/34 reasoned) - 9 expected to remain, see the pattern-brush section; [invalid2], [dib8brush] and [diag] (new, after line 731) not yet run on either |
 | `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | reference | round 3 fixed the three differences: filter bits above 8 (87), a same-data rewrite signals, closing the key does not; `tools/k95rntest.c` under wine (with the write and close reports wired as kexbases wires them on 95) gives 98's 103 lines except the bad-key answer, which comes from the host's RegQueryInfoKey (wine 6, 95 and 98 1010); before the review fix (two agreeing reads) it also signalled "filter 4 subtree 1 delete subkey" under wine - a race of the watcher pass with the deletion; the round-3 95 run did not hit it |
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.

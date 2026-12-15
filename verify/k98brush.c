@@ -20,7 +20,11 @@
  *  [invalid] bad arguments, each in a child process (a fault is logged, not fatal). Added later, after these so the
  *  older lines keep their places: [small] patterns of 4x4 to 64x3 pixels (98 fills a 3x5 one white); [window2] the
  *  static control and a DefWindowProcW class background scanned for their commonest colours and the best-matching
- *  8x8 / whole-pattern offsets. FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
+ *  8x8 / whole-pattern offsets (98 fills the static control with the whole pattern aligned to the parent's client
+ *  area: offset 20,20); then [invalid2] (ExtFloodFill fill types, the CreateBrushIndirect(NULL) brush drawn,
+ *  FillRect with NULL / bad rectangles), [dib8brush] (the large pattern's 8x8 corner as DDB, packed DIB and DIB
+ *  section brushes on the 8-bit target) and [diag] (the DC answers the old 8-bit expectation code relied on).
+ *  FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
  *  Usage: k98brush [log]       (default C:\K98BRUSH.LOG)
  *  Build (no SSE, Windows 4.0):
@@ -366,22 +370,20 @@ static void read_dc(HDC dc, dib32* d)
 	GdiFlush();
 }
 
-/* the colours d gets in a target like t (32-bit DIB: unchanged) */
-static void quantize(dib32* d, HDC like)
+/* the colours d gets in a target of the kind (T_DIB32: unchanged; T_DIB8: an 8-bit DIB section with the targets'
+ * colour table; T_DDB: the screen's format). The kind is given, not found out from the target DC: on Windows 95 the
+ * DC questions this used (GetObjectType / GetCurrentObject(OBJ_BITMAP) / GetObject) did not lead to the 8-bit branch,
+ * so 95's expectations stayed unquantized and 98's pixels on 95 were counted as "other" ([diag] logs the answers) */
+static void quantize(dib32* d, int kind)
 {
 	HBITMAP bm;
 	HDC m;
 	HGDIOBJ o;
-	DIBSECTION ds;
-	if (GetObjectType(like) == OBJ_MEMDC && GetObjectA(GetCurrentObject(like, OBJ_BITMAP), sizeof(ds), &ds) == sizeof(ds)
-			&& ds.dsBm.bmBits && ds.dsBmih.biBitCount == 32)
+	if (kind == T_DIB32)
 		return;
-	m = CreateCompatibleDC(like);
-	if (GetObjectType(like) == OBJ_MEMDC && GetObjectA(GetCurrentObject(like, OBJ_BITMAP), sizeof(ds), &ds) == sizeof(ds)
-			&& ds.dsBm.bmBits)
+	m = CreateCompatibleDC(NULL);
+	if (kind == T_DIB8)
 	{
-		/* a DIB section (the 8-bit targets): one with the same colour table - the probe's own copy of it and a
-		 * header of its own, not GetDIBColorTable / the DIBSECTION header, whose answers 95 and 98 may differ in */
 		struct { BITMAPINFOHEADER h; RGBQUAD c[256]; } bi;
 		void* p;
 		ZeroMemory(&bi, sizeof(bi));
@@ -391,7 +393,7 @@ static void quantize(dib32* d, HDC like)
 		bi.h.biPlanes = 1;
 		bi.h.biBitCount = 8;
 		memcpy(bi.c, g_tab8, sizeof(bi.c));
-		bm = CreateDIBSection(like, (BITMAPINFO*) &bi, DIB_RGB_COLORS, &p, NULL, 0);
+		bm = CreateDIBSection(m, (BITMAPINFO*) &bi, DIB_RGB_COLORS, &p, NULL, 0);
 	}
 	else
 	{
@@ -425,7 +427,7 @@ static int mod(int a, int b)
 }
 
 /* g_exp / g_exp8: g_pre with the whole pattern / its top-left 8x8 tiled from org (device), ROP3 function f */
-static void expect(const pbrush* b, BYTE f, int ox, int oy, HDC like)
+static void expect(const pbrush* b, BYTE f, int ox, int oy, int kind)
 {
 	int x, y, w = b->w, h = b->h, w8 = w < 8 ? w : 8, h8 = h < 8 ? h : 8;
 	for (y = 0 ; y < g_pre.h ; y++)
@@ -438,11 +440,8 @@ static void expect(const pbrush* b, BYTE f, int ox, int oy, HDC like)
 			ty = mod(y - oy, 8) % h8;
 			g_exp8.px[y * g_pre.w + x] = rop_pd(f, b->tile.px[ty * w + tx], d);
 		}
-	if (like)
-	{
-		quantize(&g_exp, like);
-		quantize(&g_exp8, like);
-	}
+	quantize(&g_exp, kind);
+	quantize(&g_exp8, kind);
 }
 
 /* compare g_out with the expectations; also the count of pixels that changed */
@@ -612,7 +611,7 @@ static void run_op(target* t, const pbrush* b, const char* bname, int i)
 	SetLastError(0);
 	do_op(i, t->dc, b->br, &f, &org, &ret, FALSE);
 	read_dc(t->dc, &g_out);
-	expect(b, f, org.x, org.y, t->kind == T_DIB32 ? NULL : t->dc);
+	expect(b, f, org.x, org.y, t->kind);
 	classify(s, &g_exp, &g_exp8);
 	if (!strncmp(name, "FillRect", 8))
 		/* 98's FillRect returns 16-bit USER's junk (varying, nonzero): programs only test it for 0 */
@@ -792,8 +791,8 @@ static void window_check(HWND hwnd, const pbrush* b, const char* what, int cx, i
 				e8.px[y * cw + x] = b->tile.px[ty * b->w + tx];
 				pre.px[y * cw + x] = 0x00fefdfc;      /* nothing is "untouched" here */
 			}
-		quantize(&e, dc);
-		quantize(&e8, dc);
+		quantize(&e, T_DDB);
+		quantize(&e8, T_DDB);
 		{
 			/* classify against e / e8 with pre = an impossible colour */
 			int n = cw * ch, t = 0, t8 = 0, o = 0;
@@ -896,7 +895,8 @@ static void sec_window(void)
 
 /********************************* invalid arguments *********************************/
 
-#define NINV 39
+#define NINV 39        /* [invalid]: 0..38 */
+#define NINV2 53       /* [invalid2] (logged last): 39..52 */
 
 static const char* volatile g_what = "?";   /* volatile: set before each call that may fault */
 static const char* g_inv_out;
@@ -985,6 +985,42 @@ static void inv_child(int n, const char* out)
 	case 37: g_what = "FillRect(dc, NULL, solid brush)"; kind = 3; r = FillRect(dc, NULL, (HBRUSH) GetStockObject(GRAY_BRUSH)); break;
 	case 38: g_what = "FillRect(dc, NULL, pattern brush), pixels"; kind = 4; PatBlt(dc, 0, 0, 64, 64, WHITENESS);
 		r = FillRect(dc, NULL, pb.br); break;
+	/* [invalid2]: ExtFloodFill's fill type (31: 98 answers 1 for type 5 with a pattern brush, 95 0) on a black
+	 * area from a black pixel with colour 0 - a surface fill fills it all (1, 4096 changed), a border fill nothing
+	 * (0) -, with a solid brush and with the pattern brush; the type is a UINT and 98's GDI is 16-bit */
+	case 39: g_what = "ExtFloodFill(type 2) solid, pixels"; kind = 5; break;
+	case 40: g_what = "ExtFloodFill(type 3) solid, pixels"; kind = 5; break;
+	case 41: g_what = "ExtFloodFill(type 5) solid, pixels"; kind = 5; break;
+	case 42: g_what = "ExtFloodFill(type 0x10000) solid, pixels"; kind = 5; break;
+	case 43: g_what = "ExtFloodFill(type 0x10001) solid, pixels"; kind = 5; break;
+	case 44: g_what = "ExtFloodFill(type 5) pattern, pixels"; kind = 5; break;
+	case 45: g_what = "ExtFloodFill(type 0) solid, pixels"; kind = 5; break;
+	case 46: g_what = "ExtFloodFill(type 1) solid, pixels"; kind = 5; break;
+	/* the brush CreateBrushIndirect(NULL) makes on 98 (34: style 0x1000), drawn: PatBlt PATCOPY on white */
+	case 47: g_what = "CreateBrushIndirect(NULL), PatBlt pixels"; kind = 6; r = (LONG_PTR) CreateBrushIndirect(NULL); break;
+	case 48: g_what = "CreateDIBPatternBrush(usage 2)"; hg = GlobalAlloc(GMEM_MOVEABLE, pk_size);
+		memcpy(GlobalLock(hg), pk, pk_size); GlobalUnlock(hg); r = (LONG_PTR) CreateDIBPatternBrush(hg, 2); break;
+	case 49: g_what = "FillRect(dc, NULL, NULL brush)"; kind = 3; r = FillRect(dc, NULL, NULL); break;
+	case 50: g_what = "FillRect(NULL, NULL, solid brush)"; kind = 3; r = FillRect(NULL, NULL, (HBRUSH) GetStockObject(GRAY_BRUSH)); break;
+	case 51: g_what = "FillRect(dc, bad pointer, solid brush)"; kind = 3; r = FillRect(dc, (const RECT*) 0x10, (HBRUSH) GetStockObject(GRAY_BRUSH)); break;
+	case 52: g_what = "CreateBrushIndirect(bad pointer)"; r = (LONG_PTR) CreateBrushIndirect((const LOGBRUSH*) 0x10); break;
+	}
+	if (kind == 5)
+	{
+		/* ExtFloodFill: n 39-46 */
+		static const UINT ty[8] = { 2, 3, 5, 0x10000, 0x10001, 5, 0, 1 };
+		PatBlt(dc, 0, 0, 64, 64, BLACKNESS);
+		SelectObject(dc, n == 44 ? (HGDIOBJ) pb.br : GetStockObject(WHITE_BRUSH));
+		SetLastError(0);
+		r = ExtFloodFill(dc, 1, 1, 0, ty[n - 39]);
+	}
+	else if (kind == 6 && r)
+	{
+		PatBlt(dc, 0, 0, 64, 64, WHITENESS);
+		SelectObject(dc, (HGDIOBJ) r);
+		SetLastError(0);
+		PatBlt(dc, 0, 0, 64, 64, PATCOPY);
+		SelectObject(dc, GetStockObject(WHITE_BRUSH));
 	}
 	o = fopen(out, "w");
 	if (kind == 0)
@@ -1015,6 +1051,21 @@ static void inv_child(int n, const char* out)
 			fprintf(o, " changed %d", c);
 		}
 	}
+	else if (kind == 5 || kind == 6)
+	{
+		/* pixels changed from black (5) / white (6), and the colour at 0,0 */
+		DWORD e = GetLastError();
+		int x, y, c = 0;
+		COLORREF from = kind == 5 ? 0 : 0xffffff, c0 = GetPixel(dc, 0, 0) & 0xffffff;
+		for (y = 0 ; y < 64 ; y++)
+			for (x = 0 ; x < 64 ; x++)
+				if ((GetPixel(dc, x, y) & 0xffffff) != from)
+					c++;
+		if (kind == 6)
+			fprintf(o, "%-46s %s err %lu changed %d at 0,0 %06lx", g_what, r ? "brush" : "NULL", e, c, r ? c0 : 0);
+		else
+			fprintf(o, "%-46s %ld err %lu changed %d", g_what, (long) r, e, c);
+	}
 	else
 		fprintf(o, "%-46s %ld err %lu", g_what, (long) r, GetLastError());
 	if (n == 24 || n == 25)
@@ -1028,13 +1079,13 @@ static void inv_child(int n, const char* out)
 	fclose(o);
 }
 
-static void sec_invalid(void)
+static void sec_invalid_range(const char* head, int from, int to)
 {
 	char tmp[MAX_PATH], cmd[3 * MAX_PATH];
 	int n;
-	LOG("[invalid]\n");
+	LOG("%s\n", head);
 	sprintf(tmp, "%s.tmp", g_log);
-	for (n = 0 ; n < NINV ; n++)
+	for (n = from ; n < to ; n++)
 	{
 		STARTUPINFOA si;
 		PROCESS_INFORMATION pi;
@@ -1064,6 +1115,11 @@ static void sec_invalid(void)
 			fclose(r);
 	}
 	DeleteFileA(tmp);
+}
+
+static void sec_invalid(void)
+{
+	sec_invalid_range("[invalid]", 0, NINV);
 }
 
 
@@ -1146,7 +1202,7 @@ static void window_scan(HWND hwnd, const pbrush* b, const char* what, int cw, in
 		int w8 = b->w < 8 ? b->w : 8, h8 = b->h < 8 ? b->h : 8;
 		BitBlt(tq.dc, 0, 0, b->w, b->h, b->tile.dc, 0, 0, SRCCOPY);
 		GdiFlush();
-		quantize(&tq, dc);
+		quantize(&tq, T_DDB);
 		for (oy = 0 ; oy < 8 ; oy++)
 			for (ox = 0 ; ox < 8 ; ox++)
 			{
@@ -1272,6 +1328,53 @@ static void sec_window2(void)
 		}
 }
 
+/* [dib8brush] the top-left 8x8 corner of the dibsec753 pattern as brushes of other kinds (all fit 8x8, so 95 and
+ * 98 use them as they are), Rectangle / Ellipse on the 8-bit DIB target: which kind's 8-bit colours equal 98's for
+ * the large DIB section ([targets] "dib8 dibsec753 Rectangle blackpen" / "Ellipse nullpen": the image is the same) */
+static void sec_dib8brush(void)
+{
+	static const struct { int kind, bpp; const char* name; } br[] = {
+		{ K_DDB, 32, "ddb32 8x8" }, { K_PACKED, 32, "packed32 8x8" }, { K_PACKED, 24, "packed24 8x8" },
+		{ K_DIBSEC, 32, "dibsec32 8x8" }, { K_DIBSEC, 24, "dibsec24 8x8" } };
+	static const int ops[] = { 15, 20 };
+	target t;
+	unsigned k, i;
+	LOG("[dib8brush] the 8x8 corner of the large pattern as other brushes, 8-bit DIB target\n");
+	if (!target_new(&t, T_DIB8))
+		return;
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+	{
+		pbrush b;
+		make_brush(&b, br[k].kind, 8, 8, br[k].bpp);
+		if (!b.br)
+			LOG("  %s: no brush\n", br[k].name);
+		else
+			for (i = 0 ; i < sizeof(ops) / sizeof(ops[0]) ; i++)
+				run_op(&t, &b, br[k].name, ops[i]);
+		free_brush(&b);
+	}
+	target_free(&t);
+}
+
+/* [diag] what the DC questions the first quantize() relied on answer for the 8-bit DIB target */
+static void sec_diag(void)
+{
+	target t;
+	DIBSECTION ds;
+	HGDIOBJ cur;
+	int n;
+	LOG("[diag] 8-bit DIB section target (a memory DC)\n");
+	if (!target_new(&t, T_DIB8))
+		return;
+	cur = GetCurrentObject(t.dc, OBJ_BITMAP);
+	ZeroMemory(&ds, sizeof(ds));
+	n = GetObjectA(t.bm, sizeof(ds), &ds);
+	LOG("  GetObjectType(DC) %lu, GetCurrentObject(DC, OBJ_BITMAP) %s, GetObjectA(DIB section, %u) %d bits %s bpp %d\n",
+		GetObjectType(t.dc), cur == (HGDIOBJ) t.bm ? "=selected" : !cur ? "NULL" : "other", (unsigned) sizeof(ds), n,
+		ds.dsBm.bmBits ? "set" : "NULL", ds.dsBmih.biBitCount);
+	target_free(&t);
+}
+
 int main(int argc, char** argv)
 {
 	GetModuleFileNameA(NULL, g_self, sizeof(g_self));
@@ -1304,6 +1407,9 @@ int main(int argc, char** argv)
 	sec_invalid();
 	sec_small();
 	sec_window2();
+	sec_invalid_range("[invalid2]", NINV, NINV2);
+	sec_dib8brush();
+	sec_diag();
 	LOG("done\n");
 	fclose(g);
 	return 0;

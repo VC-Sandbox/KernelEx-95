@@ -8,7 +8,8 @@
  *  tile only in FillRect, PatBlt and DefWindowProc's class-background erase; Rectangle, RoundRect, Ellipse, Pie,
  *  Chord, Polygon, PolyPolygon, FillRgn, PaintRgn, ExtFloodFill and FloodFill tile only the top-left 8x8 pixels (the
  *  16-bit GDI brush, with the brush origin of the time the brush was selected), on 32-bit and 8-bit DIBs and on the
- *  screen. A pattern of 3x5 pixels (DDB, DIB section or packed DIB) fills white everywhere. Windows 95's brushes are
+ *  screen. A pattern narrower or lower than 8 pixels (3x5, 4x4, 8x4, 16x5, 5x16, 64x3 measured; DDB, DIB section or
+ *  packed DIB) fills white everywhere, on 95 too for DDBs and packed DIBs. Windows 95's brushes are
  *  16-bit GDI's 8x8 ones: CreatePatternBrush returns NULL (last error 0) for every DIB section; a DDB or packed DIB
  *  larger than 8x8 gives a brush that tiles only its top-left 8x8 pixels; a 753x489 packed DIB is refused (NULL).
  *  SUPERAntiSpyware 2013 loads a 753x489 background with LoadImage(LR_CREATEDIBSECTION) and calls
@@ -17,19 +18,22 @@
  *  Here, for programs on 95:
  *  - the four brush constructors (CreatePatternBrush, CreateDIBPatternBrush, CreateDIBPatternBrushPt and
  *    CreateBrushIndirect with BS_PATTERN/BS_DIBPATTERN/BS_DIBPATTERNPT) first ask 95. When 95 makes the brush
- *    from a bitmap that fits 8x8, nothing else happens. A DIB section that fits 8x8 gets the brush 95 makes from a
- *    DDB copy of it (what 98 answers: a 3x5 one fills white, as a 3x5 DDB does). Otherwise the brush 95 makes - or,
+ *    from a bitmap that fits 8x8 or has a side below 8 pixels, nothing else happens. A DIB section of such a size
+ *    gets the brush 95 makes from a DDB copy of it (what 98 answers: a 3x5 or 16x5 one fills white, as such a DDB
+ *    does). Otherwise the brush 95 makes - or,
  *    when 95 refuses (DIB sections, very large packed DIBs), a brush 95 makes from an 8x8 copy of the top-left
  *    corner - is the real GDI brush the program gets: it is what every call but FillRect and PatBlt draws, as on 98.
  *    KernelEx keeps a copy of the whole pattern (a "sheet": the pattern repeated to at least 256x256 pixels, a DDB
  *    in the bitmap's own format for DDBs, a 32-bit DIB section for DIBs), so the program may delete its bitmap at
- *    once, as on 98. BS_DIBPATTERNPT with a colour use other than DIB_RGB_COLORS / DIB_PAL_COLORS: NULL, as 98;
+ *    once, as on 98. BS_DIBPATTERN(PT) with a colour use other than DIB_RGB_COLORS / DIB_PAL_COLORS: NULL, as 98;
+ *    CreateBrushIndirect(NULL): the brush 98 makes (style 0x1000, colour 0, hatch 0) where 95 answers NULL;
  *  - USER32 FillRect and GDI32 PatBlt (every ROP that uses the pattern and not a source) draw the whole pattern
  *    when the brush is one of these: the sheet is tiled with BitBlt into the rectangle, clipped by the DC's clip
  *    region, the DC's current brush origin (GetBrushOrgEx, device units) respected. A rectangle given right to left
  *    or bottom to top (negative PatBlt extents) is drawn by 95's own FillRect / PatBlt into a monochrome mask, so
  *    the area is 95's. Monochrome DDB patterns take the DC's text and background colours, as pattern brushes do.
- *    The last error is left as 95's own call leaves it.
+ *    The last error is left as 95's own call leaves it. FillRect with a NULL rectangle answers 1 and draws nothing,
+ *    as 98 (95: 0);
  *  - DeleteObject (Gdi32/GdiObjects.c) frees the copy; GetObject answers LOGBRUSH as 95 does for the real brush,
  *    with lbHatch the program's own bitmap/DIB when 95's answer names KernelEx's copy;
  *  - DefWindowProcA/W answer WM_ERASEBKGND for a window whose class background brush is such a brush by filling
@@ -292,27 +296,26 @@ static void px_set(BYTE* row, int bpp, int x, DWORD v)
 	}
 }
 
-/* an 8x8 packed DIB of the top-left corner of bi (the pattern repeated when it is smaller), into dst (room for
- * head + 8 rows) */
-static void dib_crop(const BITMAPINFO* bi, DWORD head, BYTE* dst)
+/* a cw x ch packed DIB of the top-left corner of bi (cw, ch at most its size), into dst (room for head + ch rows) */
+static void dib_crop(const BITMAPINFO* bi, DWORD head, BYTE* dst, int cw, int ch)
 {
 	const BITMAPINFOHEADER* h = &bi->bmiHeader;
 	BITMAPINFOHEADER* c = (BITMAPINFOHEADER*) dst;
 	int bpp = h->biBitCount, ah = h->biHeight < 0 ? -h->biHeight : h->biHeight;
-	int ss = dib_stride(h->biWidth, bpp), cs = dib_stride(8, bpp), x, y;
+	int ss = dib_stride(h->biWidth, bpp), cs = dib_stride(cw, bpp), x, y;
 	const BYTE* sb = (const BYTE*) bi + head;
 	BYTE* cb = dst + head;
 	memcpy(dst, bi, head);
-	c->biWidth = 8;
-	c->biHeight = h->biHeight < 0 ? -8 : 8;
+	c->biWidth = cw;
+	c->biHeight = h->biHeight < 0 ? -ch : ch;
 	c->biSizeImage = 0;
-	ZeroMemory(cb, cs * 8);
-	for (y = 0 ; y < 8 ; y++)
+	ZeroMemory(cb, cs * ch);
+	for (y = 0 ; y < ch ; y++)
 	{
 		int sy = y % ah;   /* rows from the top */
 		const BYTE* sr = sb + ss * (h->biHeight < 0 ? sy : ah - 1 - sy);
-		BYTE* cr = cb + cs * (h->biHeight < 0 ? y : 7 - y);
-		for (x = 0 ; x < 8 ; x++)
+		BYTE* cr = cb + cs * (h->biHeight < 0 ? y : ch - 1 - y);
+		for (x = 0 ; x < cw ; x++)
 			px_set(cr, bpp, x, px_get(sr, bpp, x % h->biWidth));
 	}
 }
@@ -479,7 +482,7 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	HBRUSH h = real_create(api, BS_PATTERN, (ULONG_PTR) bm, 0);
 	int got;
 	*err = GetLastError();
-	BOOL dib, fits8;
+	BOOL dib, fits8, thin;
 	if (!bm || GetObjectType(bm) != OBJ_BITMAP)
 		return h;                                 /* 95's answer */
 	ZeroMemory(&ds, sizeof(ds));
@@ -487,7 +490,10 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	dib = got == sizeof(DIBSECTION) && ds.dsBm.bmBits;
 	if (!got || ds.dsBm.bmWidth <= 0 || ds.dsBm.bmHeight <= 0)
 		return h;
-	if (!dib && (!h || (ds.dsBm.bmWidth <= 8 && ds.dsBm.bmHeight <= 8)))
+	/* narrower or lower than 8 pixels: 98 fills white (measured with 3x5, 4x4, 8x4, 16x5, 5x16 and 64x3 DDBs, DIB
+	 * sections and packed DIBs), and so does 95's own brush of such a DDB (measured: the same six sizes) */
+	thin = ds.dsBm.bmWidth < 8 || ds.dsBm.bmHeight < 8;
+	if (!dib && (!h || thin || (ds.dsBm.bmWidth <= 8 && ds.dsBm.bmHeight <= 8)))
 		return h;                                 /* 95's own brush is the whole pattern (or 95 refused a DDB) */
 	if (h && dib)                                 /* not seen on 95 (it refuses DIB sections): keep its brush */
 		return h;
@@ -529,9 +535,10 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 		ReleaseDC(NULL, scr);
 		HeapFree(GetProcessHeap(), 0, bi);
 	}
-	/* the real brush: from a DDB copy of the whole bitmap when it fits 8x8 - 98 SE answers for a DIB section what
-	 * 95 (and 98) answer for a DDB of its size, e.g. a 3x5 one fills white (measured) -, else of its 8x8 corner */
-	fits8 = r.w <= 8 && r.ht <= 8;
+	/* the real brush: from a DDB copy of the whole bitmap when it fits 8x8 or is narrower or lower than 8 - 98 SE
+	 * answers for a DIB section what 95 (and 98) answer for a DDB of its size, e.g. a 3x5 or 16x5 one fills white
+	 * (measured) -, else of its 8x8 corner */
+	fits8 = (r.w <= 8 && r.ht <= 8) || thin;
 	if (r.sheet && (r.crop = crop_from_sheet(r.sheet, fits8 ? r.w : 8, fits8 ? r.ht : 8)) != NULL)
 		h = real_create(api, BS_PATTERN, (ULONG_PTR) r.crop, 0);
 	if (!h)
@@ -552,6 +559,7 @@ static HBRUSH pb_from_dib(int api, UINT style, ULONG_PTR hatch, const BITMAPINFO
 {
 	k95_pbrush r;
 	DWORD head, total;
+	BOOL thin;
 	HBRUSH h = real_create(api, style, hatch, usage);
 	*err = GetLastError();
 	if (!bi || !dib_layout(bi, u, &head, &total))
@@ -559,16 +567,20 @@ static HBRUSH pb_from_dib(int api, UINT style, ULONG_PTR hatch, const BITMAPINFO
 	ZeroMemory(&r, sizeof(r));
 	r.w = bi->bmiHeader.biWidth;
 	r.ht = bi->bmiHeader.biHeight < 0 ? -bi->bmiHeader.biHeight : bi->bmiHeader.biHeight;
-	if (r.w <= 8 && r.ht <= 8)
-		return h;                                 /* 95's own brush is the whole pattern */
+	thin = r.w < 8 || r.ht < 8;
+	if ((r.w <= 8 && r.ht <= 8) || (thin && h))
+		return h;                                 /* 95's own brush is the whole pattern (narrower or lower than 8:
+	                                               * white, on 95 as on 98 - measured) */
 	r.sw = sheet_dim(r.w);
 	r.sh = sheet_dim(r.ht);
 	if (!px_fit(r.sw, r.sh, 32))
 		return h;                                 /* too large to copy: 95's answer */
 	if (!h)
 	{
-		/* 95 refused it (too large for 16-bit GDI): the real brush from the 8x8 top-left corner */
-		DWORD csz = head + dib_stride(8, bi->bmiHeader.biBitCount) * 8;
+		/* 95 refused it (too large for 16-bit GDI): the real brush from the 8x8 top-left corner (narrower or lower
+		 * than 8: its first 8 columns / rows at most, which 95 fills white as 98 fills the whole one) */
+		int cw = r.w < 8 ? r.w : 8, ch = r.ht < 8 ? r.ht : 8;
+		DWORD csz = head + dib_stride(cw, bi->bmiHeader.biBitCount) * ch;
 		BYTE* c;
 		if (style == BS_DIBPATTERN)
 		{
@@ -583,7 +595,7 @@ static HBRUSH pb_from_dib(int api, UINT style, ULONG_PTR hatch, const BITMAPINFO
 			pb_free(&r);
 			return NULL;
 		}
-		dib_crop(bi, head, c);
+		dib_crop(bi, head, c, cw, ch);
 		if (r.cropglobal)
 			GlobalUnlock((HGLOBAL) r.cropmem);
 		h = real_create(api, style, (ULONG_PTR) r.cropmem, usage);
@@ -594,6 +606,12 @@ static HBRUSH pb_from_dib(int api, UINT style, ULONG_PTR hatch, const BITMAPINFO
 		}
 		r.hatch_ours = (ULONG_PTR) r.cropmem;
 		r.hatch_app = hatch;
+		if (thin)
+		{
+			r.exact = TRUE;                       /* 95's brush is all there is: white, as 98 */
+			pb_store(&r, h);
+			return h;
+		}
 	}
 	if (u == DIB_PAL_COLORS)
 	{
@@ -653,7 +671,19 @@ K95API("GDI32", HBRUSH, CreateBrushIndirect, 4, (const LOGBRUSH* lplb))
 {
 	DWORD e = GetLastError();
 	HBRUSH h;
-	if (!lplb || IsBadReadPtr(lplb, sizeof(LOGBRUSH)))
+	if (!lplb)
+	{
+		/* 98 SE makes a brush whose LOGBRUSH is style 0x1000, colour 0, hatch 0 (measured; last error unchanged);
+		 * 95 answers NULL. The same brush from 95 (NULL if 95 will not make it) */
+		LOGBRUSH z;
+		z.lbStyle = 0x1000;
+		z.lbColor = 0;
+		z.lbHatch = 0;
+		h = CreateBrushIndirect(&z);
+		SetLastError(e);
+		return h;
+	}
+	if (IsBadReadPtr(lplb, sizeof(LOGBRUSH)))
 	{
 		SetLastError(e);
 		return CreateBrushIndirect(lplb);         /* 95's answer */
@@ -665,7 +695,10 @@ K95API("GDI32", HBRUSH, CreateBrushIndirect, 4, (const LOGBRUSH* lplb))
 		break;
 	case BS_DIBPATTERN:
 	{
-		const BITMAPINFO* bi = global_dib((HGLOBAL) lplb->lbHatch);
+		const BITMAPINFO* bi;
+		if (LOWORD(lplb->lbColor) > DIB_PAL_COLORS)
+			return NULL;                          /* 98 SE: NULL, last error unchanged (measured with 2; 95 made one) */
+		bi = global_dib((HGLOBAL) lplb->lbHatch);
 		SetLastError(e);
 		h = pb_from_dib(API_INDIRECT, BS_DIBPATTERN, lplb->lbHatch, bi, LOWORD(lplb->lbColor), lplb->lbColor, &e);
 		if (bi)
@@ -1094,6 +1127,17 @@ K95API("USER32", int, FillRect, 12, (HDC hdc, const RECT* lprc, HBRUSH hbr))
 {
 	k95_pbrush* b;
 	DWORD e = GetLastError();
+	if (!lprc && hbr)
+	{
+		/* no rectangle: 98 SE answers nonzero and draws nothing (measured with a memory DC and a stock or pattern
+		 * brush; last error unchanged), 95 answers 0 */
+		DWORD t = GetObjectType(hdc);
+		if (t == OBJ_DC || t == OBJ_MEMDC || t == OBJ_METADC || t == OBJ_ENHMETADC)
+		{
+			SetLastError(e);
+			return 1;
+		}
+	}
 	/* hbr NULL: 95's FillRect (dc_brush would take the DC's brush); a COLOR_* + 1 value is never a pattern brush */
 	if ((ULONG_PTR) hbr >= 0x100 && pb_any() && lprc && (b = dc_brush(hdc, hbr)) != NULL)
 	{
