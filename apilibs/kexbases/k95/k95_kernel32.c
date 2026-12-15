@@ -374,7 +374,10 @@ K95API("KERNEL32", BOOL, EnumDateFormatsExA, 12, (DATEFMT_ENUMPROCEXA lpDateFmtE
  * written page); Windows 95's VirtualAlloc does not know MEM_WRITE_WATCH. On 95 VirtualAlloc allocates without the
  * flag and remembers the region (per process); GetWriteWatch then reports every committed page of a watched region
  * as written - a superset of the truth, which is what callers like garbage collectors need to stay correct (they
- * only rescan more). Memory that is not watched gives Windows 98's answer: 0, no pages, granularity 4096. */
+ * only rescan more). Memory that is not watched gives Windows 98's answer: 0, no pages, granularity 4096.
+ * Exact tracking from the VxD is not possible on 95 (PTE dirty bits do not survive paging and belong to the pager;
+ * write faults miss ring-0 writers such as ReadFile, since 9x runs with CR0.WP clear): WIN95.md, "Not possible on
+ * 95". verify/k98ww.c logs 98's behaviour in full. */
 #ifndef MEM_WRITE_WATCH
 #define MEM_WRITE_WATCH 0x00200000
 #endif
@@ -402,8 +405,11 @@ K95API("KERNEL32", LPVOID, VirtualAlloc, 16, (LPVOID lpAddress, SIZE_T dwSize, D
 	for (i = 0 ; i < 64 ; i++)
 		if (!p->ww[i].base)
 		{
+			/* the reservation starts at lpAddress rounded down to 64 KB and ends at the page that holds the last
+			 * byte of lpAddress + dwSize; r + dwSize would miss the end when lpAddress is not 64 KB aligned */
+			BYTE* end = (lpAddress ? (BYTE*) lpAddress : (BYTE*) r) + dwSize;
 			p->ww[i].base = (BYTE*) r;
-			p->ww[i].size = (dwSize + 0xfff) & ~0xfff;
+			p->ww[i].size = (DWORD) ((((DWORD) end + 0xfff) & ~0xfff) - (DWORD) r);
 			break;
 		}
 	LeaveCriticalSection(&p->cs);
