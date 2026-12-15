@@ -20,6 +20,10 @@
  *    the grid comes first, so a rectangle that is attached afterwards lands exactly on its neighbour's edge.
  *
  *  Not covered by the 98 measurements so far (verify/k98alr.c records them; this code makes a reasoned choice):
+ *  the rounding rule itself (every value 98 rounded lies exactly halfway between two grid lines, so rounding down,
+ *  truncating and "nearest, ties down" all give 98's three answers; [snap] decides it), the grid origin (the primary
+ *  rectangle was always at 0,0), the order of grid and attaching (either order gives the same 12 answers), whether
+ *  the move is the smallest |dx| + |dy| or along one axis only (98 only ever moved along one axis),
  *  which rectangle of several moves, ties between equal moves, whether touching at a corner counts as attached
  *  (here it does, so a rectangle diagonally away moves until the corners meet), flags bits 2.. (ignored), empty
  *  rectangles (left alone), coordinates beyond 16 bits (kept), negative grid values (rounded the same way, ties

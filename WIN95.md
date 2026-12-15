@@ -310,7 +310,11 @@ Not possible on 95:
   attached nearest first, each by the smallest move that leaves it overlapping nothing already placed and touching
   something (overlap 600 -> 640, gaps 700 -> 640 and 900 -> 800). The grid comes first. This reproduces all 12
   answers of the `verify/k98stub.c` 98 log (three layouts x flags 0..3; `tools/k95stubtest.c` under wine gives the
-  same lines). Still the code's own choice, not measured: which of several rectangles moves, ties between equal
+  same lines). Still the code's own choice, not measured: the rounding rule itself (every value 98 rounded lies
+  exactly halfway between two grid lines, so rounding down, truncating and "nearest, ties down" all fit; the
+  `[snap]` section decides it), the grid origin (the primary was always at 0,0), the order of grid and attaching
+  (either order gives the same 12 answers), smallest |dx| + |dy| move versus a move along one axis (98 only ever
+  moved along one axis), which of several rectangles moves, ties between equal
   moves, whether a corner contact counts as attached, flags bits 2.. (ignored), empty rectangles (left alone),
   coordinates beyond 16 bits (98's 16-bit code may cut them; not done here), and bad arguments (NULL, count 0, a
   primary index outside the array, an unwritable buffer: FALSE, error 87). `verify/k98alr.c` measures all of these
