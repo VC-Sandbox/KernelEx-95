@@ -15,10 +15,9 @@
  *    The device name must be "X:"; a drive that exists is first terminated as a SUBST drive (a real drive cannot
  *    be: ERROR_ACCESS_DENIED); DDD_REMOVE_DEFINITION of a drive that does not exist answers 1; the target goes
  *    through GetFullPathName; success is -1 (TRUE), as 98 returns it. The other flags are ignored, as on 98.
- *  - SetMessageWaitingIndicator: 98 looks the handle up as a kernel object of a kind no Win32 function makes (a
- *    message indicator), so for every handle a program can pass it fails with ERROR_INVALID_PARAMETER - measured
+ *  - SetMessageWaitingIndicator: on 98 every handle a program can pass fails with ERROR_INVALID_PARAMETER - measured
  *    (verify/k98stub.c): NULL, INVALID_HANDLE_VALUE, a bad value, an event, a file and a mailslot, with counts 0, 1,
- *    5, -1 and 80000000h, all give FALSE and 87. That answer.
+ *    5, -1 and 80000000h, all give FALSE and 87 (which check inside 98 refuses them was not traced). That answer.
  *  - GDI32 SetMagicColors: 98's is a thunk to GDI.EXE's SETMAGICCOLORS, which Windows 95's GDI.EXE has too:
  *    the same thunk (QT_Thunk; the same argument words and the same sign extension of AX as 98's GDI32). The value
  *    is GDI.EXE's own answer, so 95's and 98's GDI.EXE give different numbers.

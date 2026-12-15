@@ -188,6 +188,25 @@ static BOOL key_state(k95_rn_proc* p, HKEY k, DWORD filter, BOOL subtree, DWORD 
 	return TRUE;
 }
 
+/* the state of watch w now, read twice: a pass that runs while a subkey is deleted enumerates a shifted subkey list
+ * and misses keys (seen under wine with verify/k98rnot.c: deleting an empty subkey signalled a LAST_SET subtree
+ * watch, which 98 does not), so a state counts only when two reads in a row agree. FALSE: they did not agree;
+ * now[2] is TRUE when the key cannot be read any more */
+static BOOL rn_settled(k95_rn_proc* p, k95_rn_watch* w, DWORD now[3])
+{
+	DWORD again[2];
+	BOOL ok = key_state(p, w->key, w->filter, w->subtree, now);
+	if (ok && now[0] == w->hash[0] && now[1] == w->hash[1])
+	{
+		now[2] = FALSE;
+		return TRUE;          /* unchanged: no second read needed */
+	}
+	if (ok != key_state(p, w->key, w->filter, w->subtree, again) || (ok && (again[0] != now[0] || again[1] != now[1])))
+		return FALSE;
+	now[2] = !ok;
+	return TRUE;
+}
+
 static DWORD WINAPI watcher(LPVOID param)
 {
 	k95_rn_proc* p = (k95_rn_proc*) param;
@@ -197,11 +216,16 @@ static DWORD WINAPI watcher(LPVOID param)
 		EnterCriticalSection(&p->cs);
 		for (i = 0 ; i < K95_RN_MAX ; i++)
 		{
-			DWORD now[2];
+			DWORD now[3];
 			k95_rn_watch* w = p->w + i;
 			if (!w->ev)
 				continue;
-			if (!key_state(p, w->key, w->filter, w->subtree, now) || now[0] != w->hash[0] || now[1] != w->hash[1])
+			if (!rn_settled(p, w, now))
+			{
+				active++;             /* the keys changed during the pass: look again on the next one */
+				continue;
+			}
+			if (now[2] || now[0] != w->hash[0] || now[1] != w->hash[1])
 			{
 				SetEvent(w->ev);
 				CloseHandle(w->ev);

@@ -275,9 +275,9 @@ K95API("SHELL32", HICON, ExtractAssociatedIconW, 12, (HINSTANCE hInst, LPWSTR lp
 	return NULL;
 }
 
-/* 4.72's ExtractAssociatedIconExA: a NULL path gives NULL with the last error untouched; any other path is converted
- * to Unicode for ExtractAssociatedIconExW (the stub above) and back: NULL, ERROR_CALL_NOT_IMPLEMENTED, the index and
- * the id untouched (measured on 98) */
+/* 4.72's ExtractAssociatedIconExA: a path is converted to Unicode for ExtractAssociatedIconExW (the stub above) and
+ * back: NULL, ERROR_CALL_NOT_IMPLEMENTED, the index and the id untouched (measured on 98). A NULL path is assumed to
+ * skip the conversion and the stub (NULL, last error untouched): verify/k98stub.c does not measure that case */
 K95API("SHELL32", HICON, ExtractAssociatedIconExA, 16, (HINSTANCE hInst, LPSTR lpIconPath, LPWORD lpiIconIndex, LPWORD lpiIconId))
 {
 	if (lpIconPath)
