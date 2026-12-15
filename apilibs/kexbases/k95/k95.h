@@ -30,6 +30,11 @@ static inline BOOL k95_is_win95(void)
  * first use. cs guards the whole block. */
 #define K95_MAX_CRYPTREF 64
 #define K95_MAX_RASWATCH 16
+#define K95_MAX_WW 64
+/* a MEM_WRITE_WATCH reservation (k95_kernel32.c): lk = pages locked by VKRNLEX.VXD (their Dirty bit is tracked),
+ * wr = written since the last reset; both NULL when the VxD does not track (every committed page counts as
+ * written) */
+typedef struct { BYTE* base; DWORD size; DWORD* lk; DWORD* wr; } k95_wwreg;
 typedef struct
 {
 	CRITICAL_SECTION cs;
@@ -39,7 +44,10 @@ typedef struct
 	HANDLE ras_thread;                                                        /* RasConnectionNotification */
 	void* edf_proc;                                                           /* EnumDateFormatsExA */
 	DWORD edf_cal;
-	struct { BYTE* base; DWORD size; } ww[64];                                /* MEM_WRITE_WATCH regions */
+	k95_wwreg ww[K95_MAX_WW];                                                 /* MEM_WRITE_WATCH regions */
+	int ww_count;                                                             /* regions in ww */
+	int ww_mode;                                                              /* 0 unknown, 1 VxD tracks, -1 not */
+	HANDLE ww_vxd;                                                            /* VKRNLEX.VXD when ww_mode is 1 */
 	DWORD thread_ref_tls;                                                     /* SHGet/SetThreadRef: TLS index + 1 */
 	HANDLE block_thread;                                                      /* BlockInput: the hook thread */
 	DWORD block_tid, block_caller, block_next;
@@ -47,6 +55,8 @@ typedef struct
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
+k95_proc* k95_peek_proc(void);  /* NULL when this process has none yet (never creates it) */
+extern "C" void k95_ww_detach(void);   /* kexbases' DLL_PROCESS_DETACH: write-watch locks back (k95_kernel32.c) */
 
 /* VirtualAlloc with MEM_WRITE_WATCH for Windows 95 (k95_kernel32.c); also used by VirtualAllocEx_new */
 extern "C" LPVOID WINAPI k95_VirtualAlloc(LPVOID, SIZE_T, DWORD, DWORD) __asm__("_k95_VirtualAlloc@16");

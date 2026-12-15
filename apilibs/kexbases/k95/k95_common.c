@@ -38,3 +38,8 @@ k95_proc* k95_get_proc(void)
 	InterlockedExchange(&create_lock, 0);
 	return p;
 }
+
+k95_proc* k95_peek_proc(void)
+{
+	return proc_index < 0 ? NULL : (k95_proc*) kexPsGetValue(proc_index);
+}
