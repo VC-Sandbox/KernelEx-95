@@ -756,7 +756,11 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     drives in lower case ("c:", wine).
     Round 10 (2026-12-15, second real-system run of the same probe, `K98DEV_r9.EXE` at 22e6a49: 98 SE reached END,
     754 lines; 95 + KernelEx-95 764 lines). Followed: (17) SetupDiSetDeviceInstallParams refuses DI_NOVCP without a
-    queue with the error code cleared (0; corrects (8)). (18) IsUserAdmin answers 0 on 98 SE. Whether that is
+    queue with ERROR_INVALID_FLAGS, and SetupDiGet/SetDeviceInstallParams clear the error code on success. The real
+    98 SE probe line shows 0 because the probe reads the error code only after a later successful
+    SetupDiGetDeviceInstallParams; the refusal's own code and the clearing were measured with 98 SE's SETUPAPI under
+    wine on a set (verify-side test program, not in the repo: Get 1/0, Set(DI_NOVCP) 0/0x3EC, Set 1/0). The first
+    round-10 change had made the refusal itself clear the code, which only matched the probe line by accident. (18) IsUserAdmin answers 0 on 98 SE. Whether that is
     general: the same 98 SE SETUPAPI answers 1 under wine (NT-style token functions), 0 on the real 98 SE, where
     the token functions do not work on any 9x system; so the answer follows the 9x security functions, not a
     setting of the measured machine (reasoned from these two runs, no disassembly). Now FALSE here. (19)
@@ -779,7 +783,11 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     read while the log is still open shows every SetupLogFile entry, but not the removals made after them
     (SetupRemoveFileLogEntry of a.txt and of [T], a NULL target for [S]); the log is now read into the handle when
     opened and written by SetupLogFile with a target and, when changes are left, by SetupTerminateFileLog (whether
-    98 SE writes the removals at the end could not be seen: the probe empties the file next). 95's own profile
+    98 SE writes the removals at the end could not be seen: the probe empties the file next; 98 SE's DLL under wine,
+    whose profile functions write at once, shows the file empty at that point and the removals with the error codes
+    of WritePrivateProfileString, so 98 SE does apply the removals - the real 98 SE file just did not show them yet;
+    a log is kept per handle here, so two handles of one log do not see each other's unwritten changes, unlike the
+    shared profile cache 98 SE goes through). 95's own profile
     functions had left the file as 66 bytes of zeros at that point. The probe's first file dump (taken right after
     the SetupLogFile calls) is no longer printed: on 98 SE it read 66 bytes of uninitialised disk data. (24)
     pSetupMakeSurePathExists(NULL) leaves the error code; pSetupGetField with a NULL context returns a pointer that
@@ -787,8 +795,8 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     "nonzero" for it. Left: the two steps where 98 SE blocks (SetupInstallFromInfSectionA with the default
     callback, and the SetupCopyOEMInf part after its 7th line - both TIMEOUT on 98 SE, while 95 goes on: kept, not
     copied); the empty Enum\ROOT\K98DEVTEST key of (9). This round was built and checked on the build machine
-    only: the probe under wine with this DLL (xvfb) gives every line above as 98 SE answered (DI_NOVCP shows 87
-    and SetupInitializeFileLog(existing) b7 under wine, for 98 SE's own DLL as well: wine effects); no VM run yet.
+    only: the probe under wine with this DLL (xvfb) gives every line above as 98 SE answered (DI_NOVCP shows
+    87 as the device step fails under wine, and SetupInitializeFileLog(existing) b7 under wine, for 98 SE's own DLL as well: wine effects); no VM run yet.
     Machine state, not differences: the device tree and counts, the spelling of the System class key (98 SE
     answered "SYSTEM" for the System class: the probe now prints the Services\Class key's own spelling, which this
     DLL returns), the setup source path behind directory ID 1. Kept different on purpose: a NULL callback for

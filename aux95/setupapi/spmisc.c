@@ -200,8 +200,19 @@ static BOOL fl_read(filelog* l)
 		if (!s)
 			continue;           /* text before the first section: not a log line */
 		q = (char*) memchr(t, '=', e - t);
-		if (!fl_add_line(s, q ? trimmed_dup(t, q) : NULL, q ? trimmed_dup(q + 1, e) : trimmed_dup(t, e)))
-			break;
+		{
+			/* out of memory for either part: the rest of the file is not read (no line with a NULL value) */
+			char* k = q ? trimmed_dup(t, q) : NULL;
+			char* v = trimmed_dup(q ? q + 1 : t, e);
+			if (!v || (q && !k))
+			{
+				xfree(k);
+				xfree(v);
+				break;
+			}
+			if (!fl_add_line(s, k, v))
+				break;
+		}
 	}
 	xfree(b);
 	return TRUE;

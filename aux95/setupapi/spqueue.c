@@ -17,7 +17,6 @@ HKEY WINAPI x95_SetupDiCreateDevRegKeyA(HDEVINFO h, PSP_DEVINFO_DATA d, DWORD Sc
 
 /******************************** small exports ********************************/
 
-/* Windows 9x has no users with fewer rights: everyone may install */
 /* Windows 98 SE answers 0 (measured on a real system); the same SETUPAPI under wine's NT-style security answers 1, so
    the answer follows the system's security functions, which Windows 9x does not have, not a setting of the machine */
 X95 BOOL WINAPI x95_IsUserAdmin(void)

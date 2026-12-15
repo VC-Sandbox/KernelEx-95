@@ -1441,6 +1441,7 @@ X95 BOOL WINAPI x95_SetupDiGetDeviceInstallParamsA(HDEVINFO DeviceInfoSet, PSP_D
 		return FALSE;
 	}
 	*p = *ip;
+	SetLastError(NO_ERROR);         /* Windows 98 SE's SETUPAPI under wine (measured): success clears the error code */
 	return TRUE;
 }
 
@@ -1455,14 +1456,16 @@ X95 BOOL WINAPI x95_SetupDiSetDeviceInstallParamsA(HDEVINFO DeviceInfoSet, PSP_D
 		SetLastError(ERROR_INVALID_USER_BUFFER);
 		return FALSE;
 	}
-	/* DI_NOVCP asks for the caller's file queue: Windows 98 SE refuses the flag without one with the error code
-	   cleared (measured: FALSE, 0) */
+	/* DI_NOVCP asks for the caller's file queue: Windows 98 SE refuses the flag without one with ERROR_INVALID_FLAGS
+	   (measured with 98 SE's SETUPAPI under wine on a set; the real-system probe line reads 0 because it takes the
+	   error code after a successful SetupDiGetDeviceInstallParams, which clears it); success clears the error code */
 	if ((p->Flags & DI_NOVCP) && (!p->FileQueue || p->FileQueue == INVALID_HANDLE_VALUE))
 	{
-		SetLastError(NO_ERROR);
+		SetLastError(ERROR_INVALID_FLAGS);
 		return FALSE;
 	}
 	*ip = *p;
+	SetLastError(NO_ERROR);
 	return TRUE;
 }
 
