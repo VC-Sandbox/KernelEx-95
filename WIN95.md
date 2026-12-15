@@ -430,25 +430,37 @@ Not possible on 95:
   into 16-bit USER.EXE code that has no exported name there; Windows 95's USER32 has no such thunk and its USER.EXE
   exports nothing of that kind (unlike DRAWMENUBARTEMP), so there is no Microsoft function on 95 to call. Wine
   (`dlls/user32/misc.c`) and ReactOS (`win32ss/user/user32/misc/stubs.c`) only have stubs returning FALSE, and no
-  public source documents the rules, so they are derived from 98's answers: AlignRects(rects, count, primary,
-  flags) answers TRUE and leaves the last error alone; with flags bit 0 clear every rectangle but the primary one
-  is moved onto an 8-pixel grid counted from the primary's top-left corner (nearest line, exactly halfway goes to
-  the lower one: 100 -> 96, 700 -> 696, 900 -> 896); with bit 1 clear the primary stays and the others are
-  attached nearest first, each by the smallest move that leaves it overlapping nothing already placed and touching
-  something (overlap 600 -> 640, gaps 700 -> 640 and 900 -> 800). The grid comes first. This reproduces all 12
-  answers of the `verify/k98stub.c` 98 log (three layouts x flags 0..3; `tools/k95stubtest.c` under wine gives the
-  same lines). Still the code's own choice, not measured: the rounding rule itself (every value 98 rounded lies
-  exactly halfway between two grid lines, so rounding down, truncating and "nearest, ties down" all fit; the
-  `[snap]` section decides it), the grid origin (the primary was always at 0,0), the order of grid and attaching
-  (either order gives the same 12 answers), smallest |dx| + |dy| move versus a move along one axis (98 only ever
-  moved along one axis), which of several rectangles moves, ties between equal
-  moves, whether a corner contact counts as attached, flags bits 2.. (ignored), empty rectangles (left alone),
-  coordinates beyond 16 bits (98's 16-bit code may cut them; not done here), and bad arguments (NULL, count 0, a
-  primary index outside the array, an unwritable buffer: FALSE, error 87). `verify/k98alr.c` measures all of these
-  on 98 - 4800 calls: snapping offsets -12..12 also off the origin and negative, every side / corner / inside
-  position of a second rectangle, chains of three and four, degenerate rectangles, 120 generated layouts of 2..4
-  rectangles with every primary index and flags 0..7, and the bad arguments in child processes; its 98 log is the
-  reference for the next round.
+  public source documents the rules, so they are derived only from 98's answers (98's USER.EXE code was not looked
+  at). Measured on 98 SE with `verify/k98alr.c` (4816 calls, log of round 4) and rebuilt from that log:
+  - arguments: count 0 -> FALSE; rects NULL or 0x10 -> TRUE, nothing done; a buffer not writable for count
+    rectangles (read-only, count 3 or 1000 on 2 rectangles at the end of committed memory) and counts 80000000h /
+    FFFFFFFFh -> FALSE, nothing written. The last error is never changed (the old code set 87 - wrong). The primary
+    index is ignored (every index, also 2, 3 and FFFFFFFFh on 2 rectangles, gives the same answer); only flags bits
+    0..2 count (bit 2 is not ignored: 98 answers 696,96 with flags 4 and keeps 700,100 with flags 5).
+  - coordinates are cut to 16 bits on the way in and out (40000 -> -25536); at the end everything is moved so that
+    rectangle 0 starts at 0,0, with every flag (the old code kept the input origin and never moved "the primary").
+  - bit 0 clear (grid): left/top to the nearest multiple of 8 counted from 0 (halfway goes down, also below 0),
+    width/height cut down to a multiple of 8 (641 x 479 -> 640 x 472), rectangle 0 included; while the grid is on,
+    the arranging compares centers in grid units ((a / 8 + b / 8) / 2, rounded down), which decides near ties.
+  - bit 1 clear: overlaps are removed, then (bit 2 clear) gaps are closed. Overlaps: repeatedly the first
+    overlapping pair in index order; "deep" (one center inside the other) goes along the axis where the centers
+    lie further apart, otherwise along the axis with the smaller move (ties: horizontal); the side is where its
+    center lies (level: away from the center of the bounding box of all rectangles); the rectangle whose center is
+    further from that bounding-box center along the push axis moves (tie: the later one). Gaps: start with the
+    rectangle whose center is nearest the bounding-box center, then add the others one at a time - of the pairs
+    (placed, not placed) that do not overlap, touching first, then facing (x or y ranges overlap), then diagonal,
+    smallest x gap + y gap first, ties by placing order then index - and the new one alone moves next to the
+    placed one (diagonally into the corner when both axes have a gap). The moved rectangle is not checked against
+    the others; 98 itself leaves an overlap in one generated layout, and so does this code.
+  Result: `verify/k98alr.c` built with `-DK98ALR_LOCAL` around this code (clang++ for i686, run under wine) gives
+  98's log except 16 of 4816 case lines (the `[arguments]` lines are the same too): two generated 4-rectangle
+  layouts (C4081.., C4785..: every primary, flags 0 and 1) where 98 closes the gaps in an order the rule above does
+  not give - not explained. Still this code's choice, not measured: halving of negative center sums (rounding
+  down and truncating both give 98's log), which pointers below 64 KB mean "nothing done" (NULL and 0x10 measured),
+  the largest count 98 arranges (8 measured; here more than 64 rectangles are only put on the grid and moved to the
+  origin), intermediate values beyond 16 bits while arranging, and a loop limit for pushing (this code needs at most
+  5 pushes on the log's layouts; how many 98 makes is not measured). The 95 log of the old code (round 4) differed in 3300 lines; the new code has not run on 95
+  yet.
 - **ImageList_SetFlags** (COMCTL32 5.80) - changing the colour depth of an existing image list means rebuilding
   COMCTL32 4.70's internal bitmaps behind the same HIMAGELIST, whose layout is private to that version. As with
   4.70's missing W messages, a program that needs it needs Microsoft's COMCTL32 update on 95. Failing stub.
@@ -788,7 +800,7 @@ they are repeatable; 95 gives the Windows 2000 behaviour programs expect and doe
 | `verify/k98csint.c` (CSIDL_INTERNET: PIDL bytes, the desktop's answers, registry) | reference | PIDL sort order and CSIDL_FLAG_CREATE now as 98 (round 3: CSIDL_INTERNET's PIDL bytes identical); still different: GetDisplayNameOf, GetAttributesOf, BindToObject and ParseDisplayName("::{CLSID_Internet}") - the probe's registry lines show HKCR\CLSID\{871C5380-...} absent on the 95 system (no Internet Explorer 4+, only IE 3's "The Internet" desktop item {FBF23B42-...}) and present on 98 SE (SHDOCVW.DLL), so 95's SHELL32 has no folder to ask (machine state); the sort byte of 95's own My Computer and Network Neighborhood PIDLs (00 where 98 has 0F and 2D): SHELL32 4.00 makes these PIDLs and compares them with the ones it enumerates, so KernelEx leaves them (a changed byte would make 95's shell see two different items) |
 | `verify/k98regd.c` (typed default registry values) | reference | measured: the same except RegQueryValueA, RegQueryMultipleValuesA and the enumeration order - all three changed to 98's answers (Wine harness `tools/regdeftest.c`; not yet on 95) |
 | `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | reference | the same except: AlignRects (was a failing stub, implemented since: above); SetMagicColors' value (1391 on 95, 1455 on 98 - GDI.EXE's own answer through the same thunk; 95's and 98's GDI.EXE are different builds); LoadAlterBitmap ids 38, 576, 800 (NULL: 95's COMDLG32 has no bitmap resources, and Microsoft's pictures are not shipped); ExtractAssociatedIconA(.txt) last error 126 where 98 leaves 87 (95's own SHELL32 4.00 function, not replaced; which call inside it sets the error was not traced). Round 3 fixed SetMessageWaitingIndicator (87 everywhere), ColorCorrectPalette (no range check), ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList(NULL) and RealShellExecuteW/ExW (98's failures); `tools/k95stubtest.c` under wine gives 98's lines for all of them |
-| `verify/k98alr.c` (USER32 AlignRects: 4800 calls - grid snapping, every side/corner/inside position, chains, degenerate rectangles, generated layouts with every primary index and flags 0..7, bad arguments in child processes) | reference (not yet run) | not yet run; KernelEx-95's code built into the probe on the build machine (`-DK98ALR_LOCAL`, wine) gives 98's 12 known answers (the `[measured]` section, flags 0..3) |
+| `verify/k98alr.c` (USER32 AlignRects: 4816 calls - grid snapping, every side/corner/inside position, chains, degenerate rectangles, generated layouts with every primary index and flags 0..7, bad arguments in child processes) | reference (round 4) | round 4 on 95 with the old code: 3300 lines differed. Rewritten from the 98 log: the code built into the probe (`-DK98ALR_LOCAL`, wine) differs from 98 in 16 case lines (two generated 4-rectangle layouts, gap-closing order not explained); not yet run on 95 |
 | `verify/k98brush.c` (pattern brushes: constructors, every fill call, targets, windows, bad arguments) | rewritten probe run (616 lines): whole pattern only in FillRect, PatBlt, DefWindowProc erase; 8x8 in the 11 shape/region/flood calls; 3x5 patterns white | rewritten probe with the previous build: 136 lines differed (shape/region/flood calls whole-pattern, 3x5 DIB sections tiled, DefWindowProcW class 8x8, dib8 expectations, 3 [invalid], static control); fixed this round except the 3 explained in the pattern-brush section; the new lines (after line 616) not yet run on either |
 | `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | reference | round 3 fixed the three differences: filter bits above 8 (87), a same-data rewrite signals, closing the key does not; `tools/k95rntest.c` under wine (with the write and close reports wired as kexbases wires them on 95) gives 98's 103 lines except the bad-key answer, which comes from the host's RegQueryInfoKey (wine 6, 95 and 98 1010); before the review fix (two agreeing reads) it also signalled "filter 4 subtree 1 delete subkey" under wine - a race of the watcher pass with the deletion; the round-3 95 run did not hit it |
 

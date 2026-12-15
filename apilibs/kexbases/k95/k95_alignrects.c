@@ -2,71 +2,92 @@
  *  KernelEx - Windows 95 port (GPL v2)
  *
  *  USER32 AlignRects for Windows 95 (see k95.h): arranges the monitor rectangles of a multi-monitor layout (the
- *  display control panel's monitor picture) - AlignRects(rects, count, primary, flags), answer TRUE.
+ *  display control panel's monitor picture) - AlignRects(rects, count, primary, flags).
  *  Windows 98's USER32 export is a flat thunk into 16-bit USER.EXE code; Windows 95's USER.EXE has nothing of that
  *  kind to call (unlike DrawMenuBarTemp), and neither Wine (dlls/user32/misc.c) nor ReactOS
- *  (win32ss/user/user32/misc/stubs.c) implements it - both are stubs returning FALSE, and no other public source
- *  documents its rules. So the rules here are derived only from what Windows 98 SE answers (verify/k98stub.c, three
- *  layouts x flags 0..3; verify/k98alr.c measures many more):
+ *  (win32ss/user/user32/misc/stubs.c) implements it - both are stubs returning FALSE, and no public source
+ *  documents its rules. So every rule here is derived from what Windows 98 SE answers to verify/k98alr.c (4816
+ *  calls; its 98 log is the reference, and this code built into the probe gives the same log apart from 16 lines,
+ *  see below). Nothing of 98's USER.EXE code was looked at.
  *
- *    flags bit 0 clear  every rectangle other than the primary one is moved onto an 8-pixel grid counted from the
- *                       primary rectangle's top-left corner (sizes are kept). 98 moved 100 -> 96, 700 -> 696,
- *                       900 -> 896: the nearest grid line, a value exactly between two lines goes to the lower one.
- *    flags bit 1 clear  overlaps are removed and gaps closed: the primary rectangle stays, the others are attached
- *                       one by one (nearest first) to the ones already placed, each by the smallest move (|dx| + |dy|)
- *                       that leaves it overlapping none of them and touching one: an overlapping rectangle is
- *                       pushed out to the nearer side, one that touches nothing slides straight to the nearest
- *                       edge (98: 600 -> 640 next to 0..640, 700 -> 640, 900 -> 800).
- *    the grid comes first, so a rectangle that is attached afterwards lands exactly on its neighbour's edge.
+ *  What 98 does (all measured):
+ *    arguments   count 0: FALSE. rects NULL or 0x10 (count 1 or 2): TRUE, nothing done. A buffer that is not
+ *                writable for count rectangles (read-only, or count 3 / 1000 on a 2-rectangle buffer at the end
+ *                of the committed memory) and counts 80000000h / FFFFFFFFh: FALSE, nothing written. The last
+ *                error is never changed. The primary index is not used at all: every index (also 2, 3 and
+ *                FFFFFFFFh on 2 rectangles) gives the same answer. Only flags bits 0..2 count.
+ *    16 bits     coordinates are cut to 16 bits on the way in and out (40000 comes back as -25536).
+ *    origin      at the end everything is moved so that rectangle 0 starts at 0,0 - with every flag.
+ *    bit 0 clear grid: left and top go to the nearest multiple of 8 (exactly halfway goes down, also below 0:
+ *                -12 -> -16, -4 -> -8, 4 -> 0, 12 -> 8), width and height are cut down to a multiple of 8
+ *                (641 x 479 -> 640 x 472); absolute grid, rectangle 0 included, before the origin move.
+ *                While the grid is on, the arranging below counts centers in grid units (coordinate / 8,
+ *                center = (a + b) / 2 rounded down), which decides near ties.
+ *    bit 1 clear overlaps are removed, then (bit 2 clear) gaps are closed:
+ *      overlaps  repeat: take the first overlapping pair i < j in index order and push one of them out:
+ *                c = center of the bounding box of all rectangles. The pair is "deep" when the center of one
+ *                lies inside the other (edges count); then it is pushed along the axis where the centers lie
+ *                further apart (equal: horizontally), otherwise along the axis with the smaller move (equal:
+ *                horizontally). It goes to the side its center lies on; centers level on that axis: away
+ *                from c (on c: right / down). The rectangle that moves is the one whose center lies further
+ *                from c along that axis (equal: j).
+ *      gaps      start with the rectangle whose center is nearest to c (|dx| + |dy|; equal: the lowest
+ *                index) and add the others one by one: of all pairs (placed, not placed) that do not overlap,
+ *                take one that touches (edge or corner), else one that faces (their x or y ranges overlap),
+ *                else any, the smallest gap (x gap + y gap) first, equal: the earliest placed rectangle, then
+ *                the lowest index; the new rectangle alone moves straight next to the placed one: along the
+ *                axis of the gap, diagonally to the corner when both axes have a gap. Nothing checks the
+ *                moved rectangle against the others: 98 itself leaves overlaps in some layouts (generated
+ *                layout C3762: 320,1000,640,1200 over 0,0,1280,1024), and so does this code.
+ *    bit 2 set   overlaps are still removed, gaps are left.
  *
- *  Not covered by the 98 measurements so far (verify/k98alr.c records them; this code makes a reasoned choice):
- *  the rounding rule itself (every value 98 rounded lies exactly halfway between two grid lines, so rounding down,
- *  truncating and "nearest, ties down" all give 98's three answers; [snap] decides it), the grid origin (the primary
- *  rectangle was always at 0,0), the order of grid and attaching (either order gives the same 12 answers), whether
- *  the move is the smallest |dx| + |dy| or along one axis only (98 only ever moved along one axis),
- *  which rectangle of several moves, ties between equal moves, whether touching at a corner counts as attached
- *  (here it does, so a rectangle diagonally away moves until the corners meet), flags bits 2.. (ignored), empty
- *  rectangles (left alone), coordinates beyond 16 bits (kept), negative grid values (rounded the same way, ties
- *  towards minus infinity) and NULL / count 0 / a primary index outside the array / an unwritable array (FALSE,
- *  ERROR_INVALID_PARAMETER). On success the last error is left alone, as on 98.
+ *  Not decided by the measurements (this code's choice): rounding of the halved centers below zero (rounding
+ *  down and truncating both give 98's log), which pointers below 64 KB count as "nothing done" (NULL and 0x10 are
+ *  measured), the largest count 98 accepts (8 is measured; here the arranging stops at K95_ALR_MAX and larger
+ *  arrays are only put on the grid and moved to the origin), intermediate values beyond 16 bits while arranging,
+ *  and a loop limit for pushing (this code needs at most 5 pushes on the log's layouts; how many 98 makes is not
+ *  measured).
+ *  Known difference: two generated layouts of 4 rectangles (k98alr cases C4081.. and C4785.., 16 lines with all
+ *  primaries, flags 0 and 1) where 98 closes the gaps in an order this rule does not give.
  */
 
 #include "k95.h"
 #include <string.h>
 
-#define K95_ALR_GRID 8
-#define K95_ALR_MAX 64     /* more rectangles than any machine has monitors: the rest are only snapped */
+#define K95_ALR_MAX 64      /* more rectangles than any machine has monitors */
+#define K95_ALR_PUSHES 4096 /* loop limit for removing overlaps */
 
-static LONG alr_floor_div(LONG a, LONG b)
+typedef struct { LONG l, t, r, b; } ALRRECT;
+
+static LONG alr_floordiv(LONG a, LONG b)   /* b > 0 */
 {
 	LONG q = a / b;
-	if ((a % b) != 0 && ((a < 0) != (b < 0)))
+	if (a % b != 0 && a < 0)
 		q--;
 	return q;
 }
 
-/* nearest grid line relative to origin; exactly halfway goes to the lower line */
-static LONG alr_snap(LONG v, LONG origin)
+static LONG alr_s16(LONG v)
 {
-	return origin + alr_floor_div(v - origin + (K95_ALR_GRID / 2 - 1), K95_ALR_GRID) * K95_ALR_GRID;
+	return (LONG) (SHORT) (WORD) v;
 }
 
-static void alr_offset(RECT* r, LONG dx, LONG dy)
+static LONG alr_abs(LONG v)
 {
-	r->left += dx;
-	r->right += dx;
-	r->top += dy;
-	r->bottom += dy;
+	return v < 0 ? -v : v;
 }
 
-static BOOL alr_empty(const RECT* r)
+static void alr_offset(ALRRECT* r, LONG dx, LONG dy)
 {
-	return r->right <= r->left || r->bottom <= r->top;
+	r->l += dx;
+	r->r += dx;
+	r->t += dy;
+	r->b += dy;
 }
 
-static BOOL alr_overlap(const RECT* a, const RECT* b)
+static BOOL alr_overlap(const ALRRECT* a, const ALRRECT* b)
 {
-	return a->left < b->right && b->left < a->right && a->top < b->bottom && b->top < a->bottom;
+	return a->l < b->r && b->l < a->r && a->t < b->b && b->t < a->b;
 }
 
 /* gap between the projections on one axis (0 when they meet or overlap) */
@@ -79,132 +100,212 @@ static LONG alr_gap(LONG a0, LONG a1, LONG b0, LONG b1)
 	return 0;
 }
 
-static LONG alr_dist(const RECT* a, const RECT* b)
+/* centers in units of u pixels (8 while the grid is on) */
+static void alr_center(const ALRRECT* r, LONG u, LONG* x, LONG* y)
 {
-	return alr_gap(a->left, a->right, b->left, b->right) + alr_gap(a->top, a->bottom, b->top, b->bottom);
+	*x = alr_floordiv(alr_floordiv(r->l, u) + alr_floordiv(r->r, u), 2);
+	*y = alr_floordiv(alr_floordiv(r->t, u) + alr_floordiv(r->b, u), 2);
 }
 
-/* does r (not one of the placed rectangles) overlap or touch the placed ones? */
-static void alr_test(const RECT* r, const RECT* rects, const BYTE* placed, DWORD n, DWORD self, BOOL* over, BOOL* touch)
+static BOOL alr_inside(LONG x, LONG y, const ALRRECT* r, LONG u)
 {
+	return alr_floordiv(r->l, u) <= x && x <= alr_floordiv(r->r, u)
+		&& alr_floordiv(r->t, u) <= y && y <= alr_floordiv(r->b, u);
+}
+
+/* center of the bounding box of all rectangles */
+static void alr_bbcenter(const ALRRECT* a, DWORD n, LONG u, LONG* x, LONG* y)
+{
+	ALRRECT bb = a[0];
 	DWORD i;
-	*over = *touch = FALSE;
-	for (i = 0 ; i < n ; i++)
-		if (placed[i] == 1 && i != self)
-		{
-			if (alr_overlap(r, &rects[i]))
-				*over = TRUE;
-			else if (alr_dist(r, &rects[i]) == 0)
-				*touch = TRUE;
-		}
-}
-
-/* the smallest move of rects[self] that leaves it overlapping none of the placed rectangles and touching at least
- * one of them (an edge or a corner): its left edge stays or goes against a placed rectangle's left or right side,
- * the same for its top edge; the first candidate wins a tie (staying, then right/left, then below/above). Moving it
- * right of the rightmost placed rectangle, level with the primary, always qualifies. */
-static void alr_place(RECT* rects, const BYTE* placed, DWORD n, DWORD self, DWORD primary)
-{
-	RECT* r = &rects[self];
-	LONG w = r->right - r->left, h = r->bottom - r->top, xs[2 * K95_ALR_MAX + 1], ys[2 * K95_ALR_MAX + 1];
-	LONG bx = 0, by = 0, cost = -1, rightmost = rects[primary].right;
-	DWORD nx = 0, ny = 0, i, j;
-	xs[nx++] = r->left;
-	ys[ny++] = r->top;
-	for (i = 0 ; i < n ; i++)
-		if (placed[i] == 1 && i != self)
-		{
-			xs[nx++] = rects[i].right;
-			xs[nx++] = rects[i].left - w;
-			ys[ny++] = rects[i].bottom;
-			ys[ny++] = rects[i].top - h;
-			if (rects[i].right > rightmost)
-				rightmost = rects[i].right;
-		}
-	for (i = 0 ; i < nx ; i++)
-		for (j = 0 ; j < ny ; j++)
-		{
-			LONG dx = xs[i] - r->left, dy = ys[j] - r->top, c = (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
-			RECT t;
-			BOOL over, touch;
-			if (cost >= 0 && c >= cost)
-				continue;
-			t = *r;
-			alr_offset(&t, dx, dy);
-			alr_test(&t, rects, placed, n, self, &over, &touch);
-			if (!over && touch)
-			{
-				cost = c;
-				bx = dx;
-				by = dy;
-			}
-		}
-	if (cost < 0)
+	for (i = 1 ; i < n ; i++)
 	{
-		bx = rightmost - r->left;
-		by = rects[primary].top - r->top;
+		if (a[i].l < bb.l) bb.l = a[i].l;
+		if (a[i].t < bb.t) bb.t = a[i].t;
+		if (a[i].r > bb.r) bb.r = a[i].r;
+		if (a[i].b > bb.b) bb.b = a[i].b;
 	}
-	alr_offset(r, bx, by);
+	alr_center(&bb, u, x, y);
 }
 
-static void alr_arrange(RECT* rects, DWORD count, DWORD primary)
+/* push b out of a (they overlap); px, py: center of all; returns the axis (0 x, 1 y) */
+static int alr_push(const ALRRECT* a, ALRRECT* b, LONG px, LONG py, LONG u)
+{
+	LONG ax, ay, bx, by, dx, dy, sx, sy, mx, my;
+	BOOL deep, alongx;
+	alr_center(a, u, &ax, &ay);
+	alr_center(b, u, &bx, &by);
+	dx = bx - ax;
+	dy = by - ay;
+	deep = alr_inside(ax, ay, b, u) || alr_inside(bx, by, a, u);
+	sx = dx ? (dx > 0 ? 1 : -1) : (bx >= px ? 1 : -1);
+	sy = dy ? (dy > 0 ? 1 : -1) : (by >= py ? 1 : -1);
+	mx = sx > 0 ? a->r - b->l : b->r - a->l;
+	my = sy > 0 ? a->b - b->t : b->b - a->t;
+	alongx = deep ? alr_abs(dx) >= alr_abs(dy) : mx <= my;
+	if (alongx)
+		alr_offset(b, sx * mx, 0);
+	else
+		alr_offset(b, 0, sy * my);
+	return alongx ? 0 : 1;
+}
+
+static void alr_overlaps(ALRRECT* a, DWORD n, LONG u)
+{
+	DWORD k, i, j;
+	for (k = 0 ; k < K95_ALR_PUSHES ; k++)
+	{
+		BOOL found = FALSE;
+		for (i = 0 ; i < n && !found ; i++)
+			for (j = i + 1 ; j < n && !found ; j++)
+				if (alr_overlap(&a[i], &a[j]))
+				{
+					LONG px, py, ix, iy, jx, jy, di, dj;
+					ALRRECT nb = a[j];
+					int axis;
+					found = TRUE;
+					alr_bbcenter(a, n, u, &px, &py);
+					axis = alr_push(&a[i], &nb, px, py, u);
+					alr_center(&a[i], u, &ix, &iy);
+					alr_center(&a[j], u, &jx, &jy);
+					di = axis ? alr_abs(iy - py) : alr_abs(ix - px);
+					dj = axis ? alr_abs(jy - py) : alr_abs(jx - px);
+					if (di > dj)
+						alr_push(&a[j], &a[i], px, py, u);
+					else
+						a[j] = nb;
+				}
+		if (!found)
+			break;
+	}
+}
+
+/* move b straight (or diagonally) next to a */
+static void alr_close(const ALRRECT* a, ALRRECT* b)
+{
+	LONG dx = 0, dy = 0;
+	if (b->l > a->r)
+		dx = a->r - b->l;
+	else if (b->r < a->l)
+		dx = a->l - b->r;
+	if (b->t > a->b)
+		dy = a->b - b->t;
+	else if (b->b < a->t)
+		dy = a->t - b->b;
+	alr_offset(b, dx, dy);
+}
+
+static void alr_gaps(ALRRECT* a, DWORD n, LONG u)
 {
 	BYTE placed[K95_ALR_MAX];
-	DWORD n = count < K95_ALR_MAX ? count : K95_ALR_MAX, done, i, j;
+	DWORD order[K95_ALR_MAX], np = 1, s = 0, k, j;
+	LONG px, py, best = -1;
 	memset(placed, 0, sizeof(placed));
-	placed[primary] = 1;
-	for (done = 1 ; done < n ; done++)
+	alr_bbcenter(a, n, u, &px, &py);
+	for (k = 0 ; k < n ; k++)
 	{
-		DWORD best = n;
-		LONG bd = 0;
-		/* the unplaced rectangle nearest to the placed ones (lowest index on ties) */
-		for (i = 0 ; i < n ; i++)
+		LONG x, y, d;
+		alr_center(&a[k], u, &x, &y);
+		d = alr_abs(x - px) + alr_abs(y - py);
+		if (best < 0 || d < best)
 		{
-			LONG d = -1;
-			if (placed[i])
-				continue;
-			if (alr_empty(&rects[i]))
-			{
-				placed[i] = 2;      /* empty: left where it is, takes no part */
-				continue;
-			}
+			best = d;
+			s = k;
+		}
+	}
+	order[0] = s;
+	placed[s] = 1;
+	while (np < n)
+	{
+		DWORD bi = 0, bj = n;
+		int bkind = 0;
+		LONG bgap = 0;
+		for (k = 0 ; k < np ; k++)
+		{
+			DWORD i = order[k];
 			for (j = 0 ; j < n ; j++)
-				if (placed[j] == 1)
-				{
-					LONG dd = alr_dist(&rects[i], &rects[j]);
-					if (d < 0 || dd < d)
-						d = dd;
-				}
-			if (best == n || d < bd)
 			{
-				best = i;
-				bd = d;
+				LONG gx, gy;
+				int kind;
+				if (placed[j] || alr_overlap(&a[i], &a[j]))
+					continue;
+				gx = alr_gap(a[i].l, a[i].r, a[j].l, a[j].r);
+				gy = alr_gap(a[i].t, a[i].b, a[j].t, a[j].b);
+				if (!gx && !gy)
+					kind = 0;           /* touching */
+				else if ((a[i].l < a[j].r && a[j].l < a[i].r) || (a[i].t < a[j].b && a[j].t < a[i].b))
+					kind = 1;           /* facing: the x or the y ranges overlap */
+				else
+					kind = 2;
+				if (bj == n || kind < bkind || (kind == bkind && gx + gy < bgap))
+				{
+					bi = i;
+					bj = j;
+					bkind = kind;
+					bgap = gx + gy;
+				}
 			}
 		}
-		if (best == n)
+		if (bj == n)
 			break;
-		alr_place(rects, placed, n, best, primary);
-		placed[best] = 1;
+		if (bkind)
+			alr_close(&a[bi], &a[bj]);
+		placed[bj] = 1;
+		order[np++] = bj;
 	}
 }
 
 K95API("USER32", BOOL, AlignRects, 16, (LPRECT rects, DWORD count, DWORD primary, DWORD flags))
 {
-	DWORD i;
-	if (!rects || !count || primary >= count || count > 0x07ffffff || IsBadWritePtr(rects, count * sizeof(RECT)))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
+	ALRRECT a[K95_ALR_MAX];
+	DWORD i, n;
+	LONG u, dx, dy;
+	(void) primary;
+	if (!count)
 		return FALSE;
-	}
-	if (!(flags & 1))
-		for (i = 0 ; i < count ; i++)
-			if (i != primary)
+	if ((ULONG_PTR) rects < 0x10000)
+		return TRUE;
+	if (count > 0x07ffffff || IsBadWritePtr(rects, count * sizeof(RECT)))
+		return FALSE;
+	for (i = 0 ; i < count ; i += n)
+	{
+		DWORD k;
+		n = count - i < K95_ALR_MAX ? count - i : K95_ALR_MAX;
+		for (k = 0 ; k < n ; k++)
+		{
+			ALRRECT* r = &a[k];
+			r->l = alr_s16(rects[i + k].left);
+			r->t = alr_s16(rects[i + k].top);
+			r->r = alr_s16(rects[i + k].right);
+			r->b = alr_s16(rects[i + k].bottom);
+			if (!(flags & 1))
 			{
-				RECT* r = &rects[i];
-				alr_offset(r, alr_snap(r->left, rects[primary].left) - r->left,
-				           alr_snap(r->top, rects[primary].top) - r->top);
+				LONG l = alr_floordiv(r->l + 3, 8) * 8, t = alr_floordiv(r->t + 3, 8) * 8;
+				r->r = l + alr_floordiv(r->r - r->l, 8) * 8;
+				r->b = t + alr_floordiv(r->b - r->t, 8) * 8;
+				r->l = l;
+				r->t = t;
 			}
-	if (!(flags & 2) && primary < K95_ALR_MAX)
-		alr_arrange(rects, count, primary);
+		}
+		if (i == 0)
+		{
+			if (count <= K95_ALR_MAX && !(flags & 2))
+			{
+				u = (flags & 1) ? 1 : 8;
+				alr_overlaps(a, n, u);
+				if (!(flags & 4))
+					alr_gaps(a, n, u);
+			}
+			dx = -a[0].l;
+			dy = -a[0].t;
+		}
+		for (k = 0 ; k < n ; k++)
+		{
+			rects[i + k].left = alr_s16(a[k].l + dx);
+			rects[i + k].top = alr_s16(a[k].t + dy);
+			rects[i + k].right = alr_s16(a[k].r + dx);
+			rects[i + k].bottom = alr_s16(a[k].b + dy);
+		}
+	}
 	return TRUE;
 }
