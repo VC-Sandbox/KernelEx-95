@@ -23,7 +23,8 @@
  *  8x8 / whole-pattern offsets (98 fills the static control with the whole pattern aligned to the parent's client
  *  area: offset 20,20); then [invalid2] (ExtFloodFill fill types, the CreateBrushIndirect(NULL) brush drawn,
  *  FillRect with NULL / bad rectangles), [dib8brush] (the large pattern's 8x8 corner as DDB, packed DIB and DIB
- *  section brushes on the 8-bit target) and [diag] (the DC answers the old 8-bit expectation code relied on).
+ *  section brushes on the 8-bit target), [diag] (the DC answers the old 8-bit expectation code relied on) and
+ *  [invalid3] (what a new CreateCompatibleBitmap holds: [invalid] 31 fills from 1,1 of one).
  *  FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
  *  Usage: k98brush [log]       (default C:\K98BRUSH.LOG)
@@ -896,7 +897,8 @@ static void sec_window(void)
 /********************************* invalid arguments *********************************/
 
 #define NINV 39        /* [invalid]: 0..38 */
-#define NINV2 53       /* [invalid2] (logged last): 39..52 */
+#define NINV2 53       /* [invalid2]: 39..52 */
+#define NINV3 54       /* [invalid3] (logged last): 53 */
 
 static const char* volatile g_what = "?";   /* volatile: set before each call that may fault */
 static const char* g_inv_out;
@@ -1004,6 +1006,9 @@ static void inv_child(int n, const char* out)
 	case 50: g_what = "FillRect(NULL, NULL, solid brush)"; kind = 3; r = FillRect(NULL, NULL, (HBRUSH) GetStockObject(GRAY_BRUSH)); break;
 	case 51: g_what = "FillRect(dc, bad pointer, solid brush)"; kind = 3; r = FillRect(dc, (const RECT*) 0x10, (HBRUSH) GetStockObject(GRAY_BRUSH)); break;
 	case 52: g_what = "CreateBrushIndirect(bad pointer)"; r = (LONG_PTR) CreateBrushIndirect((const LOGBRUSH*) 0x10); break;
+	/* [invalid3]: 31 fills from 1,1 of a new 64x64 CreateCompatibleBitmap nothing else drew in (98 1, 95 0) while
+	 * 39-46 (the same fill on a BLACKNESS area) match: what is in such a new bitmap - pixels not black, 1,1's colour */
+	case 53: g_what = "new CreateCompatibleBitmap 64x64, pixels"; kind = 7; break;
 	}
 	if (kind == 5)
 	{
@@ -1050,6 +1055,15 @@ static void inv_child(int n, const char* out)
 						c++;
 			fprintf(o, " changed %d", c);
 		}
+	}
+	else if (kind == 7)
+	{
+		int x, y, c = 0;
+		for (y = 0 ; y < 64 ; y++)
+			for (x = 0 ; x < 64 ; x++)
+				if ((GetPixel(dc, x, y) & 0xffffff) != 0)
+					c++;
+		fprintf(o, "%-46s not black %d at 1,1 %06lx", g_what, c, GetPixel(dc, 1, 1) & 0xffffff);
 	}
 	else if (kind == 5 || kind == 6)
 	{
@@ -1410,6 +1424,7 @@ int main(int argc, char** argv)
 	sec_invalid_range("[invalid2]", NINV, NINV2);
 	sec_dib8brush();
 	sec_diag();
+	sec_invalid_range("[invalid3]", NINV2, NINV3);
 	LOG("done\n");
 	fclose(g);
 	return 0;

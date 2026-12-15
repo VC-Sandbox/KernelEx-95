@@ -82,6 +82,8 @@ PGDIOBJ16 GetGDIObjectPtr( HGDIOBJ hgdiobj )
 	}
 }
 
+#define K95_ASK_GDI32 ((DWORD) -1)
+
 static DWORD SwitchGDIObjectType( PGDIOBJ16 obj )
 {
 	__try
@@ -103,6 +105,10 @@ static DWORD SwitchGDIObjectType( PGDIOBJ16 obj )
 			case GDI_TYPE_DC:
 			{
 				PDCOBJ dcobj = (PDCOBJ)obj;
+				//win95 port: enhmetadc (+106h) and dcFlags (+0Eh) are 98's 16-bit DC layout; on 95 a memory
+				//DC with a DIB section selected came out OBJ_ENHMETADC (12) where 98 answers OBJ_MEMDC
+				//(verify/k98brush.c [diag]). 95: GetObjectType_fix asks 95's own GDI32 instead
+				if ( k95_is_win95() ) return K95_ASK_GDI32;
 				if ( dcobj->enhmetadc ) return OBJ_ENHMETADC;
 				if ( dcobj->dcFlags & 1 ) return OBJ_MEMDC;
 				//fall down
@@ -137,6 +143,8 @@ DWORD WINAPI GetObjectType_fix( HGDIOBJ hgdiobj )
 		if ( obj )
 			result = SwitchGDIObjectType( obj );
 		ReleaseWin16Lock();
+		if ( result == K95_ASK_GDI32 )
+			result = GetObjectType(hgdiobj); //win95 port: a DC (see SwitchGDIObjectType)
 		if ( !obj )  //still, can be metafile selector
 		{
 			WORD wHandle = (WORD)hgdiobj;

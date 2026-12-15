@@ -185,14 +185,15 @@ On 95 KernelEx now:
 * makes the brush for every bitmap 98 accepts: CreatePatternBrush, CreateDIBPatternBrush, CreateDIBPatternBrushPt and
   CreateBrushIndirect (BS_PATTERN, BS_DIBPATTERN, BS_DIBPATTERNPT) first ask 95; when 95 refuses (DIB sections, large
   packed DIBs) the handle the program gets is a real 95 brush made from an 8x8 copy of the top-left corner - or, for
-  a DIB section that fits 8x8 or has a side below 8 pixels, from a DDB copy of the whole of it, so 95 answers as for
-  a DDB of that size (3x5, 16x5, 64x3: white, as 98). That real brush is what every fill call but FillRect and PatBlt
+  a DIB section that fits 8x8 or has a side below 8 pixels, from a copy of the whole of it, so 95 answers as for
+  a packed DIB of that size (3x5, 16x5, 64x3: white, as 98). For DIB sections that copy is a 32-bit packed DIB
+  (CreateDIBPatternBrushPt; a DDB copy only if 95 refuses it), for packed DIBs a packed DIB of their own format. That real brush is what every fill call but FillRect and PatBlt
   draws, as on 98. For every pattern larger than 8x8 with both sides at least 8 (and every such DIB section) KernelEx keeps its own copy of the whole pattern (repeated to at
   least 256x256 pixels; DDBs as a DDB of the same kind - monochrome stays monochrome - DIBs as a 32-bit DIB section,
   DIB_PAL_COLORS patterns as the packed DIB, drawn against the target DC's palette at each fill), so the program may
   delete its bitmap or free its DIB at once, as on 98. The last error is left as 95's call leaves it.
   CreateBrushIndirect(BS_DIBPATTERNPT and BS_DIBPATTERN) with a colour use above DIB_PAL_COLORS answers NULL (98,
-  measured with 2; 95 made a brush); CreateBrushIndirect(NULL) a brush of style 0x1000 (below);
+  measured with 2; 95 made a brush); CreateBrushIndirect(NULL or an unreadable pointer) a black solid brush (below);
 * draws the whole pattern in USER32 FillRect and GDI32 PatBlt (every ROP that uses the pattern and no source:
   PATCOPY, PATINVERT, DPa, Pn, ...): the copy is tiled with BitBlt (the ROP made the matching source ROP), clipped by
   the DC's clip region, aligned to the DC's current brush origin (SetBrushOrgEx, device units; 98 honours it here even
@@ -202,7 +203,8 @@ On 95 KernelEx now:
   build are gone: those calls are 95's own again;
 * DeleteObject frees the copy (a brush deleted elsewhere, e.g. by UnregisterClass inside 16-bit USER, is noticed
   through the GDI object's serial number when the handle comes back); GetObject (A and W) answers 95's LOGBRUSH, with
-  lbHatch naming the program's bitmap / DIB where 95 would name KernelEx's copy;
+  lbHatch naming the program's bitmap / DIB where 95 would name KernelEx's copy; for a DIB section's brush (95's is a
+  DIB pattern brush) it answers BS_PATTERN, colour 0, the DIB section, as 98 (measured: style 3, colour 0, =app);
 * DefWindowProcA/W answer WM_ERASEBKGND for a window whose class background is such a brush: the client area is
   filled with the whole pattern (as FillRect does) and 1 returned. A class registered by RegisterClassW with
   DefWindowProcW as its procedure got USER's own DefWindowProcA (`User32/thuni_layer.c` turns DefWindowProcW into
@@ -263,6 +265,55 @@ style 0x1000. Wine (`tools/k95brushtest.c`, its 95 simulation now answers NULL f
 the new probe through: dib8 lines as 98, [dib8brush] all f15632b2 (wine matches colours one way only), [diag]
 10 / =selected / 84. Open question kept: a Rectangle/Ellipse/... with such a brush inside a BeginPath/EndPath
 bracket is no longer special (95's own call).
+Measured with the 759-line probe (stock 98 SE and 95 with the gaps-integ 91ed260 build, the same EXE; 20 lines
+differed after the version line). What they showed and what changed this round:
+* **[dib8brush] settles the dib8 colours** (measured on 95): the 8x8 corner of the large pattern as a 32-bit or
+  24-bit packed DIB brush (95's own CreateDIBPatternBrushPt) gives exactly 98's checksums on the 8-bit DIB target
+  (f15632b2 Rectangle, 6e0b82e1 Ellipse - 98 maps the pattern through the target's colour table); the same corner as
+  KernelEx's brush of an 8x8 32-bit or 24-bit DIB section (then a screen-depth DDB copy) gives other colours. Now the
+  real brush of every DIB section is 95's brush of a 32-bit packed DIB copy (its 8x8 corner, or all of it when it fits
+  8x8 or a side is below 8; a DDB copy only if 95 refuses the packed DIB). Expected (reasoned from that measurement,
+  not run yet): the 4 "dib8 dibsec753" shape lines (Rectangle, Ellipse, FillRgn, ExtFloodFill) and the 4 dibsec32 /
+  dibsec24 [dib8brush] lines as 98. On 32-bit targets and the 32-bit screen the colours cannot change (32-bit pixels
+  either way); the thin sizes stay white (95's 32-bit packed 16x5, 5x16, 64x3, 4x4, 8x4 brushes fill white in
+  [small], measured, as the DIB sections do). GetObject of such a brush now answers BS_PATTERN, colour 0, the DIB
+  section, field by field as far as 95 wrote (a 4-byte buffer: the style only - [invalid] 24 expects 03), since 95
+  answers style 5 for its DIB pattern brushes (measured, packedpt lines). Wine (`tools/k95brushtest.c`): all
+  [dib8brush] lines f15632b2 / 7702fa16 (wine's own colours), dibsection lines "hatch =app" now (before: "other").
+* **dib8 ddb32 8x8** (2 lines): KernelEx does nothing for a DDB that fits 8x8 (95's own CreatePatternBrush brush,
+  returned as it is), so this is 95's own 16-bit GDI realizing a 32-bit DDB brush for an 8-bit DIB in other colours
+  than 98's. 98's DDB sums (87a42156 / 8a0f9676) also differ from 98's packed and DIB-section sums, so 98's rule for
+  DDB brushes is not "the target's colour table" either; not changed (documented, 95's own GDI).
+* **[diag] GetObjectType(memory DC with an 8-bit DIB section) = 12** (OBJ_ENHMETADC) on 95, 10 (OBJ_MEMDC) on 98.
+  The probe asks GetObjectType of the memory DC the 8-bit DIB section is selected into. Programs on 95 get KernelEx's
+  `GetObjectType_fix` (Gdi32/GdiObjects.c, all systems): it reads the 16-bit DC object at 98's offsets (enhmetadc
+  +106h, dcFlags +0Eh) and answers OBJ_ENHMETADC whenever the word at +106h is nonzero - the only way it returns 12
+  for a DC. 95's own GDI32 answer is not 12: KernelEx's FillRect pattern path asks 95's GetObjectType (dc_ok) for the
+  same DC and drew the whole pattern there (the dib8 FillRect lines match 98, measured). So the 12 is KernelEx's, from
+  98's DC layout on 95's GDI. Now on 95 GetObjectType_fix answers every 16-bit DC object (GDI_TYPE_DC) with 95's own
+  GDI32 GetObjectType (other object types keep the fast path; 98/ME unchanged). Expected: 10 (reasoned: 95's
+  GetObjectType knows memory DCs; if it answered OBJ_DC the line shows 1). Every other GetObjectType in KernelEx:
+  k95_brush.c (3) and k95_stubs98.c (1) call 95's GDI32 directly; unigdi32.c (GetObjectW) uses GetObjectType_fix and
+  gets the fix. Open lead, not measured: Gdi32/TextOut.c (SetWorldTransform_NT, GetTextMetricsA_NT, ExtTextOutW_new)
+  reads and writes the DC's map mode and extents at 98's offsets (+84h..+94h) on 95 too; the nonzero +106h word shows
+  95's DC layout differs from 98's somewhere, so these deserve a probe.
+* **[invalid]**: 49 FillRect(dc, NULL, NULL brush) and 51 FillRect(dc, 0x10, stock brush): 98 nonzero, 95 0 - FillRect
+  now answers 1 without drawing for a NULL or unreadable (IsBadReadPtr) rectangle and a display, memory or metafile
+  DC, whatever the brush (a NULL DC: 0, as both - 50); whether 98 draws anything for 0x10 is not measured (there is no
+  rectangle to draw). 52 CreateBrushIndirect(0x10): 98 a brush, 95 NULL - an unreadable LOGBRUSH is now answered as NULL
+  is (reasoned: the same brush). 34 CreateBrushIndirect(NULL)'s LOGBRUSH: 98 answered style 4096 in the previous run (r6b) and 0 in this one
+  (r7), colour 0 and hatch 0 both times - the style is whatever was in memory, so no fixed answer matches every run;
+  the brush draws black on 98 and on 95 ([invalid2] 47, measured, equal). Now KernelEx makes a black BS_SOLID brush
+  (style 0, as 98's last run; black, as 98 draws). 31 ExtFloodFill(type 5) with the pattern brush: 98 1, 95 0, while
+  the same fill on a BLACKNESS area matches ([invalid2] 39-46: type 5 is a surface fill on both, solid and pattern).
+  31 fills from 1,1 of a new 64x64 CreateCompatibleBitmap nothing drew in, so the difference is most likely what a new
+  bitmap holds (98 black, 95 not) - reasoned; the new [invalid3] 53 logs the new bitmap's pixels. Not changed.
+* **WM_CTLCOLORSTATIC** (4 lines: [window] packed37x29 and [window2] dibsec753, ddb64, packed37x29): 95 paints the
+  static control inside 16-bit USER with its 8x8 brush; 98 the whole pattern. Not matchable without patching USER.EXE
+  or taking over the control's painting; documented only.
+Expected against 98 SE with this build (reasoned, not run): 7 of the 759 lines differ - the 2 ddb32 8x8 lines (95's
+GDI), [invalid] 31, the 4 WM_CTLCOLORSTATIC lines - plus 34 when 98's junk style is not 0, plus whatever [invalid3]
+53 shows.
 
 **UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
 KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the
