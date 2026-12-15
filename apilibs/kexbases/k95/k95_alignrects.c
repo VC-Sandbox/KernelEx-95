@@ -45,7 +45,8 @@
  *  down and truncating both give 98's log), which pointers below 64 KB count as "nothing done" (NULL and 0x10 are
  *  measured), the largest count 98 accepts (8 is measured; here the arranging stops at K95_ALR_MAX and larger
  *  arrays are only put on the grid and moved to the origin), intermediate values beyond 16 bits while arranging,
- *  and a loop limit for pushing (98 never needed more than 5 pushes in the log).
+ *  and a loop limit for pushing (this code needs at most 5 pushes on the log's layouts; how many 98 makes is not
+ *  measured).
  *  Known difference: two generated layouts of 4 rectangles (k98alr cases C4081.. and C4785.., 16 lines with all
  *  primaries, flags 0 and 1) where 98 closes the gaps in an order this rule does not give.
  */

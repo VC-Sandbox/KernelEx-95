@@ -359,8 +359,8 @@ Not possible on 95:
   not give - not explained. Still this code's choice, not measured: halving of negative center sums (rounding
   down and truncating both give 98's log), which pointers below 64 KB mean "nothing done" (NULL and 0x10 measured),
   the largest count 98 arranges (8 measured; here more than 64 rectangles are only put on the grid and moved to the
-  origin), intermediate values beyond 16 bits while arranging, and a loop limit for pushing (98 needed at most 5
-  pushes in the log). The 95 log of the old code (round 4) differed in 3300 lines; the new code has not run on 95
+  origin), intermediate values beyond 16 bits while arranging, and a loop limit for pushing (this code needs at most
+  5 pushes on the log's layouts; how many 98 makes is not measured). The 95 log of the old code (round 4) differed in 3300 lines; the new code has not run on 95
   yet.
 - **ImageList_SetFlags** (COMCTL32 5.80) - changing the colour depth of an existing image list means rebuilding
   COMCTL32 4.70's internal bitmaps behind the same HIMAGELIST, whose layout is private to that version. As with
