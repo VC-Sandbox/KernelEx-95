@@ -591,6 +591,10 @@ then cannot register ffdshow.ax (RegSvr32 exit code 3) and stops in silent mode;
 it installs in its Windows XP mode as on 98, and its Codec Tweak Tool and Media Player Classic HC open. Real Alternative
 2.0.1's setup stopped at a typed default registry value, which is now emulated (above; not yet retested with that
 setup).
+Two more differences come from files Windows 98 SE ships and Windows 95 does not, and KernelEx does not add them:
+the Tahoma font (ArtWeaver 0.5 warns that it is missing; Microsoft's font) and nothing else of note for CD writing -
+ASPI is the same: Windows 95's own WNASPI32.DLL (1996) has the same three exports as 98 SE's and finds the same CD
+drives (a probe of GetASPI32SupportInfo and SC_GET_DEV_TYPE gave identical answers on both).
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
@@ -727,7 +731,9 @@ Windows 98 SE: the same results. With a DOS box doing x87 work and a second test
 wrong value; 10 minutes: 7.5 million SSE and 2.6 million x87 checks, 11 million in the DOS box, all correct. A
 test build of the VxD that enables SSE without switching the registers makes ksse fail (230 976 of 271 230 checks
 wrong) - the test sees what the VxD prevents. Not tested: APM suspend/resume (if a BIOS clears CR4.OSFXSR, the VxD
-sets it again at the next thread switch).
+sets it again at the next thread switch). A virtual machine cannot show it: QEMU's BIOS does not power the CPU down
+on an APM suspend, and clearing CR4 through QEMU's debugger stub under KVM does not reach the virtual CPU (the VxD
+counted no repair).
 
 Install: copy SSE95.VXD to `C:\WINDOWS\KERNELEX` and import `sse95/sse95.reg` (StaticVxD key), then restart;
 deleting the key turns it off.
