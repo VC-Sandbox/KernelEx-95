@@ -402,11 +402,24 @@ static void test_alloc_kinds(void)
 				MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
 		if (u)
 		{
+			MEMORY_BASIC_INFORMATION m;
+			BYTE *first = NULL, *last = NULL, *a;
 			VAL("returned address: boundary%+ld", (long) (u - p));
-			p[0x13000] = 1;                                              /* page 19, the last one */
-			p[0x3800] = 1;                                               /* page 3, the first committed one */
-			gww("pages 3 and 19 written, whole reservation", 0, p, p, 0x14000, MAXADDR);
-			gww("pages 19 only", 0, p, p + 0x13000, 0x1000, MAXADDR);
+			/* which pages are committed depends on how the system rounds the request: write only committed ones */
+			for (a = p; a < p + 0x14000; a += 0x1000)
+				if (VirtualQuery(a, &m, sizeof m) && m.State == MEM_COMMIT)
+				{
+					if (!first) first = a;
+					last = a;
+				}
+			VAL("committed pages: %ld..%ld", first ? (long) ((first - p) >> 12) : -1L, last ? (long) ((last - p) >> 12) : -1L);
+			if (first && last)
+			{
+				*last = 1;
+				*first = 1;
+				gww("first and last committed page written, whole reservation", 0, p, p, 0x14000, MAXADDR);
+				gww("last committed page only", 0, p, last, 0x1000, MAXADDR);
+			}
 			VAL("release at the boundary = %d", VirtualFree(p, 0, MEM_RELEASE));
 		}
 	}
