@@ -693,10 +693,19 @@ int section_index(inf_file* f, const char* name)
 X95 BOOL WINAPI x95_SetupFindFirstLineA(HINF InfHandle, PCSTR Section, PCSTR Key, PINFCONTEXT Context)
 {
 	inf_file* f = to_inf(InfHandle);
-	if (!f || !Context)
+	INFCONTEXT c;
+	if (!f)
 	{
-		SetLastError(f ? ERROR_INVALID_PARAMETER : ERROR_INVALID_HANDLE);     /* as Windows 98 SE */
+		SetLastError(ERROR_INVALID_HANDLE);     /* as Windows 98 SE */
 		return FALSE;
+	}
+	/* Windows 98 SE (measured): a found line with a NULL context is TRUE with NO_ERROR, nothing written */
+	if (!Context)
+	{
+		if (!find_line(f, section_index(f, Section), 0, Key, &c))
+			return FALSE;
+		SetLastError(NO_ERROR);
+		return TRUE;
 	}
 	return find_line(f, section_index(f, Section), 0, Key, Context);
 }
@@ -783,12 +792,18 @@ X95 LONG WINAPI x95_SetupGetLineCountA(HINF InfHandle, PCSTR Section)
 	return f->sec[s].n;
 }
 
+/* a context that names no open INF (NULL among them): ERROR_INVALID_HANDLE (Windows 98 SE, measured with NULL) */
+static BOOL ctx_inf_ok(PINFCONTEXT c)
+{
+	return c && to_inf(c->CurrentInf);
+}
+
 X95 DWORD WINAPI x95_SetupGetFieldCount(PINFCONTEXT Context)
 {
 	inf_line* l = ctx_line(Context);
 	if (!l)
 	{
-		SetLastError(ERROR_INVALID_PARAMETER);
+		SetLastError(ctx_inf_ok(Context) ? ERROR_INVALID_PARAMETER : ERROR_INVALID_HANDLE);
 		return 0;
 	}
 	return l->nfields;
@@ -808,10 +823,8 @@ X95 BOOL WINAPI x95_SetupGetStringFieldA(PINFCONTEXT Context, DWORD FieldIndex, 
 	const char* s = l ? line_field(l, FieldIndex) : NULL;
 	if (!s)
 	{
-		/* a field past the end: FALSE with NO_ERROR (Windows 98 SE, measured); no context: no error code set (wine's
-		   two version settings disagree on 98 SE's answer, so left as it was) */
-		if (l)
-			SetLastError(NO_ERROR);
+		/* a field past the end and no context: FALSE with NO_ERROR (Windows 98 SE, measured) */
+		SetLastError(NO_ERROR);
 		return FALSE;
 	}
 	return outq_a(s, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
@@ -825,7 +838,7 @@ X95 BOOL WINAPI x95_SetupGetIntField(PINFCONTEXT Context, DWORD FieldIndex, PINT
 	long v;
 	if (!s || !IntegerValue)
 	{
-		SetLastError(ERROR_INVALID_PARAMETER);
+		SetLastError(l || ctx_inf_ok(Context) ? ERROR_INVALID_PARAMETER : ERROR_INVALID_HANDLE);
 		return FALSE;
 	}
 	/* decimal, or hex with 0x: "077" is 77 (as Windows 98) */

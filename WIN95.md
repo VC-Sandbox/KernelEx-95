@@ -641,7 +641,8 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     parameters, the selected device, SetupDiSetDeviceRegistryProperty (Windows 9x form: ID lists comma-separated),
     SetupDiCreateDevRegKey (device key, or a new Services\Class\<class>\NNNN driver key; an INF section's
     AddReg/DelReg with HKR = the key), hardware profiles (IDConfigDB FriendlyName<NNNN>), SetupDiInstallClass
-    ([ClassInstall], else [ClassInstall32], into Services\Class\<name>), SetupDiGetINFClass; device interface
+    ([ClassInstall32], else [ClassInstall], into Services\Class\<name>; Services\Class\<ClassGUID> made too, empty -
+    see the round-10 notes below), SetupDiGetINFClass; device interface
     functions find none (ERROR_NO_MORE_ITEMS, ERROR_NO_SUCH_DEVICE_INTERFACE). (SetupDiGetClassDevsEx cannot add to
     a set on 98 SE: it has no such parameter.) Not measured against 98 SE (its device functions need its own
     CFGMGR32 and Configuration Manager);
@@ -656,14 +657,14 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     DelReg, UpdateInis, RegisterDlls, UnregisterDlls), SetupInstallFilesFromInfSection, SetupInstallFile(Ex),
     InstallHinfSection, SetupInstallServicesFromInfSection (a section with a valid AddService line or a DelService
     line fails with ERROR_CALL_NOT_IMPLEMENTED: 9x has no service manager), SetupPromptReboot, disk space lists, source lists,
-    SetupOpenLog/SetupLogError, SetupOpenMasterInf, IsUserAdmin/DoesUserHavePrivilege (TRUE), MyMalloc/MyFree/
+    SetupOpenLog/SetupLogError, SetupOpenMasterInf, IsUserAdmin (FALSE, see round 10)/DoesUserHavePrivilege (TRUE), MyMalloc/MyFree/
     MyRealloc. Measured against 98 SE and matched: the error codes for NULL handles where both of wine's
     version settings agree (SetupGetLineText, SetupFindFirstLine with no context, SetupGetSourceFileLocation/Info,
     SetupQueueCopy/CopySection/ScanFileQueue, SetupInstallServicesFromInfSection), SetupInstallFromInfSection
     succeeding with nothing to do (no flags, a NULL INF, a missing section), SetupSetSourceList (one of
     SRCLIST_SYSTEM/USER/TEMPORARY needed), SetupCreateDiskSpaceList (any flags), SetupLogError without a log (no
-    error code), SetupDiGetActualSectionToInstall (9x: no .NT decorations, the INF not looked at, NULL name "",
-    NULL buffer gives the size). Where the two settings disagree (SetupGetFieldCount, SetupGetStringField,
+    error code), SetupDiGetActualSectionToInstall (9x: no .NT decorations, the INF not looked at, NULL buffer
+    gives the size; a NULL name: see round 10). Where the two settings disagree (SetupGetFieldCount, SetupGetStringField,
     SetupGetIntField, SetupGetTargetPath and SetupOpenAppendInfFile with NULL) nothing was changed;
   - INF styles, syntax, sources and size requests (found in a second review, measured the same way with both of
     wine's version settings agreeing, `verify/k98dev.c` [INF styles, syntax, sources, NULL buffers]; were wrong
@@ -690,10 +691,11 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     it was by SetupGetLineText with a context, SetupGetMultiSzField, SetupGetBinaryField,
     SetupQueryInfFileInformation, SetupGetInfFileList, SetupGetInfInformation);
   - file logs (were stubs): SetupInitializeFileLog, SetupLogFile, SetupQueryFileLog, SetupRemoveFileLogEntry,
-    SetupTerminateFileLog. The log is an INI file written as 98 SE writes it - `target=source,checksum,,tag,
+    SetupTerminateFileLog. The log is an INI-style file written as 98 SE writes it - `target=source,checksum,,tag,
     "description"` (checksum in lower-case hex, OtherInfo dropped) - and read back as 98 SE reads it (field n of
     the value, quotes kept, a blank ends the value: so DiskTagfile comes back empty, DiskDescription gives the tag,
-    OtherInfo the quoted description). The system log is <Windows>\repair\setup.log;
+    OtherInfo the quoted description). The system log is <Windows>\repair\setup.log. Since round 10 this DLL
+    writes the file itself (no profile functions; details there);
   - SetupCopyOEMInf (was a stub): <Windows>\INF\oem<n>.inf, an existing copy with the same contents used again,
     else the first free number; no media information added; SP_COPY_NOOVERWRITE with a copy there is
     ERROR_FILE_EXISTS; *DestinationInfFileNameComponent left untouched (all as 98 SE). 98 SE also writes a
@@ -730,7 +732,7 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     (6) SetupDiGetClassDescription(Ex) with no class succeeds (what it returns is not known yet: the root class
     key's default value here, "" without one; the probe prints it now). (7) SetupDiOpenDeviceInfo with NULL or
     "": ERROR_CLASS_MISMATCH in a set of a class. (8) SetupDiSetDeviceInstallParams refuses DI_NOVCP without a
-    FileQueue (FALSE; the last error is left - the old probe line showed a stale 0; the probe sets 0xdead now).
+    FileQueue (FALSE; error code: see (17)).
     (9) SetupDiCreateDeviceInfo: DICD_GENERATE_ID fails with ERROR_INVALID_DATA, measured with "K98DEVTEST" and
     with "BAD\NAME" (98 SE leaves an empty Enum\ROOT\<name> key behind, which its Plug and Play then offered to the
     Add New Hardware wizard - not copied); the ID of an existing (started) device is accepted (98 SE then removed
@@ -752,6 +754,41 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     ERROR_INVALID_PARAMETER, a missing one or one without ServiceType/StartType/ErrorControl/ServiceBinary -
     ERROR_BAD_SERVICE_INSTALLSECT (only a section with none of them was measured). (16) Disk space lists name
     drives in lower case ("c:", wine).
+    Round 10 (2026-12-15, second real-system run of the same probe, `K98DEV_r9.EXE` at 22e6a49: 98 SE reached END,
+    754 lines; 95 + KernelEx-95 764 lines). Followed: (17) SetupDiSetDeviceInstallParams refuses DI_NOVCP without a
+    queue with the error code cleared (0; corrects (8)). (18) IsUserAdmin answers 0 on 98 SE. Whether that is
+    general: the same 98 SE SETUPAPI answers 1 under wine (NT-style token functions), 0 on the real 98 SE, where
+    the token functions do not work on any 9x system; so the answer follows the 9x security functions, not a
+    setting of the measured machine (reasoned from these two runs, no disassembly). Now FALSE here. (19)
+    SetupDiInstallClass with both [ClassInstall] and [ClassInstall32] installs [ClassInstall32], and the key
+    Services\Class\<ClassGUID> is there afterwards (its contents were not measured: made empty here; an INF with
+    only [ClassInstall] still installs that one - not measured). (20) A NULL context: SetupGetFieldCount and
+    SetupGetIntField ERROR_INVALID_HANDLE, SetupGetStringField FALSE with NO_ERROR (also used for a context whose
+    INF is not open: reasoned); SetupFindFirstLine with a NULL context succeeds (TRUE, NO_ERROR) when the line is
+    there, nothing written. (21) SetupQueueCopy and SetupQueueCopySection (section there) with a NULL queue:
+    ERROR_NOT_ENOUGH_MEMORY; SetupCloseFileQueue clears the error code. (22) SetupDiGetActualSectionToInstall with a
+    NULL name succeeds with a required size of 4 (a smaller buffer fails with ERROR_INSUFFICIENT_BUFFER); 98 SE
+    then copies 3 characters of no meaning, here an empty string; the probe no longer prints that buffer. The same
+    98 SE DLL under wine answers 1 (an empty name), so the 4 is likely the length of whatever is at address 0 (on
+    9x the VM's low memory is readable) and may differ between machines - not proven; 4 is copied as measured. (23)
+    File logs: SetupQueryFileLog of an entry that is not there (or of a NULL handle) is ERROR_FILE_NOT_FOUND - the
+    old code used GetPrivateProfileString with a "\x01" default, which 95 answered with something else (so it
+    "found" every entry); SetupTerminateFileLog(NULL) is TRUE with NO_ERROR. The file's text: CR LF lines, an
+    empty line before every section after the first (98 SE's file is 178 bytes: the 7 shown lines = 176 + one
+    empty line), a target logged again keeps the first spelling of its key. When it is written: on 98 SE the file
+    read while the log is still open shows every SetupLogFile entry, but not the removals made after them
+    (SetupRemoveFileLogEntry of a.txt and of [T], a NULL target for [S]); the log is now read into the handle when
+    opened and written by SetupLogFile with a target and, when changes are left, by SetupTerminateFileLog (whether
+    98 SE writes the removals at the end could not be seen: the probe empties the file next). 95's own profile
+    functions had left the file as 66 bytes of zeros at that point. The probe's first file dump (taken right after
+    the SetupLogFile calls) is no longer printed: on 98 SE it read 66 bytes of uninitialised disk data. (24)
+    pSetupMakeSurePathExists(NULL) leaves the error code; pSetupGetField with a NULL context returns a pointer that
+    is not NULL with the error code untouched (98 SE's points to no INF text; here ""), and the probe prints only
+    "nonzero" for it. Left: the two steps where 98 SE blocks (SetupInstallFromInfSectionA with the default
+    callback, and the SetupCopyOEMInf part after its 7th line - both TIMEOUT on 98 SE, while 95 goes on: kept, not
+    copied); the empty Enum\ROOT\K98DEVTEST key of (9). This round was built and checked on the build machine
+    only: the probe under wine with this DLL (xvfb) gives every line above as 98 SE answered (DI_NOVCP shows 87
+    and SetupInitializeFileLog(existing) b7 under wine, for 98 SE's own DLL as well: wine effects); no VM run yet.
     Machine state, not differences: the device tree and counts, the spelling of the System class key (98 SE
     answered "SYSTEM" for the System class: the probe now prints the Services\Class key's own spelling, which this
     DLL returns), the setup source path behind directory ID 1. Kept different on purpose: a NULL callback for
@@ -759,10 +796,9 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
     98 SE crashes on a NULL queue in SetupQueueDelete/Rename/DeleteSection, SetupCommitFileQueue and
     SetupCloseFileQueue (these fail cleanly here); the empty key and the device removal of (9). Not followed yet,
     seen only under wine, waiting for the next 98 SE run: SetupInstallFile without an INF (wine: ERROR_FILE_NOT_FOUND
-    for a plain file, ERROR_LINE_NOT_FOUND for B.TXT with only B.TX_ there), SetupDiInstallClass and
-    SetupDiOpenDeviceInterface (wine answers depend on aux95 CFGMGR32 under it), the NULL-context error codes of
-    SetupGetFieldCount/StringField/IntField, the number of oem<n>.inf files left by the SetupCopyOEMInf part (wine:
-    one of the two is gone at the end; not reproduced with the same calls alone).
+    for a plain file, ERROR_LINE_NOT_FOUND for B.TXT with only B.TX_ there), SetupDiOpenDeviceInterface (wine
+    answers depend on aux95 CFGMGR32 under it), the number of oem<n>.inf files left by the SetupCopyOEMInf part
+    (wine: one of the two is gone at the end; not reproduced with the same calls alone; 98 SE blocked before it).
   Still stubs (ERROR_CALL_NOT_IMPLEMENTED): driver lists and driver selection (SetupDiBuildDriverInfoList & co.,
   no INF search), SetupDiCallClassInstaller and the class installer/wizard/property sheet functions, class icons
   and image lists (98 SE's come from its own resources), removing/changing devices (SetupDiRemoveDevice,

@@ -18,9 +18,11 @@ HKEY WINAPI x95_SetupDiCreateDevRegKeyA(HDEVINFO h, PSP_DEVINFO_DATA d, DWORD Sc
 /******************************** small exports ********************************/
 
 /* Windows 9x has no users with fewer rights: everyone may install */
+/* Windows 98 SE answers 0 (measured on a real system); the same SETUPAPI under wine's NT-style security answers 1, so
+   the answer follows the system's security functions, which Windows 9x does not have, not a setting of the machine */
 X95 BOOL WINAPI x95_IsUserAdmin(void)
 {
-	return TRUE;
+	return FALSE;
 }
 
 X95 BOOL WINAPI x95_DoesUserHavePrivilege(PCSTR PrivilegeName)
@@ -114,6 +116,7 @@ X95 BOOL WINAPI x95_SetupCloseFileQueue(HSPFILEQ QueueHandle)
 	xfree(q->ops);
 	q->magic = 0;
 	xfree(q);
+	SetLastError(NO_ERROR);         /* Windows 98 SE (measured) */
 	return TRUE;
 }
 
@@ -153,7 +156,7 @@ X95 BOOL WINAPI x95_SetupQueueCopyA(HSPFILEQ QueueHandle, PCSTR SourceRootPath, 
 	fqueue* q = to_queue(QueueHandle);
 	if (!q)
 	{
-		SetLastError(QueueHandle ? ERROR_INVALID_HANDLE : ERROR_INVALID_PARAMETER);    /* NULL: as Windows 98 SE */
+		SetLastError(QueueHandle ? ERROR_INVALID_HANDLE : ERROR_NOT_ENOUGH_MEMORY);    /* NULL: as Windows 98 SE */
 		return FALSE;
 	}
 	if (!SourceRootPath || !SourceFilename || !TargetDirectory)
@@ -257,8 +260,8 @@ X95 BOOL WINAPI x95_SetupQueueCopySectionA(HSPFILEQ QueueHandle, PCSTR SourceRoo
 	fqueue* q = to_queue(QueueHandle);
 	inf_file* f = to_inf(InfHandle);
 	inf_file* l = ListInfHandle ? to_inf(ListInfHandle) : f;
-	/* Windows 98 SE (measured): a missing section first, then a NULL queue (ERROR_INVALID_PARAMETER); a NULL INF
-	   has no such section */
+	/* Windows 98 SE (measured): a missing section first, then a NULL queue (ERROR_NOT_ENOUGH_MEMORY, as for
+	   SetupQueueCopy); a NULL INF has no such section */
 	if (f && Section && !find_section(f, Section))
 	{
 		SetLastError(ERROR_SECTION_NOT_FOUND);
@@ -266,7 +269,7 @@ X95 BOOL WINAPI x95_SetupQueueCopySectionA(HSPFILEQ QueueHandle, PCSTR SourceRoo
 	}
 	if (!QueueHandle)
 	{
-		SetLastError(ERROR_INVALID_PARAMETER);
+		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 		return FALSE;
 	}
 	if (q && !InfHandle)
@@ -2485,8 +2488,12 @@ X95 BOOL WINAPI x95_pSetupIsGuidNull(const GUID* Guid)
 }
 
 /* a class from an INF: its key Services\Class\<[Version] Class> (Windows 95 keeps classes by name), the
-   [ClassInstall] (the Windows 9x section; else [ClassInstall32]) installed with HKR = that key; with DI_NOVCP the files go to the
-   caller's queue */
+   [ClassInstall32] section (else [ClassInstall]) installed with HKR = that key, and the key Services\Class\<ClassGUID>
+   made as well (Windows 98 SE, measured: with both sections [ClassInstall32] is the one installed, and the GUID key is
+   there afterwards; what 98 SE puts into that key is not measured, it is left empty); with DI_NOVCP the files go to
+   the caller's queue */
+DWORD WINAPI x95_pSetupGuidFromString(PCSTR String, LPGUID Guid);
+
 static BOOL install_class(HWND hwnd, const char* name, DWORD Flags, HSPFILEQ FileQueue)
 {
 	HINF inf;
@@ -2510,7 +2517,7 @@ static BOOL install_class(HWND hwnd, const char* name, DWORD Flags, HSPFILEQ Fil
 		return FALSE;
 	f = to_inf(inf);
 	cls = inf_value(f, "Version", "Class");
-	sec = find_section(f, "ClassInstall") ? "ClassInstall" : find_section(f, "ClassInstall32") ? "ClassInstall32" : NULL;
+	sec = find_section(f, "ClassInstall32") ? "ClassInstall32" : find_section(f, "ClassInstall") ? "ClassInstall" : NULL;
 	if (!cls || !*cls || lstrlenA(cls) > MAX_CLASS_NAME_LEN)
 	{
 		x95_SetupCloseInfFile(inf);
@@ -2523,6 +2530,18 @@ static BOOL install_class(HWND hwnd, const char* name, DWORD Flags, HSPFILEQ Fil
 		x95_SetupCloseInfFile(inf);
 		SetLastError(ERROR_ACCESS_DENIED);
 		return FALSE;
+	}
+	{
+		const char* g = inf_value(f, "Version", "ClassGUID");
+		GUID gd;
+		HKEY gk;
+		if (g && x95_pSetupGuidFromString(g, &gd) == NO_ERROR)
+		{
+			char gp[MAX_PATH];
+			sprintf(gp, "System\\CurrentControlSet\\Services\\Class\\%s", g);
+			if (!RegCreateKeyExA(HKEY_LOCAL_MACHINE, gp, 0, NULL, 0, KEY_ALL_ACCESS, NULL, &gk, NULL))
+				RegCloseKey(gk);
+		}
 	}
 	ok = TRUE;
 	if (sec)

@@ -1455,10 +1455,13 @@ X95 BOOL WINAPI x95_SetupDiSetDeviceInstallParamsA(HDEVINFO DeviceInfoSet, PSP_D
 		SetLastError(ERROR_INVALID_USER_BUFFER);
 		return FALSE;
 	}
-	/* DI_NOVCP asks for the caller's file queue: Windows 98 SE refuses the flag without one (measured: FALSE); the
-	   last error is left as it was (reasoned: the old probe line read it only after a later successful call) */
+	/* DI_NOVCP asks for the caller's file queue: Windows 98 SE refuses the flag without one with the error code
+	   cleared (measured: FALSE, 0) */
 	if ((p->Flags & DI_NOVCP) && (!p->FileQueue || p->FileQueue == INVALID_HANDLE_VALUE))
+	{
+		SetLastError(NO_ERROR);
 		return FALSE;
+	}
 	*ip = *p;
 	return TRUE;
 }

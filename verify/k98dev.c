@@ -2259,8 +2259,9 @@ static void t_args(void)
 			ext = (char*) 1;
 			SetLastError(0xdead);
 			req = SetupDiGetActualSectionToInstallA(h, secs[i], buf, 512, &req, &ext) ? req : 1000 + req;
+			/* a NULL name: Windows 98 SE copies 3 characters of no meaning (not printed) */
 			P("SetupDiGetActualSectionToInstallA(%s) = %lu err %lx \"%s\" extension %s", secs[i] ? secs[i] : "NULL", req,
-					GetLastError(), buf, ext == (char*) 1 ? "untouched" : ext ? ext : "NULL");
+					GetLastError(), secs[i] ? buf : "(not printed)", ext == (char*) 1 ? "untouched" : ext ? ext : "NULL");
 		}
 		ext = (char*) 1;
 		SetLastError(0xdead);
@@ -2310,7 +2311,8 @@ static void t_filelog(void)
 	E(SetupLogFileA(fl, "T", "f.txt", "c:\\f.txt", 0xffffffff, NULL, NULL, NULL, 0));
 	E(SetupLogFileA(fl, NULL, "g", "c:\\g", 0, NULL, NULL, NULL, 0));
 	E(SetupLogFileA(NULL, "S", "h", "c:\\h", 0, NULL, NULL, NULL, 0));
-	dump_text(log);
+	/* (the file is not shown here: on Windows 98 SE it reads back as 66 bytes of uninitialised disk data at this
+	   point, so neither its size nor its text is printed) */
 	for (i = 0 ; i <= 5 ; i++)
 	{
 		memset(buf, 0, sizeof(buf));
@@ -2522,7 +2524,10 @@ static void t_helpers(void)
 		r = gf((DWORD) &c, 2);
 		P("pSetupGetField(2) = \"%s\"", r ? (char*) r : "NULL");
 		E(gf((DWORD) &c, 3));
-		E(gf(0, 1));
+		/* a NULL context: Windows 98 SE returns a pointer to no INF text: only whether it is NULL is printed */
+		SetLastError(0xdead);
+		r = gf(0, 1);
+		P("gf(0, 1) = %s err %lx", r ? "nonzero" : "0", GetLastError());
 		memset(buf, 0, sizeof(buf));
 		req = 77;
 		E(gis((DWORD) h, (DWORD) buf, sizeof(buf), (DWORD) &req));

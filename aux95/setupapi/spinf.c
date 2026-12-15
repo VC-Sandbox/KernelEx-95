@@ -315,14 +315,16 @@ X95 BOOL WINAPI x95_SetupSetDirectoryIdExA(HINF InfHandle, DWORD Id, PCSTR Direc
 
 /* the section to install: Windows 9x knows no platform decorations (.NT, .NTx86), so it is the section itself */
 /* Windows 98 SE (measured): Windows 9x knows no decorations, the section itself is the one to install; the INF is
-   not looked at (NULL works), a NULL name is "", a NULL buffer only gives the size. Success clears the error code;
-   *Extension is set to NULL when the name is copied. */
+   not looked at (NULL works), a NULL buffer only gives the size. Success clears the error code; *Extension is set
+   to NULL when the name is copied. A NULL name succeeds with a required size of 4 (measured; the 3 characters 98 SE
+   copies then are not a section name, so an empty string is copied here) */
 static BOOL actual_section(const char* name, char* abuf, WCHAR* wbuf, DWORD size, PDWORD req, void** ext)
 {
 	DWORD n;
+	BOOL null_name = !name;
 	if (!name)
 		name = "";
-	n = abuf || !wbuf ? (DWORD) lstrlenA(name) + 1 : (DWORD) MultiByteToWideChar(CP_ACP, 0, name, -1, NULL, 0);
+	n = null_name ? 4 : abuf || !wbuf ? (DWORD) lstrlenA(name) + 1 : (DWORD) MultiByteToWideChar(CP_ACP, 0, name, -1, NULL, 0);
 	if (req)
 		*req = n;
 	if (!abuf && !wbuf)
@@ -336,7 +338,7 @@ static BOOL actual_section(const char* name, char* abuf, WCHAR* wbuf, DWORD size
 		return FALSE;
 	}
 	if (abuf)
-		memcpy(abuf, name, n);
+		memcpy(abuf, name, null_name ? 1 : n);
 	else
 		MultiByteToWideChar(CP_ACP, 0, name, -1, wbuf, size);
 	if (ext)
