@@ -1,0 +1,1051 @@
+/*
+ *  k98brush - pattern brushes (GPL v2): what the brush constructors accept and what every call that fills with a
+ *  brush draws. Windows 98 SE makes pattern brushes from DIB sections and from bitmaps of any size and fills with the
+ *  whole bitmap as the tile; Windows 95's 16-bit GDI refuses DIB sections and tiles only the top-left 8x8 pixels
+ *  (KernelEx-95: apilibs/kexbases/k95/k95_brush.c). Run it on both and diff the logs: no handle or address is
+ *  printed, only results and pixel counts.
+ *
+ *  Pixel lines: "tile" counts the pixels that are what the whole pattern (tiled from the brush origin, with the ROP)
+ *  gives, "8x8" the ones that are what a tile of the pattern's top-left 8x8 pixels gives, "bg" the untouched ones,
+ *  "other" the rest (pen outlines, rasterization), "sum" a checksum of the whole target. "solid" is the number of
+ *  pixels the same call changes with a solid brush (the shape 95's GDI rasterizes, to tell its own differences apart).
+ *
+ *  Sections: [create] every constructor x bitmap kind x size (the program's bitmap deleted / its DIB freed before
+ *  the fill), GetObject's LOGBRUSH; [fill] FillRect, PatBlt (pattern ROPs), Rectangle, RoundRect, Ellipse, Pie,
+ *  Chord, Polygon, PolyPolygon, FillRgn, PaintRgn, ExtFloodFill, FloodFill with the brush selected, brush origin,
+ *  clip region, viewport origin, MM_ANISOTROPIC, ROP2; [targets] 8-bit DIB and screen DDB targets; [window] class
+ *  background brushes erased by DefWindowProcA/W, a window procedure's FillRect, a static control's
+ *  WM_CTLCOLORSTATIC brush, all read back from the screen (tile alignment to the client area or to the screen);
+ *  [invalid] bad arguments, each in a child process (a fault is logged, not fatal).
+ *
+ *  Usage: k98brush [log]       (default C:\K98BRUSH.LOG)
+ *  Build (no SSE, Windows 4.0):
+ *    i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98brush.exe k98brush.c -lgdi32
+ *  tools/k95brushtest.c builds it around KernelEx-95's functions for a run under wine.
+ */
+#ifndef WINVER
+#define WINVER 0x0400
+#endif
+#include <windows.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TW 800
+#define TH 600
+#define TXT RGB(200, 30, 10)       /* text / background colours of the targets: monochrome patterns use them */
+#define BKC RGB(20, 40, 220)
+
+static FILE* g;
+static char g_log[MAX_PATH], g_self[MAX_PATH];
+
+#define LOG(...) do { fprintf(g, __VA_ARGS__); fflush(g); } while (0)
+
+/********************************* 32-bit pixel buffers *********************************/
+
+typedef struct { HDC dc; HBITMAP bm; HGDIOBJ old; DWORD* px; int w, h; } dib32;
+
+static BOOL dib_new(dib32* d, int w, int h)
+{
+	BITMAPINFO bi;
+	void* p = NULL;
+	ZeroMemory(&bi, sizeof(bi));
+	bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bi.bmiHeader.biWidth = w;
+	bi.bmiHeader.biHeight = -h;
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	d->dc = CreateCompatibleDC(NULL);
+	d->bm = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &p, NULL, 0);
+	if (!d->dc || !d->bm)
+		return FALSE;
+	d->old = SelectObject(d->dc, d->bm);
+	d->px = (DWORD*) p;
+	d->w = w;
+	d->h = h;
+	SetTextColor(d->dc, TXT);
+	SetBkColor(d->dc, BKC);
+	return TRUE;
+}
+
+static void dib_free(dib32* d)
+{
+	if (d->dc)
+	{
+		SelectObject(d->dc, d->old);
+		DeleteDC(d->dc);
+	}
+	if (d->bm)
+		DeleteObject(d->bm);
+	ZeroMemory(d, sizeof(*d));
+}
+
+static DWORD px_rgb(COLORREF c)
+{
+	return (GetRValue(c) << 16) | (GetGValue(c) << 8) | GetBValue(c);
+}
+
+/********************************* patterns *********************************/
+
+static COLORREF pat(int x, int y)
+{
+	return RGB((x * 7 + y) & 255, (y * 5 + x / 3) & 255, ((x + y) * 3 + 40) & 255);
+}
+
+static int pat_index(int x, int y, int n)
+{
+	return (x * 3 + y * 7 + (x * y) / 5) % n;
+}
+
+static RGBQUAD pal_colour(int i)
+{
+	RGBQUAD q;
+	q.rgbRed = (BYTE) (i * 37 + 11);
+	q.rgbGreen = (BYTE) (i * 91 + 60);
+	q.rgbBlue = (BYTE) (i * 53 + 130);
+	q.rgbReserved = 0;
+	return q;
+}
+
+static int stride(int w, int bpp)
+{
+	return ((w * bpp + 31) / 32) * 4;
+}
+
+/* a packed DIB (header, colour table, bits) of the test pattern; usage DIB_PAL_COLORS: indices 0..19 */
+static BITMAPINFO* make_packed(int w, int h, int bpp, BOOL topdown, UINT usage, DWORD* size)
+{
+	int ncol = bpp <= 8 ? 1 << bpp : 0, ent = usage == DIB_PAL_COLORS ? 2 : 4, s = stride(w, bpp), x, y;
+	DWORD head = sizeof(BITMAPINFOHEADER) + ncol * ent;
+	BYTE* p = (BYTE*) calloc(1, head + s * h + 16);
+	BITMAPINFOHEADER* bh = (BITMAPINFOHEADER*) p;
+	BYTE* bits = p + head;
+	bh->biSize = sizeof(BITMAPINFOHEADER);
+	bh->biWidth = w;
+	bh->biHeight = topdown ? -h : h;
+	bh->biPlanes = 1;
+	bh->biBitCount = (WORD) bpp;
+	for (x = 0 ; x < ncol ; x++)
+	{
+		if (usage == DIB_PAL_COLORS)
+			((WORD*) (p + sizeof(BITMAPINFOHEADER)))[x] = (WORD) (x % 20);
+		else
+			((RGBQUAD*) (p + sizeof(BITMAPINFOHEADER)))[x] = pal_colour(x);
+	}
+	for (y = 0 ; y < h ; y++)
+	{
+		BYTE* row = bits + s * (topdown ? y : h - 1 - y);
+		for (x = 0 ; x < w ; x++)
+		{
+			COLORREF c = pat(x, y);
+			int i = ncol ? pat_index(x, y, ncol) : 0;
+			switch (bpp)
+			{
+			case 1: if (i) row[x >> 3] |= 0x80 >> (x & 7); break;
+			case 4: row[x >> 1] |= (BYTE) ((x & 1) ? i : i << 4); break;
+			case 8: row[x] = (BYTE) i; break;
+			case 16: *(WORD*) (row + 2 * x) = (WORD) (((GetRValue(c) >> 3) << 10) | ((GetGValue(c) >> 3) << 5) | (GetBValue(c) >> 3)); break;
+			case 24: row[3 * x] = GetBValue(c); row[3 * x + 1] = GetGValue(c); row[3 * x + 2] = GetRValue(c); break;
+			default: *(DWORD*) (row + 4 * x) = px_rgb(c);
+			}
+		}
+	}
+	if (size)
+		*size = head + s * h;
+	return (BITMAPINFO*) p;
+}
+
+enum { K_DIBSEC, K_DDB, K_MONO, K_PACKED, K_GLOBAL, K_IND_PATTERN, K_IND_DIBPT, K_IND_DIB, K_PALCOL, K_TOPDOWN };
+static const char* const kind_name[] = { "dibsection", "ddb", "monoddb", "packedpt", "hglobal", "ind-pattern",
+	"ind-dibpt", "ind-dib", "palcolors", "topdown" };
+
+typedef struct
+{
+	HBRUSH br;
+	DWORD err;
+	int w, h;
+	dib32 tile;          /* the pattern as drawn into a 32-bit DIB with TXT/BKC: what a fill should show */
+	ULONG_PTR app;       /* what the program passed (lbHatch should name it) */
+	char got[160];       /* GetObject's answer */
+} pbrush;
+
+/* make a brush of the kind from a w x h pattern of bpp bits; the program's bitmap / DIB is deleted / freed before
+ * returning, as SUPERAntiSpyware may do */
+static BOOL make_brush(pbrush* b, int kind, int w, int h, int bpp)
+{
+	HDC scr = GetDC(NULL);
+	HBITMAP bm = NULL;
+	BITMAPINFO* pk = NULL;
+	HGLOBAL hg = NULL;
+	DWORD size = 0;
+	UINT usage = kind == K_PALCOL ? DIB_PAL_COLORS : DIB_RGB_COLORS;
+	LOGBRUSH lb;
+	int ret;
+	ZeroMemory(b, sizeof(*b));
+	b->w = w;
+	b->h = h;
+	if (!dib_new(&b->tile, w, h))
+		return FALSE;
+	if (kind == K_DIBSEC || kind == K_IND_PATTERN)
+	{
+		void* bits;
+		pk = make_packed(w, h, bpp, FALSE, DIB_RGB_COLORS, &size);
+		bm = CreateDIBSection(scr, pk, DIB_RGB_COLORS, &bits, NULL, 0);
+		if (bm)
+			memcpy(bits, (BYTE*) pk + (size - stride(w, bpp) * h), stride(w, bpp) * h);
+		GdiFlush();
+	}
+	else if (kind == K_DDB || kind == K_MONO)
+	{
+		pk = make_packed(w, h, kind == K_MONO ? 1 : 32, FALSE, DIB_RGB_COLORS, &size);
+		if (kind == K_MONO)
+		{
+			RGBQUAD* q = (RGBQUAD*) ((BYTE*) pk + sizeof(BITMAPINFOHEADER));
+			q[0].rgbRed = q[0].rgbGreen = q[0].rgbBlue = 0;
+			q[1].rgbRed = q[1].rgbGreen = q[1].rgbBlue = 255;
+			bm = CreateBitmap(w, h, 1, 1, NULL);
+		}
+		else
+			bm = CreateCompatibleBitmap(scr, w, h);
+		if (bm)
+			SetDIBits(scr, bm, 0, h, (BYTE*) pk + (size - stride(w, kind == K_MONO ? 1 : 32) * h), pk, DIB_RGB_COLORS);
+	}
+	else
+		pk = make_packed(w, h, bpp, kind == K_TOPDOWN, usage, &size);
+	/* the tile as it should be drawn */
+	if (bm)
+	{
+		HDC s = CreateCompatibleDC(scr);
+		HGDIOBJ o = SelectObject(s, bm);
+		BitBlt(b->tile.dc, 0, 0, w, h, s, 0, 0, SRCCOPY);
+		SelectObject(s, o);
+		DeleteDC(s);
+	}
+	else
+		StretchDIBits(b->tile.dc, 0, 0, w, h, 0, 0, w, h, (BYTE*) pk + (size - stride(w, bpp) * h), pk, usage, SRCCOPY);
+	GdiFlush();
+	SetLastError(0);
+	switch (kind)
+	{
+	case K_DIBSEC: case K_DDB: case K_MONO:
+		b->br = CreatePatternBrush(bm);
+		b->app = (ULONG_PTR) bm;
+		break;
+	case K_PACKED: case K_PALCOL: case K_TOPDOWN:
+		b->br = CreateDIBPatternBrushPt(pk, usage);
+		b->app = (ULONG_PTR) pk;
+		break;
+	case K_GLOBAL: case K_IND_DIB:
+		hg = GlobalAlloc(GMEM_MOVEABLE, size);
+		memcpy(GlobalLock(hg), pk, size);
+		GlobalUnlock(hg);
+		if (kind == K_GLOBAL)
+			b->br = CreateDIBPatternBrush(hg, usage);
+		else
+		{
+			lb.lbStyle = BS_DIBPATTERN;
+			lb.lbColor = usage;
+			lb.lbHatch = (ULONG_PTR) hg;
+			b->br = CreateBrushIndirect(&lb);
+		}
+		b->app = (ULONG_PTR) hg;
+		break;
+	case K_IND_PATTERN:
+		lb.lbStyle = BS_PATTERN;
+		lb.lbColor = 0;
+		lb.lbHatch = (ULONG_PTR) bm;
+		b->br = CreateBrushIndirect(&lb);
+		b->app = (ULONG_PTR) bm;
+		break;
+	case K_IND_DIBPT:
+		lb.lbStyle = BS_DIBPATTERNPT;
+		lb.lbColor = usage;
+		lb.lbHatch = (ULONG_PTR) pk;
+		b->br = CreateBrushIndirect(&lb);
+		b->app = (ULONG_PTR) pk;
+		break;
+	}
+	b->err = GetLastError();
+	if (b->br)
+	{
+		LOGBRUSH l;
+		char wbuf[32];
+		int rw;
+		ZeroMemory(&l, sizeof(l));
+		ret = GetObjectA(b->br, sizeof(l), &l);
+		memset(wbuf, 0, sizeof(wbuf));
+		rw = GetObjectW(b->br, sizeof(wbuf), wbuf);
+		sprintf(b->got, "GetObject=%d/%d(null)/%d(W) style %u color %06lx hatch %s", ret, GetObjectA(b->br, 0, NULL), rw,
+			l.lbStyle, l.lbColor, l.lbHatch == b->app ? "=app" : !l.lbHatch ? "0" : "other");
+	}
+	if (bm)
+		DeleteObject(bm);
+	if (hg)
+		GlobalFree(hg);
+	free(pk);
+	ReleaseDC(NULL, scr);
+	return TRUE;
+}
+
+static void free_brush(pbrush* b)
+{
+	if (b->br)
+		DeleteObject(b->br);
+	dib_free(&b->tile);
+}
+
+/********************************* targets and pixel checks *********************************/
+
+enum { T_DIB32, T_DIB8, T_DDB };
+static const char* const target_name[] = { "dib32", "dib8", "screenddb" };
+
+typedef struct
+{
+	int kind;
+	HDC dc;
+	HBITMAP bm;
+	HGDIOBJ old;
+} target;
+
+static dib32 g_bg, g_pre, g_out, g_exp, g_exp8;   /* background, before, after, expectations */
+
+static BOOL target_new(target* t, int kind)
+{
+	HDC scr = GetDC(NULL);
+	ZeroMemory(t, sizeof(*t));
+	t->kind = kind;
+	t->dc = CreateCompatibleDC(scr);
+	if (kind == T_DDB)
+		t->bm = CreateCompatibleBitmap(scr, TW, TH);
+	else
+	{
+		struct { BITMAPINFOHEADER h; RGBQUAD c[256]; } bi;
+		void* p;
+		int i;
+		ZeroMemory(&bi, sizeof(bi));
+		bi.h.biSize = sizeof(BITMAPINFOHEADER);
+		bi.h.biWidth = TW;
+		bi.h.biHeight = -TH;
+		bi.h.biPlanes = 1;
+		bi.h.biBitCount = kind == T_DIB8 ? 8 : 32;
+		for (i = 0 ; i < 216 ; i++)
+		{
+			bi.c[i].rgbRed = (BYTE) ((i % 6) * 51);
+			bi.c[i].rgbGreen = (BYTE) (((i / 6) % 6) * 51);
+			bi.c[i].rgbBlue = (BYTE) ((i / 36) * 51);
+		}
+		for ( ; i < 256 ; i++)
+			bi.c[i].rgbRed = bi.c[i].rgbGreen = bi.c[i].rgbBlue = (BYTE) ((i - 216) * 6 + 8);
+		t->bm = CreateDIBSection(scr, (BITMAPINFO*) &bi, DIB_RGB_COLORS, &p, NULL, 0);
+	}
+	ReleaseDC(NULL, scr);
+	if (!t->dc || !t->bm)
+		return FALSE;
+	t->old = SelectObject(t->dc, t->bm);
+	SetTextColor(t->dc, TXT);
+	SetBkColor(t->dc, BKC);
+	return TRUE;
+}
+
+static void target_free(target* t)
+{
+	SelectObject(t->dc, t->old);
+	DeleteDC(t->dc);
+	DeleteObject(t->bm);
+}
+
+static void read_dc(HDC dc, dib32* d)
+{
+	BitBlt(d->dc, 0, 0, d->w, d->h, dc, 0, 0, SRCCOPY);
+	GdiFlush();
+}
+
+/* the colours d gets in a target like t (32-bit DIB: unchanged) */
+static void quantize(dib32* d, HDC like)
+{
+	HBITMAP bm;
+	HDC m;
+	HGDIOBJ o;
+	DIBSECTION ds;
+	if (GetObjectType(like) == OBJ_MEMDC && GetObjectA(GetCurrentObject(like, OBJ_BITMAP), sizeof(ds), &ds) == sizeof(ds)
+			&& ds.dsBm.bmBits && ds.dsBmih.biBitCount == 32)
+		return;
+	m = CreateCompatibleDC(like);
+	if (GetObjectType(like) == OBJ_MEMDC && GetObjectA(GetCurrentObject(like, OBJ_BITMAP), sizeof(ds), &ds) == sizeof(ds)
+			&& ds.dsBm.bmBits)
+	{
+		/* a DIB section: one with the same colour table */
+		struct { BITMAPINFOHEADER h; RGBQUAD c[256]; } bi;
+		void* p;
+		ZeroMemory(&bi, sizeof(bi));
+		bi.h = ds.dsBmih;
+		bi.h.biWidth = d->w;
+		bi.h.biHeight = -d->h;
+		bi.h.biSizeImage = 0;
+		GetDIBColorTable(like, 0, 256, bi.c);
+		bm = CreateDIBSection(like, (BITMAPINFO*) &bi, DIB_RGB_COLORS, &p, NULL, 0);
+	}
+	else
+	{
+		HDC scr = GetDC(NULL);
+		bm = CreateCompatibleBitmap(scr, d->w, d->h);
+		ReleaseDC(NULL, scr);
+	}
+	o = SelectObject(m, bm);
+	BitBlt(m, 0, 0, d->w, d->h, d->dc, 0, 0, SRCCOPY);
+	BitBlt(d->dc, 0, 0, d->w, d->h, m, 0, 0, SRCCOPY);
+	GdiFlush();
+	SelectObject(m, o);
+	DeleteObject(bm);
+	DeleteDC(m);
+}
+
+static DWORD rop_pd(BYTE f, DWORD p, DWORD d)
+{
+	DWORD r = 0;
+	if (f & 0x01) r |= ~p & ~d;
+	if (f & 0x02) r |= ~p & d;
+	if (f & 0x10) r |= p & ~d;
+	if (f & 0x20) r |= p & d;
+	return r & 0xffffff;
+}
+
+static int mod(int a, int b)
+{
+	a %= b;
+	return a < 0 ? a + b : a;
+}
+
+/* g_exp / g_exp8: g_pre with the whole pattern / its top-left 8x8 tiled from org (device), ROP3 function f */
+static void expect(const pbrush* b, BYTE f, int ox, int oy, HDC like)
+{
+	int x, y, w = b->w, h = b->h, w8 = w < 8 ? w : 8, h8 = h < 8 ? h : 8;
+	for (y = 0 ; y < g_pre.h ; y++)
+		for (x = 0 ; x < g_pre.w ; x++)
+		{
+			DWORD d = g_pre.px[y * g_pre.w + x] & 0xffffff;
+			int tx = mod(x - ox, w), ty = mod(y - oy, h);
+			g_exp.px[y * g_pre.w + x] = rop_pd(f, b->tile.px[ty * w + tx], d);
+			tx = mod(x - ox, 8) % w8;
+			ty = mod(y - oy, 8) % h8;
+			g_exp8.px[y * g_pre.w + x] = rop_pd(f, b->tile.px[ty * w + tx], d);
+		}
+	if (like)
+	{
+		quantize(&g_exp, like);
+		quantize(&g_exp8, like);
+	}
+}
+
+/* compare g_out with the expectations; also the count of pixels that changed */
+static void classify(char* s, const dib32* exp, const dib32* exp8)
+{
+	int i, n = g_out.w * g_out.h, t = 0, t8 = 0, bg = 0, o = 0;
+	DWORD sum = 0;
+	for (i = 0 ; i < n ; i++)
+	{
+		DWORD v = g_out.px[i] & 0xffffff, e = exp->px[i] & 0xffffff, e8 = exp8->px[i] & 0xffffff, p = g_pre.px[i] & 0xffffff;
+		sum = sum * 31 + v;
+		if (v == e && v != p)
+			t++;
+		else if (v == e8 && v != p)
+			t8++;
+		else if (v == p)
+			bg++;
+		else
+			o++;
+	}
+	sprintf(s, "tile=%d 8x8=%d bg=%d other=%d sum=%08lx", t, t8, bg, o, sum);
+}
+
+static int changed(void)
+{
+	int i, n = g_out.w * g_out.h, c = 0;
+	for (i = 0 ; i < n ; i++)
+		if ((g_out.px[i] & 0xffffff) != (g_pre.px[i] & 0xffffff))
+			c++;
+	return c;
+}
+
+static void background(void)
+{
+	int x, y;
+	for (y = 0 ; y < TH ; y++)
+		for (x = 0 ; x < TW ; x++)
+			g_bg.px[y * TW + x] = ((x / 4 + 9) & 255) << 16 | 0x5000 | ((y / 3 + 17) & 255);
+}
+
+/********************************* fills *********************************/
+
+static const POINT star[5] = { { 400, 40 }, { 640, 560 }, { 60, 220 }, { 740, 220 }, { 160, 560 } };
+static const POINT twosq[8] = { { 40, 40 }, { 380, 40 }, { 380, 300 }, { 40, 300 }, { 300, 200 }, { 760, 200 },
+	{ 760, 560 }, { 300, 560 } };
+static const INT twocnt[2] = { 4, 4 };
+
+#define NOPS 38
+
+/* frame for the flood fills: a light grey square with a black frame */
+static void flood_setup(HDC dc)
+{
+	RECT r = { 150, 100, 650, 500 };
+	HBRUSH s = CreateSolidBrush(RGB(204, 204, 204));
+	HGDIOBJ op, ob;
+	FillRect(dc, &r, s);
+	DeleteObject(s);
+	op = SelectObject(dc, GetStockObject(BLACK_PEN));
+	ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+	Rectangle(dc, 200, 150, 600, 450);
+	SelectObject(dc, op);
+	SelectObject(dc, ob);
+}
+
+/* op i on dc with brush br selected; *f the ROP3 function the fill uses, *org the brush origin (device units) */
+static const char* do_op(int i, HDC dc, HBRUSH br, BYTE* f, POINT* org, int* ret, BOOL setup)
+{
+	static const char* const names[NOPS] = {
+		"FillRect full", "FillRect part", "FillRect brushorg 5,7", "FillRect clip", "FillRect vporg 30,20",
+		"FillRect aniso x2", "FillRect empty", "PatBlt PATCOPY", "PatBlt PATINVERT", "PatBlt DPa", "PatBlt Pn",
+		"PatBlt DSTINVERT", "PatBlt negative w", "PatBlt brushorg 3,11", "Rectangle nullpen", "Rectangle blackpen",
+		"Rectangle widepen", "Rectangle R2_XORPEN", "Rectangle R2_NOT", "RoundRect", "Ellipse nullpen",
+		"Ellipse pen brushorg 9,2", "Pie", "Chord", "Polygon alternate", "Polygon winding", "PolyPolygon",
+		"FillRgn ellipse", "FillRgn rect clip", "PaintRgn ellipse", "FillRgn vporg 30,20", "ExtFloodFill border",
+		"ExtFloodFill surface", "FloodFill", "Rectangle aniso x2", "FillRect other brush selected",
+		"Rectangle dashpen transparent", "Rectangle blackpen R2_XORPEN" };
+	RECT r;
+	HRGN rg;
+	HPEN pen = NULL;
+	int sd;
+	*f = 0xF0;
+	org->x = org->y = 0;
+	if (setup)
+	{
+		if (i >= 31 && i <= 33)
+			flood_setup(dc);
+		return names[i];
+	}
+	sd = SaveDC(dc);
+	SelectObject(dc, br);
+	SelectObject(dc, GetStockObject(NULL_PEN));
+	switch (i)
+	{
+	case 0: SetRect(&r, 0, 0, TW, TH); *ret = FillRect(dc, &r, br); break;
+	case 1: SetRect(&r, 33, 17, 700, 555); *ret = FillRect(dc, &r, br); break;
+	case 2: SetBrushOrgEx(dc, 5, 7, NULL); org->x = 5; org->y = 7; SetRect(&r, 0, 0, TW, TH); *ret = FillRect(dc, &r, br); break;
+	case 3: IntersectClipRect(dc, 100, 90, 600, 500); SetRect(&r, 0, 0, TW, TH); *ret = FillRect(dc, &r, br); break;
+	case 4: SetViewportOrgEx(dc, 30, 20, NULL); SetRect(&r, 0, 0, 400, 300); *ret = FillRect(dc, &r, br); break;
+	case 5: SetMapMode(dc, MM_ANISOTROPIC); SetWindowExtEx(dc, 1, 1, NULL); SetViewportExtEx(dc, 2, 2, NULL);
+		SetRect(&r, 10, 10, 300, 200); *ret = FillRect(dc, &r, br); break;
+	case 6: SetRect(&r, 300, 300, 100, 100); *ret = FillRect(dc, &r, br); break;
+	case 7: *ret = PatBlt(dc, 20, 30, 700, 500, PATCOPY); break;
+	case 8: *f = 0x5A; *ret = PatBlt(dc, 20, 30, 700, 500, PATINVERT); break;
+	case 9: *f = 0xA0; *ret = PatBlt(dc, 20, 30, 700, 500, 0x00A000C9); break;
+	case 10: *f = 0x0F; *ret = PatBlt(dc, 20, 30, 700, 500, 0x000F0001); break;
+	case 11: *f = 0x55; *ret = PatBlt(dc, 20, 30, 700, 500, DSTINVERT); break;
+	case 12: *ret = PatBlt(dc, 700, 30, -600, 500, PATCOPY); break;
+	case 13: SetBrushOrgEx(dc, 3, 11, NULL); org->x = 3; org->y = 11; *ret = PatBlt(dc, 20, 30, 700, 500, PATCOPY); break;
+	case 14: *ret = Rectangle(dc, 50, 40, 750, 560); break;
+	case 15: SelectObject(dc, GetStockObject(BLACK_PEN)); *ret = Rectangle(dc, 50, 40, 750, 560); break;
+	case 16: pen = CreatePen(PS_SOLID, 5, RGB(255, 0, 0)); SelectObject(dc, pen); *ret = Rectangle(dc, 50, 40, 750, 560); break;
+	case 17: *f = 0x5A; SetROP2(dc, R2_XORPEN); *ret = Rectangle(dc, 50, 40, 750, 560); break;
+	case 18: *f = 0x55; SetROP2(dc, R2_NOT); *ret = Rectangle(dc, 50, 40, 750, 560); break;
+	case 19: SelectObject(dc, GetStockObject(BLACK_PEN)); *ret = RoundRect(dc, 50, 40, 750, 560, 80, 60); break;
+	case 20: *ret = Ellipse(dc, 50, 40, 750, 560); break;
+	case 21: SelectObject(dc, GetStockObject(BLACK_PEN)); SetBrushOrgEx(dc, 9, 2, NULL); org->x = 9; org->y = 2;
+		*ret = Ellipse(dc, 50, 40, 750, 560); break;
+	case 22: SelectObject(dc, GetStockObject(BLACK_PEN)); *ret = Pie(dc, 50, 40, 750, 560, 700, 100, 100, 500); break;
+	case 23: SelectObject(dc, GetStockObject(BLACK_PEN)); *ret = Chord(dc, 50, 40, 750, 560, 700, 100, 100, 500); break;
+	case 24: SetPolyFillMode(dc, ALTERNATE); *ret = Polygon(dc, star, 5); break;
+	case 25: SetPolyFillMode(dc, WINDING); *ret = Polygon(dc, star, 5); break;
+	case 26: SelectObject(dc, GetStockObject(BLACK_PEN)); *ret = PolyPolygon(dc, twosq, twocnt, 2); break;
+	case 27: rg = CreateEllipticRgn(50, 40, 750, 560); *ret = FillRgn(dc, rg, br); DeleteObject(rg); break;
+	case 28: IntersectClipRect(dc, 100, 90, 600, 500); rg = CreateRectRgn(20, 30, 720, 530); *ret = FillRgn(dc, rg, br);
+		DeleteObject(rg); break;
+	case 29: rg = CreateEllipticRgn(50, 40, 750, 560); *ret = PaintRgn(dc, rg); DeleteObject(rg); break;
+	case 30: SetViewportOrgEx(dc, 30, 20, NULL); rg = CreateEllipticRgn(0, 0, 600, 500); *ret = FillRgn(dc, rg, br);
+		DeleteObject(rg); break;
+	case 31: *ret = ExtFloodFill(dc, 300, 300, RGB(0, 0, 0), FLOODFILLBORDER); break;
+	case 32: *ret = ExtFloodFill(dc, 300, 300, GetPixel(dc, 300, 300), FLOODFILLSURFACE); break;
+	case 33: *ret = FloodFill(dc, 300, 300, RGB(0, 0, 0)); break;
+	case 34: SetMapMode(dc, MM_ANISOTROPIC); SetWindowExtEx(dc, 1, 1, NULL); SetViewportExtEx(dc, 2, 2, NULL);
+		*ret = Rectangle(dc, 10, 10, 300, 200); break;
+	case 35: SelectObject(dc, GetStockObject(GRAY_BRUSH)); SetRect(&r, 0, 0, TW, TH); *ret = FillRect(dc, &r, br); break;
+	case 36: pen = CreatePen(PS_DASH, 1, RGB(0, 0, 0)); SelectObject(dc, pen); SetBkMode(dc, TRANSPARENT);
+		*ret = Rectangle(dc, 50, 40, 750, 560); break;
+	case 37: *f = 0x5A; SelectObject(dc, GetStockObject(BLACK_PEN)); SetROP2(dc, R2_XORPEN);
+		*ret = Rectangle(dc, 50, 40, 750, 560); break;
+	}
+	RestoreDC(dc, sd);
+	if (pen)
+		DeleteObject(pen);
+	return names[i];
+}
+
+/* one op on target t with brush b and with a solid brush; a log line */
+static void run_op(target* t, const pbrush* b, const char* bname, int i)
+{
+	HBRUSH solid = CreateSolidBrush(RGB(255, 0, 255));
+	BYTE f;
+	POINT org;
+	int ret = -7, sret = -7, sch;
+	const char* name;
+	char s[128];
+	/* the solid brush: the shape the system rasterizes */
+	BitBlt(t->dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+	do_op(i, t->dc, solid, &f, &org, &sret, TRUE);
+	read_dc(t->dc, &g_pre);
+	do_op(i, t->dc, solid, &f, &org, &sret, FALSE);
+	read_dc(t->dc, &g_out);
+	sch = changed();
+	DeleteObject(solid);
+	/* the pattern brush */
+	BitBlt(t->dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+	name = do_op(i, t->dc, b->br, &f, &org, &ret, TRUE);
+	read_dc(t->dc, &g_pre);
+	SetLastError(0);
+	do_op(i, t->dc, b->br, &f, &org, &ret, FALSE);
+	read_dc(t->dc, &g_out);
+	expect(b, f, org.x, org.y, t->kind == T_DIB32 ? NULL : t->dc);
+	classify(s, &g_exp, &g_exp8);
+	LOG("  %-10s %-12s %-30s ret %d (solid %d, solid changed %d) %s\n", target_name[t->kind], bname, name, ret, sret, sch, s);
+}
+
+/********************************* sections *********************************/
+
+static void sec_create(void)
+{
+	static const int sz[][2] = { { 3, 5 }, { 8, 8 }, { 16, 16 }, { 64, 64 }, { 128, 96 }, { 753, 489 } };
+	static const struct { int kind, bpp; } kinds[] = {
+		{ K_DIBSEC, 1 }, { K_DIBSEC, 4 }, { K_DIBSEC, 8 }, { K_DIBSEC, 16 }, { K_DIBSEC, 24 }, { K_DIBSEC, 32 },
+		{ K_DDB, 32 }, { K_MONO, 1 },
+		{ K_PACKED, 1 }, { K_PACKED, 4 }, { K_PACKED, 8 }, { K_PACKED, 16 }, { K_PACKED, 24 }, { K_PACKED, 32 },
+		{ K_TOPDOWN, 32 }, { K_PALCOL, 8 }, { K_GLOBAL, 8 }, { K_IND_PATTERN, 32 }, { K_IND_DIBPT, 24 }, { K_IND_DIB, 4 } };
+	target t;
+	unsigned k, i;
+	LOG("[create] brush, GetObject, FillRect of the whole 800x600 32-bit target after the bitmap/DIB is gone\n");
+	if (!target_new(&t, T_DIB32))
+		return;
+	for (k = 0 ; k < sizeof(kinds) / sizeof(kinds[0]) ; k++)
+		for (i = 0 ; i < sizeof(sz) / sizeof(sz[0]) ; i++)
+		{
+			pbrush b;
+			char nm[40];
+			make_brush(&b, kinds[k].kind, sz[i][0], sz[i][1], kinds[k].bpp);
+			sprintf(nm, "%s/%d %dx%d", kind_name[kinds[k].kind], kinds[k].bpp, sz[i][0], sz[i][1]);
+			LOG(" %-26s brush %s err %lu %s\n", nm, b.br ? "ok" : "NULL", b.err, b.got);
+			if (b.br)
+				run_op(&t, &b, "", 0);
+			if (b.br)
+			{
+				BOOL d1, d2;
+				HBRUSH h = b.br;
+				d1 = DeleteObject(h);
+				LOG("    DeleteObject %d type after %lu\n", d1, GetObjectType(h));
+				d2 = DeleteObject(h);
+				(void) d2;
+				b.br = NULL;
+			}
+			free_brush(&b);
+		}
+	target_free(&t);
+}
+
+static void sec_fill(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 32, 753, 489, "dibsec753" }, { K_DDB, 32, 64, 64, "ddb64" }, { K_PACKED, 8, 128, 96, "packed8" },
+		{ K_MONO, 1, 16, 16, "mono16" }, { K_GLOBAL, 24, 40, 24, "global24" }, { K_PALCOL, 8, 16, 16, "palcol16" },
+		{ K_IND_PATTERN, 4, 16, 16, "indpat4" }, { K_DIBSEC, 32, 8, 8, "dibsec8" }, { K_DDB, 32, 3, 5, "ddb3x5" } };
+	target t;
+	unsigned k;
+	int i;
+	LOG("[fill] each call with the brush selected (32-bit DIB target)\n");
+	if (!target_new(&t, T_DIB32))
+		return;
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+	{
+		pbrush b;
+		make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+		if (!b.br)
+			LOG("  %s: no brush\n", br[k].name);
+		else
+			for (i = 0 ; i < NOPS ; i++)
+				if (k < 4 || i == 0 || i == 7 || i == 8 || i == 15 || i == 20 || i == 27 || i == 31)
+					run_op(&t, &b, br[k].name, i);
+		free_brush(&b);
+	}
+	target_free(&t);
+}
+
+static void sec_targets(void)
+{
+	int tk, i;
+	static const int ops[] = { 0, 2, 8, 15, 20, 27, 31 };
+	LOG("[targets] 8-bit DIB section and screen DDB targets\n");
+	for (tk = T_DIB8 ; tk <= T_DDB ; tk++)
+	{
+		target t;
+		pbrush b, m;
+		if (!target_new(&t, tk))
+			continue;
+		make_brush(&b, K_DIBSEC, 753, 489, 32);
+		make_brush(&m, K_MONO, 16, 16, 1);
+		for (i = 0 ; i < (int) (sizeof(ops) / sizeof(ops[0])) ; i++)
+		{
+			if (b.br)
+				run_op(&t, &b, "dibsec753", ops[i]);
+			if (m.br)
+				run_op(&t, &m, "mono16", ops[i]);
+		}
+		free_brush(&b);
+		free_brush(&m);
+		target_free(&t);
+	}
+}
+
+/********************************* windows *********************************/
+
+#define WX 37
+#define WY 23
+#define WW 400
+#define WH 300
+
+static HBRUSH g_ctl_brush;
+
+static LRESULT CALLBACK proc_fill(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+	if (m == WM_ERASEBKGND)
+	{
+		RECT r;
+		GetClientRect(w, &r);
+		FillRect((HDC) wp, &r, (HBRUSH) GetClassLongA(w, GCL_HBRBACKGROUND));
+		return 1;
+	}
+	return DefWindowProcA(w, m, wp, lp);
+}
+
+static LRESULT CALLBACK proc_ctl(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+	if (m == WM_CTLCOLORSTATIC)
+	{
+		SetBkMode((HDC) wp, TRANSPARENT);
+		return (LRESULT) g_ctl_brush;
+	}
+	return DefWindowProcA(w, m, wp, lp);
+}
+
+static void pump(void)
+{
+	MSG msg;
+	DWORD t = GetTickCount();
+	while (GetTickCount() - t < 400)
+	{
+		while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE))
+		{
+			TranslateMessage(&msg);
+			DispatchMessageA(&msg);
+		}
+		Sleep(20);
+	}
+}
+
+/* the client area of hwnd (or of its child) compared with the pattern tiled from the client origin and from the
+ * screen origin */
+static void window_check(HWND hwnd, const pbrush* b, const char* what, int cx, int cy, int cw, int ch)
+{
+	HDC dc = GetDC(hwnd);
+	dib32 out, pre, e, e8;
+	char s1[128], s2[128];
+	int i;
+	POINT sp = { cx, cy };
+	ClientToScreen(hwnd, &sp);
+	if (!dib_new(&out, cw, ch) || !dib_new(&pre, cw, ch) || !dib_new(&e, cw, ch) || !dib_new(&e8, cw, ch))
+	{
+		ReleaseDC(hwnd, dc);
+		return;
+	}
+	BitBlt(out.dc, 0, 0, cw, ch, dc, cx, cy, SRCCOPY);
+	GdiFlush();
+	/* g_* are TW x TH: use the top-left part */
+	for (i = 0 ; i < 2 ; i++)
+	{
+		int x, y, ox = i ? -sp.x : 0, oy = i ? -sp.y : 0;
+		for (y = 0 ; y < ch ; y++)
+			for (x = 0 ; x < cw ; x++)
+			{
+				int tx = mod(x - ox, b->w), ty = mod(y - oy, b->h);
+				e.px[y * cw + x] = b->tile.px[ty * b->w + tx];
+				tx = mod(x - ox, 8) % (b->w < 8 ? b->w : 8);
+				ty = mod(y - oy, 8) % (b->h < 8 ? b->h : 8);
+				e8.px[y * cw + x] = b->tile.px[ty * b->w + tx];
+				pre.px[y * cw + x] = 0x00fefdfc;      /* nothing is "untouched" here */
+			}
+		quantize(&e, dc);
+		quantize(&e8, dc);
+		{
+			/* classify against e / e8 with pre = an impossible colour */
+			int n = cw * ch, t = 0, t8 = 0, o = 0;
+			for (x = 0 ; x < n ; x++)
+			{
+				DWORD v = out.px[x] & 0xffffff;
+				if (v == (e.px[x] & 0xffffff))
+					t++;
+				else if (v == (e8.px[x] & 0xffffff))
+					t8++;
+				else
+					o++;
+			}
+			sprintf(i ? s2 : s1, "tile=%d 8x8=%d other=%d", t, t8, o);
+		}
+	}
+	LOG("  %-34s %dx%d client-aligned: %s | screen-aligned: %s\n", what, cw, ch, s1, s2);
+	dib_free(&out);
+	dib_free(&pre);
+	dib_free(&e);
+	dib_free(&e8);
+	ReleaseDC(hwnd, dc);
+}
+
+static void sec_window(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 32, 753, 489, "dibsec753" }, { K_DDB, 32, 64, 64, "ddb64" }, { K_PACKED, 8, 37, 29, "packed37x29" } };
+	static const char* const vname[4] = { "class brush, DefWindowProcA", "WM_ERASEBKGND FillRect(class brush)",
+		"class brush, DefWindowProcW", "static WM_CTLCOLORSTATIC" };
+	unsigned k;
+	int v;
+	HINSTANCE hi = GetModuleHandleA(NULL);
+	LOG("[window] client area at screen %d,%d, %dx%d (a new brush for each window: UnregisterClass deletes it)\n",
+		WX, WY, WW, WH);
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+		for (v = 0 ; v < 4 ; v++)
+		{
+			pbrush b;
+			HWND w = NULL, st = NULL;
+			char cn[32], line[96];
+			WCHAR cnw[32];
+			make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+			sprintf(line, "%s %s", br[k].name, vname[v]);
+			if (!b.br)
+			{
+				LOG("  %s: no brush\n", line);
+				free_brush(&b);
+				continue;
+			}
+			sprintf(cn, "k98brush%u_%d", k, v);
+			MultiByteToWideChar(CP_ACP, 0, cn, -1, cnw, 32);
+			if (v == 2)
+			{
+				WNDCLASSW wc;
+				ZeroMemory(&wc, sizeof(wc));
+				wc.lpfnWndProc = DefWindowProcW;
+				wc.hInstance = hi;
+				wc.hbrBackground = b.br;
+				wc.lpszClassName = cnw;
+				if (RegisterClassW(&wc))
+					w = CreateWindowExW(WS_EX_TOPMOST, cnw, L"", WS_POPUP | WS_VISIBLE, WX, WY, WW, WH, NULL, NULL, hi, NULL);
+			}
+			else
+			{
+				WNDCLASSA wc;
+				ZeroMemory(&wc, sizeof(wc));
+				wc.lpfnWndProc = v == 0 ? DefWindowProcA : v == 1 ? proc_fill : proc_ctl;
+				wc.hInstance = hi;
+				wc.hbrBackground = v == 3 ? (HBRUSH) GetStockObject(WHITE_BRUSH) : b.br;
+				wc.lpszClassName = cn;
+				g_ctl_brush = b.br;
+				if (RegisterClassA(&wc))
+					w = CreateWindowExA(WS_EX_TOPMOST, cn, "", WS_POPUP | WS_VISIBLE, WX, WY, WW, WH, NULL, NULL, hi, NULL);
+				if (w && v == 3)
+					st = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, 20, 20, 300, 200, w, NULL, hi, NULL);
+			}
+			if (!w || (v == 3 && !st))
+				LOG("  %s: no window (%lu)\n", line, GetLastError());
+			else
+			{
+				UpdateWindow(w);
+				pump();
+				if (v == 3)
+					window_check(st, &b, line, 0, 0, 300, 200);
+				else
+					window_check(w, &b, line, 0, 0, WW, WH);
+			}
+			if (w)
+				DestroyWindow(w);
+			if (v == 2)
+				UnregisterClassW(cnw, hi);
+			else
+				UnregisterClassA(cn, hi);
+			if (v != 3)
+				b.br = NULL;      /* the class owned it */
+			free_brush(&b);
+		}
+}
+
+/********************************* invalid arguments *********************************/
+
+#define NINV 34
+
+static const char* volatile g_what = "?";   /* volatile: set before each call that may fault */
+static const char* g_inv_out;
+
+/* a fault in the call is logged (no system fault dialog: the parent would wait for it) */
+static LONG WINAPI inv_fault(EXCEPTION_POINTERS* ep)
+{
+	FILE* o = fopen(g_inv_out, "w");
+	if (o)
+	{
+		fprintf(o, "%-46s fault %08lx\n", g_what, ep->ExceptionRecord->ExceptionCode);
+		fclose(o);
+	}
+	ExitProcess(3);
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static void inv_child(int n, const char* out)
+{
+	FILE* o;
+	HDC scr = GetDC(NULL), dc = CreateCompatibleDC(scr);
+	HBITMAP bm = CreateCompatibleBitmap(scr, 16, 16), area = CreateCompatibleBitmap(scr, 64, 64);
+	BITMAPINFO* pk = make_packed(16, 16, 32, FALSE, DIB_RGB_COLORS, NULL);
+	BITMAPINFO* pk8 = make_packed(16, 16, 8, FALSE, DIB_RGB_COLORS, NULL);
+	pbrush pb;
+	LOGBRUSH lb;
+	LONG_PTR r = 0;
+	int kind = 0;   /* 0: brush (ok/NULL), 1: number */
+	BYTE buf[64];
+	RECT rc = { 0, 0, 32, 32 };
+	HRGN rg = CreateRectRgn(0, 0, 10, 10);
+	SelectObject(dc, area);
+	make_brush(&pb, K_DIBSEC, 64, 64, 32);
+	g_inv_out = out;
+	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
+	SetUnhandledExceptionFilter(inv_fault);
+	ZeroMemory(&lb, sizeof(lb));
+	memset(buf, 0xcc, sizeof(buf));
+	SetLastError(0);
+	switch (n)
+	{
+	case 0: g_what = "CreatePatternBrush(NULL)"; r = (LONG_PTR) CreatePatternBrush(NULL); break;
+	case 1: g_what = "CreatePatternBrush(0x1234)"; r = (LONG_PTR) CreatePatternBrush((HBITMAP) 0x1234); break;
+	case 2: g_what = "CreatePatternBrush(stock brush)"; r = (LONG_PTR) CreatePatternBrush((HBITMAP) GetStockObject(BLACK_BRUSH)); break;
+	case 3: g_what = "CreatePatternBrush(deleted bitmap)"; DeleteObject(bm); r = (LONG_PTR) CreatePatternBrush(bm); break;
+	case 4: g_what = "CreatePatternBrush(bitmap selected in a DC)"; SelectObject(dc, bm); r = (LONG_PTR) CreatePatternBrush(bm); break;
+	case 5: g_what = "CreateDIBPatternBrushPt(NULL)"; r = (LONG_PTR) CreateDIBPatternBrushPt(NULL, DIB_RGB_COLORS); break;
+	case 6: g_what = "CreateDIBPatternBrushPt(usage 2)"; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 2); break;
+	case 7: g_what = "CreateDIBPatternBrushPt(usage 7)"; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 7); break;
+	case 8: g_what = "CreateDIBPatternBrushPt(32 bpp PAL_COLORS)"; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, DIB_PAL_COLORS); break;
+	case 9: g_what = "CreateDIBPatternBrushPt(biSize 0)"; pk->bmiHeader.biSize = 0; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 0); break;
+	case 10: g_what = "CreateDIBPatternBrushPt(biBitCount 3)"; pk->bmiHeader.biBitCount = 3; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 0); break;
+	case 11: g_what = "CreateDIBPatternBrushPt(biWidth 0)"; pk->bmiHeader.biWidth = 0; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 0); break;
+	case 12: g_what = "CreateDIBPatternBrushPt(biHeight 0)"; pk->bmiHeader.biHeight = 0; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 0); break;
+	case 13: g_what = "CreateDIBPatternBrushPt(biPlanes 2)"; pk->bmiHeader.biPlanes = 2; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 0); break;
+	case 14: g_what = "CreateDIBPatternBrushPt(8 bpp BI_RLE8)"; pk8->bmiHeader.biCompression = BI_RLE8; r = (LONG_PTR) CreateDIBPatternBrushPt(pk8, 0); break;
+	case 15: g_what = "CreateDIBPatternBrushPt(biWidth -16)"; pk->bmiHeader.biWidth = -16; r = (LONG_PTR) CreateDIBPatternBrushPt(pk, 0); break;
+	case 16: g_what = "CreateDIBPatternBrush(NULL)"; r = (LONG_PTR) CreateDIBPatternBrush(NULL, 0); break;
+	case 17: g_what = "CreateDIBPatternBrush(0x1234)"; r = (LONG_PTR) CreateDIBPatternBrush((HGLOBAL) 0x1234, 0); break;
+	case 18: g_what = "CreateBrushIndirect(NULL)"; r = (LONG_PTR) CreateBrushIndirect(NULL); break;
+	case 19: g_what = "CreateBrushIndirect(BS_PATTERN 0)"; lb.lbStyle = BS_PATTERN; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
+	case 20: g_what = "CreateBrushIndirect(BS_DIBPATTERNPT 0)"; lb.lbStyle = BS_DIBPATTERNPT; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
+	case 21: g_what = "CreateBrushIndirect(BS_DIBPATTERN 0)"; lb.lbStyle = BS_DIBPATTERN; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
+	case 22: g_what = "CreateBrushIndirect(style 99)"; lb.lbStyle = 99; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
+	case 23: g_what = "CreateBrushIndirect(BS_DIBPATTERNPT usage 2)"; lb.lbStyle = BS_DIBPATTERNPT; lb.lbColor = 2;
+		lb.lbHatch = (ULONG_PTR) pk; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
+	case 24: g_what = "GetObjectA(pattern brush, 4)"; kind = 1; r = GetObjectA(pb.br, 4, buf); break;
+	case 25: g_what = "GetObjectA(pattern brush, 64)"; kind = 1; r = GetObjectA(pb.br, 64, buf); break;
+	case 26: g_what = "FillRect(dc, NULL, pattern brush)"; kind = 1; r = FillRect(dc, NULL, pb.br); break;
+	case 27: g_what = "FillRect(NULL, rect, pattern brush)"; kind = 1; r = FillRect(NULL, &rc, pb.br); break;
+	case 28: g_what = "PatBlt(NULL dc) pattern"; kind = 1; r = PatBlt(NULL, 0, 0, 8, 8, PATCOPY); break;
+	case 29: g_what = "FillRgn(dc, NULL, pattern brush)"; kind = 1; r = FillRgn(dc, NULL, pb.br); break;
+	case 30: g_what = "FillRgn(dc, rgn, NULL)"; kind = 1; r = FillRgn(dc, rg, NULL); break;
+	case 31: g_what = "ExtFloodFill(type 5) pattern"; kind = 1; SelectObject(dc, pb.br); r = ExtFloodFill(dc, 1, 1, 0, 5); break;
+	case 32: g_what = "Polygon(1 point) pattern"; kind = 1; { POINT p = { 3, 3 }; SelectObject(dc, pb.br); r = Polygon(dc, &p, 1); } break;
+	case 33: g_what = "DeleteObject(pattern brush) twice"; kind = 1; DeleteObject(pb.br); r = DeleteObject(pb.br); pb.br = NULL; break;
+	}
+	o = fopen(out, "w");
+	if (kind == 0)
+		fprintf(o, "%-46s %s err %lu", g_what, r ? "brush" : "NULL", GetLastError());
+	else
+		fprintf(o, "%-46s %ld err %lu", g_what, (long) r, GetLastError());
+	if (n == 24 || n == 25)
+	{
+		int i;
+		fprintf(o, " bytes");
+		for (i = 0 ; i < 16 ; i++)
+			fprintf(o, " %02x", (i >= 8 && i < 12) ? 0 : buf[i]);   /* lbHatch (a handle) not printed */
+	}
+	fprintf(o, "\n");
+	fclose(o);
+}
+
+static void sec_invalid(void)
+{
+	char tmp[MAX_PATH], cmd[3 * MAX_PATH];
+	int n;
+	LOG("[invalid]\n");
+	sprintf(tmp, "%s.tmp", g_log);
+	for (n = 0 ; n < NINV ; n++)
+	{
+		STARTUPINFOA si;
+		PROCESS_INFORMATION pi;
+		DWORD code = 0;
+		FILE* r;
+		char line[256];
+		DeleteFileA(tmp);
+		ZeroMemory(&si, sizeof(si));
+		si.cb = sizeof(si);
+		sprintf(cmd, "\"%s\" inv %d \"%s\"", g_self, n, tmp);
+		if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+		{
+			LOG("  %d: CreateProcess failed %lu\n", n, GetLastError());
+			continue;
+		}
+		if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0)
+			TerminateProcess(pi.hProcess, 0x7e);
+		GetExitCodeProcess(pi.hProcess, &code);
+		CloseHandle(pi.hProcess);
+		CloseHandle(pi.hThread);
+		r = fopen(tmp, "r");
+		if (r && fgets(line, sizeof(line), r))
+			LOG("  %2d: %s", n, line);
+		else
+			LOG("  %2d: no result, exit code %08lx\n", n, code);
+		if (r)
+			fclose(r);
+	}
+	DeleteFileA(tmp);
+}
+
+int main(int argc, char** argv)
+{
+	GetModuleFileNameA(NULL, g_self, sizeof(g_self));
+	if (argc >= 4 && !strcmp(argv[1], "inv"))
+	{
+		inv_child(atoi(argv[2]), argv[3]);
+		return 0;
+	}
+	strcpy(g_log, argc >= 2 ? argv[1] : "C:\\K98BRUSH.LOG");
+	g = fopen(g_log, "w");
+	if (!g)
+		return 1;
+	{
+		HDC scr = GetDC(NULL);
+		LOG("k98brush: version %s, screen %d bpp\n", (GetVersion() & 0xffff) == 0x0004 ? "4.0" :
+			(GetVersion() & 0xffff) == 0x0a04 ? "4.10" : "other", GetDeviceCaps(scr, BITSPIXEL) * GetDeviceCaps(scr, PLANES));
+		ReleaseDC(NULL, scr);
+	}
+	if (!dib_new(&g_bg, TW, TH) || !dib_new(&g_pre, TW, TH) || !dib_new(&g_out, TW, TH) || !dib_new(&g_exp, TW, TH)
+			|| !dib_new(&g_exp8, TW, TH))
+	{
+		LOG("no memory\n");
+		return 1;
+	}
+	background();
+	sec_create();
+	sec_fill();
+	sec_targets();
+	sec_window();
+	sec_invalid();
+	LOG("done\n");
+	fclose(g);
+	return 0;
+}

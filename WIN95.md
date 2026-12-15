@@ -158,13 +158,72 @@ one behaviour.
 |---|---|
 | KERNEL32 | calendars (GetCalendarInfoA answers only the two-digit-year limit, as 98), EnumCalendarInfoExA, EnumDateFormatsExA, write watching (VirtualAlloc `MEM_WRITE_WATCH`, GetWriteWatch, ResetWriteWatch: the written pages exactly, through the page table Dirty bits with VKRNLEX.VXD's help - see "Write watching" below; `verify/k98ww.c`), RequestDeviceWakeup (FALSE as 98), VirtualUnlock (98's range checks; 98 locks nothing, so the pages stay as they are), DefineDosDeviceA (SUBST drives through Int 21h 71AAh, as 98 makes them), SetMessageWaitingIndicator (FALSE with ERROR_INVALID_PARAMETER for every handle and count, as measured on 98 with NULL, bad, event, file and mailslot handles; which check inside 98 refuses them was not traced), plus the `common/k95imp.c` functions |
 | USER32 | GetTitleBarInfo, GetScrollBarInfo, GetMenuBarInfo, Get/SetMenuInfo (stored; MNS_NOTIFYBYPOS menus send WM_MENUCOMMAND with 98's parameters; other MNS_ styles are not drawn), EndMenu, GetComboBoxInfo, GetListBoxInfo, GetWindowModuleFileNameW, Register/UnregisterDeviceNotification, GetClipboardSequenceNumber (a clipboard viewer in KernelEx core counts the changes), BlockInput (a journal playback hook makes Windows ignore keyboard and mouse until BlockInput(FALSE) or the blocking thread ends; Ctrl+Alt+Del still cancels it, as on 98), message-only windows (CreateWindowExA/W with parent HWND_MESSAGE, which 95's USER rejects: the window becomes a child of a hidden per-thread root, so as on 98 - measured with `verify/k98msgw.c` - it is never visible, not enumerated and gets no broadcasts, while sent and posted messages arrive; GetParent, GetAncestor, FindWindowA and FindWindowExA - which on 98 finds them with a NULL parent - answer as 98; GetWindowLong/SetWindowLong show and take 98's top-level style (WS_CLIPSIBLINGS, WS_CAPTION unless WS_POPUP, WS_EX_WINDOWEDGE; no WS_CHILD), the size is held to the minimum tracking size as on 98, and EnumWindows, EnumThreadWindows, EnumChildWindows(desktop) and FindWindow(Ex) never show the hidden roots or, from the desktop, the windows below them (still showing them: GetWindow/GetTopWindow walks of the top-level list, GetWindowInfo's style, the CREATESTRUCT style a window gets in WM_CREATE, which is the real child style, and EnumProps, which lists the window's KexMessageWindow95 property). Opera 12 and Pixelformer need them), AlignRects (rules derived from 98's answers, see below), DrawMenuBarTemp (98's is a thunk to 16-bit USER.EXE's DRAWMENUBARTEMP; Windows 95's USER.EXE 4.00.950 exports the same function, ordinal 662, so 95 calls it the same way through QT_Thunk) |
-| GDI32 | SetMagicColors (98's is a thunk to GDI.EXE's SETMAGICCOLORS, which 95's GDI.EXE has: the same call), ColorCorrectPalette (98 corrects with GDI.EXE's ICM 2 engine, which 95 lacks; without a colour transform the palette stays as it is: 98's DC and palette checks - not the entry range - and TRUE) |
+| GDI32 | SetMagicColors (98's is a thunk to GDI.EXE's SETMAGICCOLORS, which 95's GDI.EXE has: the same call), ColorCorrectPalette (98 corrects with GDI.EXE's ICM 2 engine, which 95 lacks; without a colour transform the palette stays as it is: 98's DC and palette checks - not the entry range - and TRUE); pattern brushes larger than 8x8 and from DIB sections (below) |
 | ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); RegNotifyChangeKeyValue (below; RegCloseKey and RegSetValueA are replaced on 95 only to report closes and writes to its watches) |
 | SHELL32 4.72 | the `*_RunDLLA/W` entries (4.00's ANSI functions; PrintersGetCommand_RunDLLA/W and SHInvokePrinterCommandA/W translate 4.72's printer command line `action,len1,len2,buf1 buf2` to the shared-memory block 4.00's PrintersGetCommand_RunDLL takes), DuplicateIcon, ExtractAssociatedIconW/ExA (4.00's ExtractAssociatedIconA), FreeIconList, InternalExtractIconListA/W (0, as 98's), RealShellExecute(Ex)A/W (ShellExecuteEx, as 4.72 fills it), ShellHookProc (98's own stub), DllInstall (S_OK as 98; 4.00 has no REGINST data to register), SHExitWindowsEx, SHGetPathFromIDListW, SHGetNewLinkInfo (95's ordinal 179), DllGetVersion (95's real 4.00), SHQueryRecycleBin, SHEmptyRecycleBin (4.00's own command 141; without confirmation the bin is emptied directly), SHGetSettings; SHGetDataFromIDListW is E_NOTIMPL as on 98 |
 | COMCTL32 | FlatSB_* on the standard scroll bars, Init/GetMUILanguage, ImageList_Duplicate, ImageList_DrawIndirect; ImageList_Read reads streams with flag 0x1000 (written by newer COMCTL32 versions, e.g. in Delphi 2009+ forms) and, for lists with a mask, 0x2000 as 98 does (without a mask 98 refuses 0x2000, as 95's 4.70 does); DllInstall (S_OK as 98) |
 | COMDLG32 | LoadAlterBitmap (a bitmap resource of the installed COMDLG32 with one colour replaced; Windows 95's COMDLG32 has no bitmap resources, so it answers NULL where 98 has pictures for ids 38, 576 and 800) |
 | SHLWAPI 5.0 | all 137 functions IE 5 added to 95's SHLWAPI 4.70: strings, wnsprintf (own wide formatter), paths, colours, SHReg*US*, key helpers, registry and file streams, the Url* family, HashData/UrlHash (98's permutation table, measured), AssocQueryString/Key |
 | IMM32, RASAPI32 | ImmAssociateContextEx & co. (FALSE without an IME, as 98), RasConnectionNotification (a watcher thread) |
+
+**Pattern brushes** (`apilibs/kexbases/k95/k95_brush.c`). Measured with the first `verify/k98brush.c`: on 98 SE
+CreatePatternBrush takes DIB sections and bitmaps of any size, CreateDIBPatternBrushPt packed DIBs of any size, and
+FillRect tiles the whole bitmap. Windows 95's brushes are 16-bit GDI's 8x8 ones: CreatePatternBrush returns NULL
+(last error unchanged) for every DIB section, even 8x8; a DDB or packed DIB larger than 8x8 gives a brush that tiles
+only its top-left 8x8 pixels; a 753x489 32-bit packed DIB is refused (NULL; 128x96 is taken). SUPERAntiSpyware 2013
+loads its 753x489 background with LoadImage(LR_CREATEDIBSECTION) and calls CreatePatternBrush: a grey window on 95.
+On 95 KernelEx now:
+* makes the brush for every bitmap 98 accepts: CreatePatternBrush, CreateDIBPatternBrush, CreateDIBPatternBrushPt and
+  CreateBrushIndirect (BS_PATTERN, BS_DIBPATTERN, BS_DIBPATTERNPT) first ask 95; when 95 refuses (DIB sections, large
+  packed DIBs) the handle the program gets is a real 95 brush made from an 8x8 copy of the top-left corner. For every
+  pattern larger than 8x8 (and every DIB section) KernelEx keeps its own copy of the whole pattern (repeated to at
+  least 256x256 pixels; DDBs as a DDB of the same kind - monochrome stays monochrome - DIBs as a 32-bit DIB section,
+  DIB_PAL_COLORS patterns as the packed DIB, drawn against the target DC's palette at each fill), so the program may
+  delete its bitmap or free its DIB at once, as on 98. The last error is left as 95's call leaves it;
+* draws the whole pattern where programs fill with such a brush: USER32 FillRect, GDI32 PatBlt (every ROP that uses
+  the pattern and no source: PATCOPY, PATINVERT, DPa, Pn, ...), Rectangle, RoundRect, Ellipse, Pie, Chord, Polygon,
+  PolyPolygon (the selected brush and the DC's ROP2), FillRgn, PaintRgn, ExtFloodFill and FloodFill. The area is
+  always the one 95's GDI itself fills: shapes are drawn by 95 into a monochrome mask with the DC's mapping, fill
+  mode and arc direction, less the outline the DC's pen draws, then filled with the pattern by BitBlt (the ROP made
+  the matching source ROP), clipped by the DC's clip region, aligned to the brush origin (SetBrushOrgEx, device
+  units, relative to the DC origin), and the outline is drawn by 95 with the program's pen. Rectangles given right to
+  left or bottom to top and negative PatBlt extents are also drawn by 95's own call into the mask. Flood fills find
+  their area by letting 95 flood copies of the target. Every mapping mode works the same way (the shape comes from
+  95 with the DC's transform; the pattern itself is never scaled, as with any brush). Monochrome DDB patterns take
+  the DC's text and background colours;
+* DeleteObject frees the copy (a brush deleted elsewhere, e.g. by UnregisterClass inside 16-bit USER, is noticed
+  through the GDI object's serial number when the handle comes back); GetObject (A and W) answers 95's LOGBRUSH, with
+  lbHatch naming the program's bitmap / DIB where 95 would name KernelEx's 8x8 copy;
+* DefWindowProcA/W answer WM_ERASEBKGND for a window whose class background is such a brush: the client area is
+  filled with the whole pattern (as FillRect does) and 1 returned.
+Still 95's 8x8 brush (painted inside 16-bit USER, out of reach of 32-bit code without patching USER.EXE): dialog and
+control backgrounds from WM_CTLCOLOR* brushes, the class background of dialogs (DefDlgProc) and of windows whose
+procedure passes WM_ERASEBKGND to something other than DefWindowProcA/W, WM_ICONERASEBKGND, menus and scroll bars;
+also metafile and printer DCs (only display and memory DCs are handled). Not yet measured on 98: the tile alignment
+in window DCs (KernelEx aligns to the client origin, as wine does), GetObject's lbHatch and lbStyle for DIB-section
+brushes, 98's answers for inverted FillRect rectangles - the probe now logs all of them.
+`verify/k98brush.c` (rewritten): [create] 20 constructor/bitmap kinds x 6 sizes (3x5 to 753x489, the program's bitmap
+deleted before the fill) with GetObject's answer, [fill] 38 fill calls (brush origin, clip region, viewport origin,
+MM_ANISOTROPIC, ROPs and ROP2s, pens) with 9 brushes, [targets] 8-bit DIB and screen DDB targets, [window] class
+backgrounds through DefWindowProcA/W, a window procedure's FillRect and a static control's WM_CTLCOLORSTATIC brush
+read back from the screen, [invalid] 34 bad-argument cases in child processes; every pixel line counts the pixels
+that show the whole pattern, the 8x8 tile, the untouched background and anything else, next to what a solid brush
+changes in the same call. `tools/k95brushtest.c` builds the probe around this code under wine, with wine's brush
+constructors answering as 95's (NULL for DIB sections, 8x8 copies, NULL above 64 KB): its 628-line log equals the
+plain probe's under wine (which, like 98, draws whole patterns) except the two expected kinds of lines - lbHatch of
+the simulated 8x8 brushes and the WM_CTLCOLORSTATIC control (wine's 32-bit static control fills with the 8x8 brush, as
+95's USER will). Not yet run on 98 SE or 95.
+Review (second pass): FillRect with a NULL brush is left to 95 (it took the DC's selected brush before); patterns
+whose copies would pass 256 MB (or overflow 32-bit sizes) keep 95's answer; a failed SaveDC or sheet selection falls
+back to 95's fill instead of drawing in device units or from an empty DC; FillRect's cheap checks (brush handle,
+any pattern brush in the process) come before IsBadReadPtr. A process with no such brush pays one per-process lookup
+per call; with one, a critical section and a short table scan (no Win16Lock unless the brush is a pattern brush).
+The probe gained "Rectangle dashpen transparent" and "Rectangle blackpen R2_XORPEN" (38 fill calls, 628 lines):
+under wine the frame of a styled pen, gaps included, is outside the fill and XOR frames are not XORed twice, as
+this code does - to be confirmed on 98 SE. Open questions: a Rectangle/Ellipse/... with such a brush inside a
+BeginPath/EndPath bracket would also paint the pattern at once (95 cannot be asked whether a path is open; not seen
+in programs); a flood fill in a partly covered window reads the covered pixels from the screen copy (the fill itself
+stays clipped to the visible area).
 
 **UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
 KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the
@@ -690,6 +749,7 @@ they are repeatable; 95 gives the Windows 2000 behaviour programs expect and doe
 | `verify/k98regd.c` (typed default registry values) | reference | measured: the same except RegQueryValueA, RegQueryMultipleValuesA and the enumeration order - all three changed to 98's answers (Wine harness `tools/regdeftest.c`; not yet on 95) |
 | `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | reference | the same except: AlignRects (was a failing stub, implemented since: above); SetMagicColors' value (1391 on 95, 1455 on 98 - GDI.EXE's own answer through the same thunk; 95's and 98's GDI.EXE are different builds); LoadAlterBitmap ids 38, 576, 800 (NULL: 95's COMDLG32 has no bitmap resources, and Microsoft's pictures are not shipped); ExtractAssociatedIconA(.txt) last error 126 where 98 leaves 87 (95's own SHELL32 4.00 function, not replaced; which call inside it sets the error was not traced). Round 3 fixed SetMessageWaitingIndicator (87 everywhere), ColorCorrectPalette (no range check), ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList(NULL) and RealShellExecuteW/ExW (98's failures); `tools/k95stubtest.c` under wine gives 98's lines for all of them |
 | `verify/k98alr.c` (USER32 AlignRects: 4800 calls - grid snapping, every side/corner/inside position, chains, degenerate rectangles, generated layouts with every primary index and flags 0..7, bad arguments in child processes) | reference (not yet run) | not yet run; KernelEx-95's code built into the probe on the build machine (`-DK98ALR_LOCAL`, wine) gives 98's 12 known answers (the `[measured]` section, flags 0..3) |
+| `verify/k98brush.c` (pattern brushes: constructors, every fill call, targets, windows, bad arguments) | first version: DIB sections and any size, whole-pattern fills | first version: DIB sections NULL, larger patterns tiled 8x8, 753x489 packed DIB NULL; the rewritten probe with KernelEx's pattern brushes not yet run on either (under wine via `tools/k95brushtest.c`: the same as wine's own whole-pattern fills) |
 | `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | reference | round 3 fixed the three differences: filter bits above 8 (87), a same-data rewrite signals, closing the key does not; `tools/k95rntest.c` under wine (with the write and close reports wired as kexbases wires them on 95) gives 98's 103 lines except the bad-key answer, which comes from the host's RegQueryInfoKey (wine 6, 95 and 98 1010); before the review fix (two agreeing reads) it also signalled "filter 4 subtree 1 delete subkey" under wine - a race of the watcher pass with the deletion; the round-3 95 run did not hit it |
 
 Windows 98 SE with this build gives exactly the stock 98 results in all of them, and kextest 566/44 as stock.

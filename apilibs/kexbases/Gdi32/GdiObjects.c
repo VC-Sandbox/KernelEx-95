@@ -26,6 +26,10 @@
 #include "kexcoresdk.h"
 #include "Orhpans.h"
 #include "kexseh.h" /* clang port: real SEH frames for __try/__except */
+#include "../k95/k95.h"
+
+/* win95 port: pattern brushes larger than 8x8 (k95/k95_brush.c) */
+extern "C" void k95_brush_deleted(HGDIOBJ h);
 
 static WORD g_GDILH_addr;
 static DWORD g_GdiBase;
@@ -234,7 +238,9 @@ BOOL WINAPI DeleteObject_fix( HGDIOBJ hObject )
 			if ( orphans->ForgetOrphan(hObject) )
 				DBGPRINTF(("WARNING: deleted handle %p is destroyed!!!\n",hObject));
 	}
-	return DeleteObject( hObject );
+	if ( !DeleteObject( hObject ) ) return FALSE;
+	if ( k95_is_win95() ) k95_brush_deleted( hObject ); //win95 port: KernelEx's copy of a pattern brush
+	return TRUE;
 }
 
 /* MAKE_EXPORT SelectObject_fix=SelectObject */
