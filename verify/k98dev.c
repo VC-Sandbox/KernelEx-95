@@ -14,6 +14,11 @@
  *  argument checks (NULL handles and contexts), file logs, SetupCopyOEMInf (the oem<n>.inf files it makes in the INF
  *  folder are removed again), the internal helpers (pSetupGuidFromString, ...), INF styles and syntax errors, the
  *  source lookups of copy lines, NULL buffers (size requests) and the error code each function leaves.
+ *  Unattended: each part runs in its own thread under a watchdog (STEP_SECONDS; "TIMEOUT in <step>" in the log,
+ *  the part's windows listed and cancelled, then the part is ended), exceptions are logged, a call that crashes
+ *  Windows 98 SE runs in a child process, the queue callbacks answer everything themselves, and no device that Plug
+ *  and Play would enumerate is left behind (on 98 SE the earlier version hung in the default queue callback and
+ *  its device tests made Plug and Play reinstall SWENUM and offer K98DEVTEST to the Add New Hardware wizard).
  *  Files go to the TEMP folder. Output k98dev.log in the current directory. Build (no SSE, Windows 4.0):
  *    i686-w64-mingw32-gcc -O1 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98dev.exe k98dev.c
  *      -lcfgmgr32 -lsetupapi -ladvapi32 -luser32 -lkernel32   (cfgmgr32 first: mingw's libsetupapi also has CM_*)
@@ -22,10 +27,148 @@
 #include <setupapi.h>
 #include <cfgmgr32.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <string.h>
 
-static FILE* g;
-#define P(...) do { fprintf(g, __VA_ARGS__); fprintf(g, "\n"); fflush(g); } while (0)
+/* The log is written with WriteFile, not through a FILE: the watchdog below may end a blocked test thread, and a
+   thread ended inside fprintf would leave the C runtime's lock of the file held. Lines end in CR LF, as before. The
+   last error is kept: lines print it after other calls. */
+static HANDLE g = INVALID_HANDLE_VALUE;
+static void P(const char* f, ...)
+{
+	static char o[8200];
+	char b[4096];
+	va_list a;
+	int n, i, k = 0;
+	DWORD e = GetLastError(), w;
+	va_start(a, f);
+	n = vsnprintf(b, sizeof(b), f, a);
+	va_end(a);
+	if (n < 0 || n >= (int) sizeof(b))
+		n = sizeof(b) - 1;
+	b[n] = 0;
+	for (i = 0 ; i < n ; i++)
+	{
+		if (b[i] == '\n')
+			o[k++] = '\r';
+		o[k++] = b[i];
+	}
+	o[k++] = '\r';
+	o[k++] = '\n';
+	WriteFile(g, o, k, &w, NULL);
+	SetLastError(e);
+}
+
+/* Unattended runs: every test part runs in its own thread; the main thread waits STEP_SECONDS for it. When a part
+   blocks (a prompt, an invisible dialog, a wait inside the DLL), the log gets "TIMEOUT in <where>" (the last
+   WHERE() label), the part's windows are listed and sent IDCANCEL and WM_CLOSE, and after 10 more seconds the
+   thread is ended; the next part runs. The probe asks for no input anywhere (own queue callbacks, no UI flags). */
+#define STEP_SECONDS 30
+static const char* volatile g_where = "";
+#define WHERE(s) (g_where = (s))
+static DWORD g_step_thread;
+
+static BOOL CALLBACK close_step_window(HWND w, LPARAM l)
+{
+	char cls[64] = "", title[128] = "";
+	if (GetWindowThreadProcessId(w, NULL) != g_step_thread)
+		return TRUE;
+	GetClassNameA(w, cls, sizeof(cls));
+	/* not GetWindowText: it would wait for the blocked thread to answer WM_GETTEXT */
+	SendMessageTimeoutA(w, WM_GETTEXT, sizeof(title), (LPARAM) title, SMTO_ABORTIFHUNG, 1000, NULL);
+	P("  window class \"%s\" title \"%s\" visible %d", cls, title, IsWindowVisible(w) != 0);
+	PostMessageA(w, WM_COMMAND, IDCANCEL, 0);
+	PostMessageA(w, WM_CLOSE, 0, 0);
+	(*(int*) l)++;
+	return TRUE;
+}
+
+/* an exception in a test thread (a DLL calling a NULL callback, ...) ends that thread only */
+static LONG WINAPI step_fault(EXCEPTION_POINTERS* x)
+{
+	P("EXCEPTION %08lx at %p in %s", x->ExceptionRecord->ExceptionCode, x->ExceptionRecord->ExceptionAddress, g_where);
+	if (GetCurrentThreadId() == g_step_thread)
+		ExitThread(2);
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+/* a call that may crash runs in a child process (k98dev /child <name>): it writes one line into k98child.txt,
+   which the parent copies into the log; a crash gives "crashed <code>" */
+static int child_main(const char* name);
+static void child(const char* name)
+{
+	char cmd[MAX_PATH + 64], line[512] = "";
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	DWORD code = 99, n = 0;
+	HANDLE f;
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	DeleteFileA("k98child.txt");
+	GetModuleFileNameA(NULL, cmd, MAX_PATH);
+	sprintf(cmd + strlen(cmd), " /child %s", name);
+	if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+	{
+		P("%s: child not started, error %lu", name, GetLastError());
+		return;
+	}
+	if (WaitForSingleObject(pi.hProcess, STEP_SECONDS * 1000) == WAIT_TIMEOUT)
+	{
+		P("%s: TIMEOUT (child ended)", name);
+		TerminateProcess(pi.hProcess, 98);
+		WaitForSingleObject(pi.hProcess, 5000);
+	}
+	GetExitCodeProcess(pi.hProcess, &code);
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	f = CreateFileA("k98child.txt", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (f != INVALID_HANDLE_VALUE)
+	{
+		ReadFile(f, line, sizeof(line) - 1, &n, NULL);
+		line[n] = 0;
+		CloseHandle(f);
+	}
+	if (n)
+		P("%s", line);
+	else
+		P("%s: crashed %08lx", name, code);
+}
+
+static DWORD WINAPI step_thread(LPVOID p)
+{
+	((void (*)(void)) p)();
+	return 0;
+}
+
+static void run_step(const char* name, void (*fn)(void))
+{
+	HANDLE h;
+	DWORD t;
+	g_where = name;
+	h = CreateThread(NULL, 0x100000, step_thread, (LPVOID) fn, 0, &g_step_thread);
+	if (!h)
+	{
+		fn();
+		return;
+	}
+	for (t = 0 ; WaitForSingleObject(h, 1000) == WAIT_TIMEOUT ; t++)
+	{
+		if (t == STEP_SECONDS)
+		{
+			int n = 0;
+			P("TIMEOUT in %s", g_where);
+			EnumWindows(close_step_window, (LPARAM) &n);
+			P("  %d window(s)", n);
+		}
+		else if (t == STEP_SECONDS + 10)
+		{
+			P("  still blocked: thread ended");
+			TerminateThread(h, 1);
+			break;
+		}
+	}
+	CloseHandle(h);
+}
 
 static const char inf_text[] =
 	"; a test INF\r\n"
@@ -248,6 +391,20 @@ static void t_setupdi(void)
 		SetupDiDestroyDeviceInfoList(s);
 	r = SetupDiClassNameFromGuidA(&system_class, name, sizeof(name), &req);
 	P("SetupDiClassNameFromGuidA(System) = %d \"%s\"", r, r ? name : "");
+	{
+		/* how this machine's registry spells the class key (the name above follows it, or not) */
+		HKEY k;
+		char kn[64] = "<none>", e[64];
+		DWORD i;
+		if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Services\\Class", 0, KEY_READ, &k))
+		{
+			for (i = 0 ; !RegEnumKeyA(k, i, e, sizeof(e)) ; i++)
+				if (!lstrcmpiA(e, "System"))
+					lstrcpyA(kn, e);
+			RegCloseKey(k);
+		}
+		P("  Services\\Class key \"%s\"", kn);
+	}
 	r = SetupDiClassGuidsFromNameA("Display", gl, 64, &req);
 	P("SetupDiClassGuidsFromNameA(Display) = %d %lu %08lx", r, req, req ? gl[0].Data1 : 0);
 	r = SetupDiGetClassDescriptionA(&system_class, buf, sizeof(buf), &req);
@@ -460,11 +617,13 @@ static void t_machine(void)
 		r = SetupDiGetClassDescriptionExA(NULL, (PSTR) gl, sizeof(gl), NULL, x, NULL);
 		P("SetupDiGetClassDescriptionExA(no class, \\\\NOSUCHPC) = %s %lu", R(r));
 		SetLastError(0xdead);
+		memset(gl, 0, sizeof(gl));
 		r = SetupDiGetClassDescriptionExA(NULL, (PSTR) gl, sizeof(gl), NULL, NULL, NULL);
-		P("SetupDiGetClassDescriptionExA(no class) = %s %lu", R(r));
+		P("SetupDiGetClassDescriptionExA(no class) = %s %lu \"%.40s\"", R(r), r ? (char*) gl : "");
 		SetLastError(0xdead);
+		memset(gl, 0, sizeof(gl));
 		r = SetupDiGetClassDescriptionA(NULL, (PSTR) gl, sizeof(gl), NULL);
-		P("SetupDiGetClassDescriptionA(no class) = %s %lu", R(r));
+		P("SetupDiGetClassDescriptionA(no class) = %s %lu \"%.40s\"", R(r), r ? (char*) gl : "");
 		SetLastError(0xdead);
 		r = SetupDiBuildClassInfoListExA(0, gl, 4, NULL, NULL, (PVOID) 1);
 		P("SetupDiBuildClassInfoListExA(Reserved 1) = %s %lu", R(r));
@@ -643,6 +802,12 @@ static void t_sets(void)
 	d2.cbSize = sizeof(d2);
 	r = SetupDiOpenDeviceInfoA(s, otherid, NULL, 0, &d2);
 	P("another class's device into a set without class = %s %lu count %lu", R(r), count_set(s, NULL));
+	SetLastError(0xdead);
+	id[0] = 0;
+	r = SetupDiOpenDeviceInfoA(s, NULL, NULL, 0, &d2);
+	if (r)
+		SetupDiGetDeviceInstanceIdA(s, &d2, id, sizeof(id), NULL);
+	P("NULL into a set without class = %s %lu count %lu \"%s\"", R(r), count_set(s, NULL), id);
 	SetupDiDestroyDeviceInfoList(s);
 
 	/* install parameters, class install parameters, the selected device */
@@ -665,6 +830,7 @@ static void t_sets(void)
 		ip.cbSize = sizeof(ip);
 		SetupDiGetDeviceInstallParamsA(s, &d, &ip);
 		ip.Flags |= DI_NOVCP;
+		SetLastError(0xdead);
 		r = SetupDiSetDeviceInstallParamsA(s, &d, &ip);
 		ip.Flags = 0;
 		SetupDiGetDeviceInstallParamsA(s, &d, &ip);
@@ -775,9 +941,23 @@ static void t_sets(void)
 		SetupDiGetDeviceInstanceIdA(s, &d2, id, sizeof(id), &req);
 		P("  a second one = %s %lu \"%s\" count %lu", R(r), id, count_set(s, NULL));
 	}
+	/* An existing device's ID: not a real device's any more. Windows 98 SE accepted the ID of a started System
+	   device (ROOT\SWENUM\0000) here, and destroying the set then made 98's Plug and Play install that device
+	   again (Version Conflict prompts for ks.sys and swenum.sys). The device used now is the probe's own: a
+	   registry entry under an enumerator that does not exist (K98ENUM), so no enumerator ever reports it. */
+	{
+		HKEY k;
+		if (!RegCreateKeyA(HKEY_LOCAL_MACHINE, "Enum\\K98ENUM\\K98DEV\\0000", &k))
+		{
+			RegSetValueExA(k, "Class", 0, REG_SZ, (const BYTE*) "System", 7);
+			RegSetValueExA(k, "ClassGUID", 0, REG_SZ, (const BYTE*) "{4d36e97d-e325-11ce-bfc1-08002be10318}", 39);
+			RegSetValueExA(k, "DeviceDesc", 0, REG_SZ, (const BYTE*) "K98 registry-only device", 25);
+			RegCloseKey(k);
+		}
+	}
 	SetLastError(0xdead);
-	r = SetupDiCreateDeviceInfoA(s, sysid, &system_guid, NULL, NULL, 0, &d2);
-	P("CreateDeviceInfoA(an existing device's ID) = %s %lu", R(r));
+	r = SetupDiCreateDeviceInfoA(s, "K98ENUM\\K98DEV\\0000", &system_guid, NULL, NULL, 0, &d2);
+	P("CreateDeviceInfoA(a registry-only device's ID) = %s %lu", R(r));
 	SetLastError(0xdead);
 	r = SetupDiCreateDeviceInfoA(s, "BADNAME", &system_guid, NULL, NULL, 0, &d2);
 	P("CreateDeviceInfoA(BADNAME) = %s %lu", R(r));
@@ -793,6 +973,11 @@ static void t_sets(void)
 	SetupDiDestroyDeviceInfoList(s);
 	P("after destroying the set: K98DEVTEST\\0000 key %d, 0001 %d, K98DEVTEST key %d", reg_exists("Enum\\ROOT\\K98DEVTEST\\0000"),
 			reg_exists("Enum\\ROOT\\K98DEVTEST\\0001"), reg_exists("Enum\\ROOT\\K98DEVTEST"));
+	P("  registry-only device key %d", reg_exists("Enum\\K98ENUM\\K98DEV\\0000"));
+	/* removed at once: Windows 98 SE leaves an empty Enum\ROOT\K98DEVTEST behind (above), which its Plug and
+	   Play turned into an Add New Hardware wizard at the next enumeration of the root */
+	RegDeleteKeyA(HKEY_LOCAL_MACHINE, "Enum\\ROOT\\K98DEVTEST");
+	RegDeleteKeyA(HKEY_LOCAL_MACHINE, "Enum\\K98ENUM");
 
 	/* registered: the device stays (removed by this test afterwards) */
 	s = SetupDiCreateDeviceInfoList(&system_guid, NULL);
@@ -804,6 +989,7 @@ static void t_sets(void)
 	SetupDiDestroyDeviceInfoList(s);
 	P("after destroying: key %d", reg_exists("Enum\\ROOT\\K98DEVTEST\\0000"));
 	s = SetupDiCreateDeviceInfoList(NULL, NULL);
+	SetLastError(0xdead);
 	r = SetupDiOpenDeviceInfoA(s, "ROOT\\K98DEVTEST\\0000", NULL, 0, &d);
 	P("OpenDeviceInfo(the registered one, not started) = %s %lu", R(r));
 	SetupDiDestroyDeviceInfoList(s);
@@ -885,6 +1071,7 @@ static const char inf2_text[] =
 	"D10 = 10\r\nD11 = 11\r\nD12 = 12\r\nD13 = 13\r\nD17 = 17\r\nD18 = 18\r\nD20 = 20\r\nD21 = 21\r\nD22 = 22\r\n"
 	"D23 = 23\r\nD24 = 24\r\nD25 = 25\r\nD30 = 30\r\nD50 = 50\r\nD51 = 51\r\nD52 = 52\r\nD53 = 53\r\nD54 = 54\r\n"
 	"D16422 = 16422\r\nD16386 = 16386\r\nDM1 = -1, C:\\ABS\r\nD0 = 0\r\nD1 = 1\r\nD99 = 99\r\nDU = 32769, SUB\r\n"
+	"D16 = 16\r\nD19 = 19\r\nD26 = 26\r\nD28 = 28\r\nD55 = 55\r\nD16384 = 16384\r\n"
 	"[SourceDisksNames]\r\n"
 	"1 = \"Disk One\", TAG1.TAG, , \\DISK1\r\n"
 	"2 = \"Disk Two\", TAG2.TAG\r\n"
@@ -917,7 +1104,8 @@ static void t_inf2(void)
 	WCHAR wbuf[256];
 	BOOL r;
 	static const char* dsec[] = { "D10", "D11", "D12", "D13", "D17", "D18", "D20", "D21", "D22", "D23", "D24", "D25", "D30",
-			"D50", "D51", "D52", "D53", "D54", "D16422", "D16386", "DM1", "D0", "D1", "D99", "DU", "Files.Copy", "Nope", NULL };
+			"D50", "D51", "D52", "D53", "D54", "D16422", "D16386", "DM1", "D0", "D1", "D99", "DU", "Files.Copy", "Nope",
+			"D16", "D19", "D26", "D28", "D55", "D16384", NULL };
 
 	P("[INF more]");
 	sprintf(path, "%sK98INF2.INF", tmpdir);
@@ -1407,18 +1595,42 @@ static UINT CALLBACK queue_cb(PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
 	case SPFILENOTIFY_STARTDELETE: case SPFILENOTIFY_STARTRENAME: case SPFILENOTIFY_STARTCOPY:
 	case SPFILENOTIFY_ENDDELETE: case SPFILENOTIFY_ENDRENAME: case SPFILENOTIFY_ENDCOPY:
 	case SPFILENOTIFY_DELETEERROR: case SPFILENOTIFY_RENAMEERROR: case SPFILENOTIFY_COPYERROR:
+	case SPFILENOTIFY_TARGETEXISTS:
 	{
 		FILEPATHS_A* f = (FILEPATHS_A*) p1;
-		P("  notify %lu target %s source %s error %u flags %lx p2 %lu", (unsigned long) n, base(f->Target), base(f->Source),
-				f->Win32Error, f->Flags, n == SPFILENOTIFY_COPYERROR ? 0 : (unsigned long) p2);
+		/* FILEPATHS.Flags is only meaningful for copies: for deletes, renames and TARGETEXISTS Windows 98 SE
+		   leaves whatever its stack held there (0x17 on a real 98 SE, stack addresses under wine), so it is not
+		   printed */
+		BOOL copy = n == SPFILENOTIFY_STARTCOPY || n == SPFILENOTIFY_ENDCOPY || n == SPFILENOTIFY_COPYERROR;
+		char fl[16] = "-";
+		if (copy)
+			sprintf(fl, "%lx", (unsigned long) f->Flags);
+		P("  notify %lu target %s source %s error %u flags %s p2 %lu", (unsigned long) n, base(f->Target), base(f->Source),
+				f->Win32Error, fl, n == SPFILENOTIFY_COPYERROR ? 0 : (unsigned long) p2);
 		return n == SPFILENOTIFY_STARTDELETE || n == SPFILENOTIFY_STARTRENAME || n == SPFILENOTIFY_STARTCOPY ? FILEOP_DOIT :
 				(n == SPFILENOTIFY_DELETEERROR || n == SPFILENOTIFY_RENAMEERROR || n == SPFILENOTIFY_COPYERROR) ? FILEOP_SKIP : 0;
 	}
 	case SPFILENOTIFY_NEEDMEDIA:
 	{
+		/* answered without a prompt: the media is there (FILEOP_DOIT) when the file or its compressed form
+		   (name with _ as last character) is in the source path, else the file is skipped */
 		SOURCE_MEDIA_A* m = (SOURCE_MEDIA_A*) p1;
-		P("  NEEDMEDIA file %s tag %s desc %s", m->SourceFile, m->Tagfile, m->Description);
-		return FILEOP_SKIP;
+		char f[MAX_PATH * 2];
+		BOOL there = FALSE;
+		if (m->SourcePath && m->SourceFile)
+		{
+			int l;
+			sprintf(f, "%s\\%s", m->SourcePath, m->SourceFile);
+			there = GetFileAttributesA(f) != INVALID_FILE_ATTRIBUTES;
+			l = strlen(f);
+			if (!there && l > 0)
+			{
+				f[l - 1] = '_';
+				there = GetFileAttributesA(f) != INVALID_FILE_ATTRIBUTES;
+			}
+		}
+		P("  NEEDMEDIA file %s tag %s desc %s -> %s", m->SourceFile, m->Tagfile, m->Description, there ? "DOIT" : "SKIP");
+		return there ? FILEOP_DOIT : FILEOP_SKIP;
 	}
 	case SPFILENOTIFY_QUEUESCAN:
 		P("  QUEUESCAN %s", base((const char*) p1));
@@ -1523,19 +1735,76 @@ static void print_reg(HKEY root, const char* key, const char* name)
 	}
 }
 
+static char src[MAX_PATH], out[MAX_PATH];
+#define FILES_LOCALS \
+	char path[MAX_PATH], *actual = NULL; \
+	DWORD ss = 0, ds = 0, e = 0, res = 0, i = 0, req = 0; \
+	UINT type = 99; \
+	HSPFILEQ q; \
+	HKEY hkr; \
+	BYTE cab[256]; \
+	BOOL r = 0; \
+	(void) actual; (void) ss; (void) ds; (void) e; (void) res; (void) i; (void) req; (void) type; (void) q; \
+	(void) hkr; (void) cab; (void) r
+
+static int child_main(const char* name)
+{
+	char text[4096], path[MAX_PATH], line[512];
+	HANDLE f;
+	DWORD n;
+	BOOL r;
+	if (strcmp(name, "nocb"))
+		return 1;
+	sprintf(text, inst_text, tmpdir);
+	write_file("K98INST.INF", text, strlen(text));
+	sprintf(path, "%sK98INST.INF", tmpdir);
+	{
+		HINF inf = SetupOpenInfFileA(path, NULL, INF_STYLE_WIN4, NULL);
+		SetLastError(0xdead);
+		r = SetupInstallFromInfSectionA(NULL, inf, "Inst", SPINST_FILES, NULL, NULL, 0, NULL, NULL, NULL, NULL);
+		sprintf(line, "SetupInstallFromInfSectionA(files, no callback) = %s %lu", R(r));
+		SetupCloseInfFile(inf);
+	}
+	f = CreateFileA("k98child.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+	WriteFile(f, line, strlen(line), &n, NULL);
+	CloseHandle(f);
+	return 0;
+}
+
+/* the default callback for SetupInstallFromInfSection, without its STARTQUEUE and ENDQUEUE: Windows 98 SE's
+   default callback fails STARTQUEUE when it cannot make its progress window (owner INVALID_HANDLE_VALUE; the queue
+   is then not committed) and waits forever in ENDQUEUE (see t_defcb); answered here with TRUE and 0. The
+   notifications and answers are listed. */
+static char g_notes[512];
+static UINT CALLBACK def_cb(PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
+{
+	UINT r = n == SPFILENOTIFY_ENDQUEUE ? 0 : n == SPFILENOTIFY_STARTQUEUE ? TRUE : SetupDefaultQueueCallbackA(ctx, n, p1, p2);
+	/* the answers to END notifications are not used, and Windows 98 SE's are not defined (under wine: stack
+	   values): only the notification is listed */
+	BOOL end = n == SPFILENOTIFY_ENDQUEUE || n == SPFILENOTIFY_ENDSUBQUEUE || n == SPFILENOTIFY_ENDCOPY ||
+			n == SPFILENOTIFY_ENDDELETE || n == SPFILENOTIFY_ENDRENAME;
+	if (strlen(g_notes) < sizeof(g_notes) - 32)
+		sprintf(g_notes + strlen(g_notes), end ? " %x" : " %x=%u", n, r);
+	return r;
+}
+
 static void t_files(void)
 {
-	char src[MAX_PATH], out[MAX_PATH], path[MAX_PATH], *actual = NULL;
-	DWORD ss = 0, ds = 0, e, res, i, req = 0;
-	UINT type = 99;
-	HSPFILEQ q;
-	HKEY hkr;
-	BYTE cab[256];
-	BOOL r;
+	FILES_LOCALS;
 
 	P("[SETUPAPI files]");
 	sprintf(src, "%sK98SRC\\", tmpdir);
 	sprintf(out, "%sK98OUT\\", tmpdir);
+	{
+		/* a clean output folder: a run must not see the files of an earlier one */
+		static const char* old[] = { "A0.TXT", "A2.TXT", "B.TXT", "B2.TXT", "B3.TXT", "C.TXT", "C2.TXT", "MISSING.TXT",
+				"EXIST.TXT", "OLD.TXT", "R1.TXT", "R2.TXT", "I1.TXT", "I2.TXT", NULL };
+		for (i = 0 ; old[i] ; i++)
+		{
+			sprintf(path, "%s%s", out, old[i]);
+			DeleteFileA(path);
+		}
+	}
 	CreateDirectoryA(src, NULL);
 	CreateDirectoryA(out, NULL);
 	write_file("K98SRC\\A.TXT", "plain A", 7);
@@ -1592,7 +1861,13 @@ static void t_files(void)
 	sprintf(path, "%sC2.TXT", out);
 	P("SetupIterateCabinetA = %s %lu \"%s\"", R(r), read_text(path));
 
+}
+
+static void t_queue(void)
+{
+	FILES_LOCALS;
 	/* a queue: copy (plain, compressed, missing, kept by NOOVERWRITE), delete, rename */
+	WHERE("queue");
 	q = SetupOpenFileQueue();
 	P("SetupOpenFileQueue = %s", q != INVALID_HANDLE_VALUE ? "ok" : "FAIL");
 	sprintf(path, "%sK98SRC", tmpdir);
@@ -1612,6 +1887,7 @@ static void t_files(void)
 	r = SetupScanFileQueueA(q, SPQ_SCAN_USE_CALLBACK | SPQ_SCAN_FILE_PRESENCE, NULL, queue_cb, NULL, &res);
 	P("SetupScanFileQueueA(both) = %s %lu", R(r));
 	P("SetupCommitFileQueueA:");
+	WHERE("SetupCommitFileQueueA");
 	r = SetupCommitFileQueueA(NULL, q, queue_cb, NULL);
 	P("= %s %lu", R(r));
 	r = SetupScanFileQueueA(q, SPQ_SCAN_FILE_PRESENCE, NULL, NULL, NULL, &res);
@@ -1627,23 +1903,49 @@ static void t_files(void)
 		}
 	}
 
+}
+
+static void t_defcb(void)
+{
+	FILES_LOCALS;
 	/* the default callback, quiet */
 	{
-		PVOID ctx = SetupInitDefaultQueueCallbackEx((HWND) INVALID_HANDLE_VALUE, NULL, 0, 0, NULL);
+		/* called in this order (the earlier version passed the five calls as arguments of one P(), which gcc
+		   evaluates last to first: ENDQUEUE came first, and Windows 98 SE's ENDQUEUE without a STARTQUEUE waits
+		   for messages forever - the probe's hang on 98 SE) */
+		PVOID ctx;
 		FILEPATHS_A fp;
+		UINT a1, a2, a3, a4, a5;
 		fp.Target = "X";
 		fp.Source = "Y";
 		fp.Win32Error = 0;
 		fp.Flags = 0;
-		P("default callback: STARTQUEUE %u STARTSUBQUEUE %u STARTCOPY %u ENDCOPY %u ENDQUEUE %u",
-				SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_STARTQUEUE, 0, 0),
-				SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_STARTSUBQUEUE, FILEOP_COPY, 1),
-				SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_STARTCOPY, (UINT_PTR) &fp, FILEOP_COPY),
-				SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_ENDCOPY, (UINT_PTR) &fp, 0),
-				SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_ENDQUEUE, 1, 0));
+		WHERE("SetupInitDefaultQueueCallbackEx");
+		ctx = SetupInitDefaultQueueCallbackEx((HWND) INVALID_HANDLE_VALUE, NULL, 0, 0, NULL);
+		WHERE("default callback STARTQUEUE");
+		a1 = SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_STARTQUEUE, 0, 0);
+		WHERE("default callback STARTSUBQUEUE");
+		a2 = SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_STARTSUBQUEUE, FILEOP_COPY, 1);
+		WHERE("default callback STARTCOPY");
+		a3 = SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_STARTCOPY, (UINT_PTR) &fp, FILEOP_COPY);
+		WHERE("default callback ENDCOPY");
+		a4 = SetupDefaultQueueCallbackA(ctx, SPFILENOTIFY_ENDCOPY, (UINT_PTR) &fp, 0);
+		/* no ENDQUEUE: Windows 98 SE's default callback answers it by waiting for its progress window to go, and
+		   with no window (owner INVALID_HANDLE_VALUE: none made) it waits for messages forever (under wine:
+		   IsWindow(NULL), then WaitMessage) */
+		(void) a5;
+		/* ENDCOPY: Windows 98 SE returns no defined value there (under wine: a stack value) */
+		P("default callback: STARTQUEUE %u STARTSUBQUEUE %u STARTCOPY %u ENDCOPY %s", a1, a2, a3,
+				a4 == 0 ? "0" : a4 == 1 ? "1" : a4 == 2 ? "2" : "other");
+		WHERE("SetupTermDefaultQueueCallback");
 		SetupTermDefaultQueueCallback(ctx);
 	}
 
+}
+
+static void t_install(void)
+{
+	FILES_LOCALS;
 	/* installing a section */
 	{
 		char text[4096], ini[MAX_PATH];
@@ -1660,8 +1962,13 @@ static void t_files(void)
 		ctx = SetupInitDefaultQueueCallbackEx((HWND) INVALID_HANDLE_VALUE, NULL, 0, 0, NULL);
 		sprintf(path, "%sK98SRC", tmpdir);
 		SetLastError(0xdead);
-		r = SetupInstallFromInfSectionA(NULL, inf, "Inst", SPINST_ALL, hkr, path, 0, SetupDefaultQueueCallbackA, ctx, NULL, NULL);
+		WHERE("SetupInstallFromInfSectionA(Inst, default callback)");
+		g_notes[0] = 0;
+		/* 0x1f: SPINST_ALL of Windows 98 SE's time (LOGCONFIG, INIFILES, REGISTRY, INI2REG, FILES); later headers
+		   have 0x3ff, which 98 SE refuses (below) */
+		r = SetupInstallFromInfSectionA(NULL, inf, "Inst", 0x1f, hkr, path, 0, def_cb, ctx, NULL, NULL);
 		P("SetupInstallFromInfSectionA = %s %lu", R(r));
+		P("  notifications:%s", g_notes);
 		SetupTermDefaultQueueCallback(ctx);
 		RegCloseKey(hkr);
 		sprintf(path, "%sI1.TXT", out);
@@ -1685,22 +1992,43 @@ static void t_files(void)
 		SetLastError(0xdead);
 		r = SetupInstallFromInfSectionA(NULL, inf, "Nope", SPINST_REGISTRY, NULL, NULL, 0, NULL, NULL, NULL, NULL);
 		P("SetupInstallFromInfSectionA(missing section) = %s %lu", R(r));
+		{
+			DWORD bad = 0, b;
+			for (b = 0 ; b < 32 ; b++)
+			{
+				SetLastError(0xdead);
+				if (!SetupInstallFromInfSectionA(NULL, inf, "Nope", 1UL << b, NULL, NULL, 0, NULL, NULL, NULL, NULL) &&
+						GetLastError() == ERROR_INVALID_FLAGS)
+					bad |= 1UL << b;
+			}
+			P("  flags refused with ERROR_INVALID_FLAGS: %08lx", bad);
+			SetLastError(0xdead);
+			r = SetupInstallFromInfSectionA(NULL, inf, "Nope", 0x3ff, NULL, NULL, 0, NULL, NULL, NULL, NULL);
+			P("SetupInstallFromInfSectionA(missing section, 0x3ff) = %s %lu", R(r));
+		}
 		SetLastError(0xdead);
-		r = SetupInstallFromInfSectionA(NULL, inf, "Inst", SPINST_FILES, NULL, NULL, 0, NULL, NULL, NULL, NULL);
-		P("SetupInstallFromInfSectionA(files, no callback) = %s %lu", R(r));
 		SetupCloseInfFile(inf);
+		/* in a child process: Windows 98 SE calls the NULL callback (a crash under wine) */
+		WHERE("SetupInstallFromInfSectionA(files, no callback)");
+		child("nocb");
 	}
 	/* one file */
 	{
 		char dst[MAX_PATH];
 		sprintf(dst, "%sI2.TXT", out);
 		SetLastError(0xdead);
+		WHERE("SetupInstallFileA");
 		r = SetupInstallFileA(NULL, NULL, "B.TXT", src, dst, 0, NULL, NULL);
 		P("SetupInstallFileA(B.TXT) = %s %lu \"%s\"", R(r), read_text(dst));
 		SetLastError(0xdead);
 		r = SetupInstallFileA(NULL, NULL, "A.TXT", src, dst, SP_COPY_NOOVERWRITE, NULL, NULL);
 		P("SetupInstallFileA(NOOVERWRITE, exists) = %s %lu \"%s\"", R(r), read_text(dst));
 	}
+}
+
+static void t_files_more(void)
+{
+	FILES_LOCALS;
 	/* disk space */
 	{
 		HDSKSPC ds = SetupCreateDiskSpaceListA(NULL, 0, 0);
@@ -1795,6 +2123,7 @@ static void t_files(void)
 		if (inf != INVALID_HANDLE_VALUE)
 			SetupCloseInfFile(inf);
 		SetLastError(0xdead);
+		WHERE("SetupDiInstallClassA");
 		r = SetupDiInstallClassA(NULL, cpath, 0, NULL);
 		P("SetupDiInstallClassA = %s %lu", R(r));
 		v[0] = 0;
@@ -2226,28 +2555,35 @@ static void t_helpers(void)
 	E(SetupSetPlatformPathOverrideA("alpha"));
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
-	g = fopen("k98dev.log", "w");
-	if (!g)
-		return 99;
-	t_inf();
-	t_cm();
-	t_setupdi();
+	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX | SEM_NOGPFAULTERRORBOX);
 	GetTempPathA(sizeof(tmpdir), tmpdir);
-	t_machine();
-	t_sets();
-	t_inf2();
-	t_inf3();
-#ifndef K98DEV_NO_FILES          /* -DK98DEV_NO_FILES: without the file queue part (under wine Windows 98 SE's
-	                                   DLL waits in a prompt there) */
-	t_files();
+	if (argc > 2 && !strcmp(argv[1], "/child"))
+		return child_main(argv[2]);
+	g = CreateFileA("k98dev.log", GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, 0, NULL);
+	if (g == INVALID_HANDLE_VALUE)
+		return 99;
+	SetUnhandledExceptionFilter(step_fault);
+	run_step("t_inf", t_inf);
+	run_step("t_cm", t_cm);
+	run_step("t_setupdi", t_setupdi);
+	run_step("t_machine", t_machine);
+	run_step("t_sets", t_sets);
+	run_step("t_inf2", t_inf2);
+	run_step("t_inf3", t_inf3);
+#ifndef K98DEV_NO_FILES          /* -DK98DEV_NO_FILES: without the file part */
+	run_step("t_files", t_files);
+	run_step("t_queue", t_queue);
+	run_step("t_defcb", t_defcb);
+	run_step("t_install", t_install);
+	run_step("t_files_more", t_files_more);
 #endif
-	t_args();
-	t_filelog();
-	t_oeminf();
-	t_helpers();
+	run_step("t_args", t_args);
+	run_step("t_filelog", t_filelog);
+	run_step("t_oeminf", t_oeminf);
+	run_step("t_helpers", t_helpers);
 	P("END");
-	fclose(g);
+	CloseHandle(g);
 	return 0;
 }
