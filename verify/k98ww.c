@@ -664,7 +664,10 @@ static void test_exits(void)
  * VKRNLEX refused the dead child's frames when they were reused for this process's watched pages */
 static void test_sizes_again(void)
 {
-	long before = probe_vxd("before the second [sizes] pass"), taken = g_taken;
+	long before, taken;
+	section("probes: before the second [sizes] pass");
+	before = probe_vxd("before the second [sizes] pass");
+	taken = g_taken;
 	test_sizes("again after the TerminateProcess child: ");
 	section("probes: second [sizes] pass");
 	if (before >= 0 && probe_vxd("after the second [sizes] pass") >= 0 && taken >= 0 && g_taken >= 0)

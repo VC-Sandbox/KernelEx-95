@@ -298,11 +298,14 @@ is reused for another page), and gives it back before unlocking, so the pager ne
 Processes ended by TerminateProcess. Windows 95 has no DESTROY_PROCESS message and such a process gets no
 DLL_PROCESS_DETACH, so its locks stay in the VxD's table. Measured on 95 under KVM (k98ww round 4, before the
 change below): a child that calls TerminateProcess leaves its 16 pages counted ("locked now" +16), the VMM still
-hands those physical frames to other processes' pages, and in a later process exactly 16 pages per watched region
-(32 after two such children) were reported as written although never written. Read from the code: kexbases counts
-a page the VxD did not lock as written on every call, and the VxD refused a lock when the page's frame was already
-in its table (the other refusals - cap reached, `_LinPageLock` failing, entry not present - do not fit: 48 of 4096
-pages were locked, and the number of such pages equals the leaked count exactly); the new `taken over` count below
+hands those physical frames to other processes' pages, and in a later process never-written pages were reported as
+written: with 16 entries leaked (the `page` run) a run of 16 contiguous pages in each of the [1 MB], [1 MB
+top-down] and [4 MB] regions and 7 in the paging region; with 32 leaked (a second run without restart) only 1 page,
+in the [4 MB] region - how many show up depends on which frames the VMM happens to reuse, never more than were
+leaked. Read from the code: kexbases counts a page the VxD did not lock as written on every call, and the VxD
+refused a lock when the page's frame was already in its table (the other refusals - cap reached, `_LinPageLock`
+failing, entry not present - do not fit: at most 52 of 4096 pages were locked, and no region ever showed more such
+pages than were leaked); the new `taken over` count below
 is there to confirm it on 95. Now a frame that is already in the table when a newly committed watched page is locked is taken over:
 the entry is given the new page number, the count and the cap do not change, the new page's Dirty bit is cleared
 as for any lock. Reasoned, not measured: the frame can only be there because its old page is gone (private memory
