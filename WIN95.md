@@ -528,15 +528,20 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   whatever comes first (a mark there is invalid), a single character does not; sara am is no character stop; a
   tone mark or vowel mark after a tone mark and the same vowel mark twice are invalid; in Indic items a letter
   after a virama is no stop and the same mark twice is invalid; a mark that starts a combining item is no stop.
-  Compared with 98's logs (main session's 95 run against stock 98 SE, and under wine against the 98 logs of
-  `verify/k98usp.c` and the `verify/k98uspf.c` fuzz/real-text runs): every ScriptItemize line of
-  `verify/k98uspd.c` matches. Still different, with the cause: `k98uspd` record 0439 (Windows 95's
-  IsValidLocale says Hindi is not installed, 98's says it is - the line's own `valid=` column differs too);
-  `k98uspt` 20 lines (five texts whose words only a dictionary finds: "สวัสดีครับ", "แม่น้ำ", "ใจดีมาก", the
-  long sentence, and nonsense "เเกไ" where 98 does not break before sara ai maimalai); `k98uspk`: MS Sans
-  Serif's default character is 0x80 in Windows 95's SSERIFE.FON and 0x81 in 98's (read from both disks), and
-  GDI maps the missing "Microsoft Sans Serif" at 48 pixels to Arial on 95 and to Tahoma on 98 (font mapper, not
-  USP10). In the fuzz logs two lines still differ where the old code matched (right-to-left runs of one Indic
+  Compared with 98's logs (integration build on the updated 95 OSR2 machine against stock 98 SE, same TrueType
+  fonts and code pages, and under wine against the 98 logs of `verify/k98usp.c` and the `verify/k98uspf.c`
+  fuzz/real-text runs): `verify/k98uspt.c` matches line for line (all 20 texts, every ScriptBreak attribute) and
+  every ScriptItemize line of `verify/k98uspd.c` matches. Still different, with the cause: `k98uspd` record 0439
+  (Windows 95's NLS has no Hindi, so KERNEL32's IsValidLocale(0x439, LCID_INSTALLED) is 0 on 95 and 1 on 98 -
+  the line's own `valid=` column, the probe's own call of KERNEL32's IsValidLocale (not hooked by KernelEx on 95), differs too; USP10
+  answers for an installed locale what 98 does and fails like 98 for one that is not, as 98 does for 0401);
+  `k98uspk` 14 lines, all machine state: MS Sans Serif's default character is 0x80 in Windows 95's SSERIFE.FON
+  and 0x81 in 98's (dfFirstChar + dfDefaultChar of all six sizes read from both disks; MS Serif's SERIFE.FON is
+  0x80 on both and matches), and GDI maps the missing "Microsoft Sans Serif" (and the absent Arabic faces) at 48
+  pixels to Arial on 95 and to Tahoma on 98 - the probe's GetTextFaceA shows it before any USP10 call; 98's
+  `Fonts` key lists Tahoma before Arial, the 95 machine's lists Tahoma last (installed later), so the font load order
+  is the probable tie-break of GDI's mapper (not confirmed by reordering the key). With the same font the kashida, width and JSTF lines match (Arial 48 itself
+  matches). In the fuzz logs two lines still differ where the old code matched (right-to-left runs of one Indic
   digit script separated by neutrals: 98 puts the neutral right-to-left, which contradicts the measured Thai
   digit-space-Devanagari digit case; no single rule fits both), plus the older differences: a few bidirectional
   itemizations with overrides, fNumericOverride/fNeutralOverride and format characters, Thai words a dictionary
