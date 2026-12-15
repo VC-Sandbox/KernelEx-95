@@ -22,6 +22,7 @@
 
 #include "common.h"
 #include "_gdi32_apilist.h"
+#include "../k95/k95.h"
 
 //MAKE_EXPORT AddFontResourceExW_new=AddFontResourceExW
 INT WINAPI AddFontResourceExW_new(LPCWSTR strW, DWORD fl, PVOID pdv)
@@ -68,6 +69,9 @@ HPEN WINAPI ExtCreatePen_fix(
 	return ExtCreatePen(dwPenStyle,dwWidth,lplb,dwStyleCount,lpStyle);
 }
 
+/* win95 port: GetObject of pattern brushes larger than 8x8 (k95/k95_brush.c) */
+extern "C" int WINAPI k95_GetObjectA(HGDIOBJ, int, LPVOID) __asm__("_k95_GetObjectA@12");
+
 /* MAKE_EXPORT GetObjectW_new=GetObjectW */
 int WINAPI GetObjectW_new(
 	HGDIOBJ hgdiobj,  // handle to graphics object
@@ -76,6 +80,7 @@ int WINAPI GetObjectW_new(
 )
 {
 	int type = GetObjectType_fix(hgdiobj);
+	if (type == OBJ_BRUSH && k95_is_win95()) return k95_GetObjectA(hgdiobj,cbBuffer,lpvObject); //win95 port: pattern brushes
 	if (type != OBJ_FONT) return GetObjectA(hgdiobj,cbBuffer,lpvObject);
 	if (!lpvObject) return sizeof(LOGFONTW);
 	LOGFONTA fontA = {0};

@@ -620,9 +620,13 @@ LRESULT WINAPI SendMessageW_NEW( HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lPar
 	return CallProcAnsiWithUnicode( (WNDPROC)SendMessageA_fix, hWnd, Msg, wParam, lParam );
 }
 
+/* win95 port: a class background that is a pattern brush larger than 8x8 (k95/k95_brush.c) */
+extern "C" BOOL k95_erase_bkgnd(HWND hwnd, HDC dc);
+
 /* MAKE_EXPORT DefWindowProcW_NEW=DefWindowProcW */
 LRESULT WINAPI DefWindowProcW_NEW( HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 {
+	if ( Msg == WM_ERASEBKGND && k95_is_win95() && k95_erase_bkgnd(hWnd, (HDC)wParam) ) return 1; //win95 port: pattern class brush
 	return CallProcAnsiWithUnicode( DefWindowProcA, hWnd, Msg, wParam, lParam );
 }
 
