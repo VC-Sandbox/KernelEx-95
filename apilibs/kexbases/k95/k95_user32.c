@@ -833,8 +833,7 @@ K95API("USER32", BOOL, UnregisterDeviceNotification, 4, (HANDLE Handle))
  * EnumWindows, EnumThreadWindows, EnumChildWindows(desktop), FindWindow(Ex) never return the roots themselves.
  * Left different: GetWindow/GetTopWindow walks of the top-level list see the roots, GetWindowInfo (common/k95imp.c)
  * and the CREATESTRUCT of WM_NCCREATE/WM_CREATE show the real child style, hMenu is taken as a control id, and
- * CW_USEDEFAULT gives 0 for the position and the size (a size then held to the tracking limits like any other; 98's
- * answer for it is printed by verify/k98msgw.c), and EnumProps lists the window's KexMessageWindow95 property. */
+ * EnumProps lists the window's KexMessageWindow95 property. */
 
 #define K95_HWND_MESSAGE ((HWND) -3)
 static const char msgroot_class[] = "KexMessageRoot95";
@@ -972,14 +971,33 @@ extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, L
 	DWORD kind = K95_MW_ON;
 	if (!root || !k95_msgwnd_atom())
 		return NULL;
-	x = x == (int) CW_USEDEFAULT ? 0 : x;
-	y = y == (int) CW_USEDEFAULT ? 0 : y;
-	nWidth = nWidth == (int) CW_USEDEFAULT ? 0 : nWidth;
-	nHeight = nHeight == (int) CW_USEDEFAULT ? 0 : nHeight;
 	if (dwStyle & WS_CHILD)
 		kind |= K95_MW_CHILD;   /* 98 faults on these; keep the style as asked */
 	else
 	{
+		/* CW_USEDEFAULT: 98 places and sizes the window like a top-level one, from USER's one cascade counter,
+		 * which it also advances (measured, verify/k98msgw.c: 480x321 on a 640x452 work area; 0,0 then 22,22 in one
+		 * run, 88,88 then 0,0 and the next top-level windows 22,22 and 44,44 in another - y is ignored as for a
+		 * top-level window). 95's USER has the same rule for top-level windows: a hidden top-level window of the
+		 * same style, created and destroyed at once, gets the rectangle and advances the counter the same way. */
+		if (x == (int) CW_USEDEFAULT || y == (int) CW_USEDEFAULT || nWidth == (int) CW_USEDEFAULT
+			|| nHeight == (int) CW_USEDEFAULT)
+		{
+			RECT r;
+			DWORD err = GetLastError();   /* the helper window leaves nothing of its own behind */
+			HWND t = CreateWindowExA(dwExStyle & ~(WS_EX_APPWINDOW | WS_EX_TOPMOST), msgroot_class, NULL,
+				dwStyle & ~WS_VISIBLE, x, y, nWidth, nHeight, NULL, NULL, GetModuleHandleA(NULL), NULL);
+			if (t && GetWindowRect(t, &r))
+			{
+				x = r.left;
+				y = r.top;
+				nWidth = r.right - r.left;
+				nHeight = r.bottom - r.top;
+			}
+			if (t)
+				DestroyWindow(t);
+			SetLastError(err);
+		}
 		/* a top-level window's style, as USER gives it (98 measured above) */
 		dwStyle |= WS_CLIPSIBLINGS;
 		if (dwStyle & WS_POPUP)
@@ -1017,6 +1035,10 @@ extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, L
 		}
 		dwStyle = (dwStyle & ~WS_POPUP) | WS_CHILD;
 	}
+	x = x == (int) CW_USEDEFAULT ? 0 : x;   /* a child (or no top-level answer): what USER gives a child */
+	y = y == (int) CW_USEDEFAULT ? 0 : y;
+	nWidth = nWidth == (int) CW_USEDEFAULT ? 0 : nWidth;
+	nHeight = nHeight == (int) CW_USEDEFAULT ? 0 : nHeight;
 	h = CreateWindowExA(dwExStyle & ~WS_EX_APPWINDOW, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, root,
 		hMenu, hInstance, lpParam);
 	if (h)
