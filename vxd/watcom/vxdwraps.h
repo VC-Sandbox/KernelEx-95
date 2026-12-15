@@ -23,6 +23,8 @@ PVOID __cdecl _HeapAllocate(ULONG nbytes, ULONG flags);
 ULONG __cdecl _HeapFree(PVOID hAddress, ULONG flags);
 ULONG __cdecl _HeapGetSize(PVOID hAddress, ULONG flags);
 ULONG __cdecl _LinPageLock(ULONG HLinPgNum, ULONG nPages, ULONG flags);
+ULONG __cdecl _LinPageUnLock(ULONG HLinPgNum, ULONG nPages, ULONG flags);
+ULONG __cdecl _CopyPageTable(ULONG LinPgNum, ULONG nPages, PULONG PageBuf, ULONG flags);
 WORD __cdecl Get_VMM_Version(void);
 BOOL __cdecl Test_Sys_VM_Handle(HVM hVM);
 #ifdef __cplusplus
