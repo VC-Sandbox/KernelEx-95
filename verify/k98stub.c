@@ -25,6 +25,7 @@
 #include <string.h>
 
 static FILE* g;
+static int redefine_c;	/* "drivec": also define and remove C: (unknown on 98; the 95 code refuses it) */
 
 static FARPROC fn(const char* dll, const char* name)
 {
@@ -131,8 +132,10 @@ static void t_ddd(void)
 	D("REMOVE, X: again", d(DDD_REMOVE_DEFINITION, drv, NULL));
 	D("0, X:, C:\\NO\\SUCH\\DIR", d(0, drv, "C:\\NO\\SUCH\\DIR"));
 	D("REMOVE|EXACT_MATCH, X:", d(DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, drv, win));
-	D("0, C:, windir", d(0, "C:", win));
-	D("REMOVE, C:", d(DDD_REMOVE_DEFINITION, "C:", NULL));
+	if (redefine_c) {	/* only with the argument "drivec": redefines the boot drive (run it on a throwaway system) */
+		D("0, C:, windir", d(0, "C:", win));
+		D("REMOVE, C:", d(DDD_REMOVE_DEFINITION, "C:", NULL));
+	}
 	if (GetLogicalDrives() & (1u << i))
 		d(DDD_REMOVE_DEFINITION, drv, NULL);
 }
@@ -570,6 +573,7 @@ int main(int argc, char** argv)
 	{
 		if (!lstrcmpiA(argv[i], "install")) install = 1;
 		if (!lstrcmpiA(argv[i], "internal")) internal = 1;
+		if (!lstrcmpiA(argv[i], "drivec")) redefine_c = 1;
 	}
 	GetModuleFileNameA(0, log, MAX_PATH);
 	s = strrchr(log, '\\'); strcpy(s + 1, "k98stub.log");

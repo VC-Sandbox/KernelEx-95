@@ -348,14 +348,7 @@ extern "C" void k95_rn_written(HKEY k, BOOL sub)
 	rn_hit(k, sub, FALSE);
 }
 
-/* RegSetValueA writes the default value of hKey or of its subkey lpSubKey */
-K95API("ADVAPI32", LONG, RegSetValueA, 20, (HKEY hKey, LPCSTR lpSubKey, DWORD dwType, LPCSTR lpData, DWORD cbData))
-{
-	LONG r = RegSetValueA(hKey, lpSubKey, dwType, lpData, cbData);
-	if (r == ERROR_SUCCESS)
-		k95_rn_written(hKey, lpSubKey && *lpSubKey);
-	return r;
-}
+/* RegSetValueA is overridden in k95_regdef.c (typed default values); it reports the write with k95_rn_written */
 
 /* the watches on the key end before the handle goes (the watcher thread must not read a closed or reused handle) */
 K95API("ADVAPI32", LONG, RegCloseKey, 4, (HKEY hKey))

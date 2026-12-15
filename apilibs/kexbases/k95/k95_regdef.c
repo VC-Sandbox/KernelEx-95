@@ -237,6 +237,7 @@ K95API("ADVAPI32", LONG, RegSetValueA, 20, (HKEY hKey, LPCSTR lpSubKey, DWORD dw
 	HKEY k;
 	if (r != ERROR_SUCCESS || !k95_is_win95())
 		return r;
+	k95_rn_written(hKey, lpSubKey && *lpSubKey);	/* RegNotifyChangeKeyValue watches (k95_regnotify.c) */
 	if (!lpSubKey || !lpSubKey[0])
 		RegDeleteValueA(hKey, K95_REG_DEFAULT);
 	else if (RegOpenKeyExA(hKey, lpSubKey, 0, KEY_SET_VALUE, &k) == ERROR_SUCCESS)
