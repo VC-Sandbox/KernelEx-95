@@ -11,7 +11,7 @@
  *  the default (CW_USEDEFAULT) rectangle of two hidden top-level windows, to compare with the message-only ones.
  *  Windows 98 SE faults in USER.EXE on message-only windows with WS_CHILD (GP fault at 0005:280E when one is created
  *  with WS_CHILD or a child of one is destroyed - also, in one of two runs, when the message-only parent is destroyed
- *  with its child): those cases (WS_CHILD styles, a child window) only run with the argument "child".
+ *  with its child; address of that run not recorded): those cases (WS_CHILD styles, a child window) only run with the argument "child".
  *    k98msgw [child]            (log k98msgw.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i586 -mno-sse -mwindows -Wl,--subsystem,windows:4.0 -o k98msgw.exe k98msgw.c
  */
