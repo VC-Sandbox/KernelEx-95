@@ -569,9 +569,11 @@ static int op_order(fqueue* q, UINT op, int* idx)
 
 static UINT notify(PSP_FILE_CALLBACK_A cb, PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
 {
+	/* no callback (Windows 98 SE would call NULL and crash): every step goes ahead; NEEDMEDIA too - a medium is now
+	   asked for before each first copy, and a missing file still ends in COPYERROR (answered 0: abort) */
 	return cb ? cb(ctx, n, p1, p2) : (n == SPFILENOTIFY_STARTCOPY || n == SPFILENOTIFY_STARTDELETE ||
 			n == SPFILENOTIFY_STARTRENAME || n == SPFILENOTIFY_STARTQUEUE || n == SPFILENOTIFY_STARTSUBQUEUE ?
-			TRUE : 0);
+			TRUE : n == SPFILENOTIFY_NEEDMEDIA ? FILEOP_DOIT : 0);
 }
 
 /* the sub-queue of one operation kind; FALSE when the callback aborts */

@@ -1934,9 +1934,9 @@ static void t_defcb(void)
 		   with no window (owner INVALID_HANDLE_VALUE: none made) it waits for messages forever (under wine:
 		   IsWindow(NULL), then WaitMessage) */
 		(void) a5;
-		/* ENDCOPY: Windows 98 SE returns no defined value there (under wine: a stack value) */
-		P("default callback: STARTQUEUE %u STARTSUBQUEUE %u STARTCOPY %u ENDCOPY %s", a1, a2, a3,
-				a4 == 0 ? "0" : a4 == 1 ? "1" : a4 == 2 ? "2" : "other");
+		/* ENDCOPY: Windows 98 SE returns no defined value there (under wine: a stack value), so it is not printed */
+		(void) a4;
+		P("default callback: STARTQUEUE %u STARTSUBQUEUE %u STARTCOPY %u ENDCOPY -", a1, a2, a3);
 		WHERE("SetupTermDefaultQueueCallback");
 		SetupTermDefaultQueueCallback(ctx);
 	}
