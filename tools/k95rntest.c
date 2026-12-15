@@ -18,5 +18,18 @@ extern "C" int kexPsSetValue(int index, void* value) { slots[index] = value; ret
 
 #include "../apilibs/kexbases/k95/k95_regnotify.c"
 
+/* the probe's own registry calls go where a program's go on Windows 95: RegSetValueExA through kexbases'
+ * RegSetValueExA_fix (which reports the write), RegSetValueA and RegCloseKey to the K95API overrides */
+static LONG WINAPI rn_setvalueex(HKEY k, LPCSTR name, DWORD res, DWORD type, const BYTE* data, DWORD size)
+{
+	LONG r = RegSetValueExA(k, name, res, type, data, size);
+	if (r == ERROR_SUCCESS)
+		k95_rn_written(k, FALSE);
+	return r;
+}
+#define RegSetValueExA rn_setvalueex
+#define RegSetValueA k95_RegSetValueA
+#define RegCloseKey k95_RegCloseKey
+
 #define K98RNOT_IMPL k95_RegNotifyChangeKeyValue
 #include "../verify/k98rnot.c"

@@ -15,11 +15,15 @@
  *    The device name must be "X:"; a drive that exists is first terminated as a SUBST drive (a real drive cannot
  *    be: ERROR_ACCESS_DENIED); DDD_REMOVE_DEFINITION of a drive that does not exist answers 1; the target goes
  *    through GetFullPathName; success is -1 (TRUE), as 98 returns it. The other flags are ignored, as on 98.
- *  - SetMessageWaitingIndicator: 98 hands the count to the ACPI driver (VxD 004Ch); without ACPI the call fails
- *    with ERROR_WRITE_FAULT after the handle and count checks. Windows 95 has no ACPI, so this is that answer.
+ *  - SetMessageWaitingIndicator: on 98 every handle a program can pass fails with ERROR_INVALID_PARAMETER - measured
+ *    (verify/k98stub.c): NULL, INVALID_HANDLE_VALUE, a bad value, an event, a file and a mailslot, with counts 0, 1,
+ *    5, -1 and 80000000h, all give FALSE and 87 (which check inside 98 refuses them was not traced). That answer.
  *  - GDI32 SetMagicColors: 98's is a thunk to GDI.EXE's SETMAGICCOLORS, which Windows 95's GDI.EXE has too:
- *    the same thunk (QT_Thunk). ColorCorrectPalette: 98's GDI.EXE corrects with its ICM 2 engine, which 95 does
- *    not have; with no colour transform the palette stays as it is - the checks are kept and TRUE is answered.
+ *    the same thunk (QT_Thunk; the same argument words and the same sign extension of AX as 98's GDI32). The value
+ *    is GDI.EXE's own answer, so 95's and 98's GDI.EXE give different numbers.
+ *    ColorCorrectPalette: 98's GDI.EXE corrects with its ICM 2 engine, which 95 does not have; with no colour
+ *    transform the palette stays as it is. 98 checks the DC and the palette handle, not the entry range (measured:
+ *    first 8 count 9 and first 16 count 1 of a 16-entry palette answer TRUE), and answers TRUE.
  *  - COMDLG32 LoadAlterBitmap: a bitmap resource of COMDLG32 with one colour replaced (Windows 3.1's common
  *    dialogs). The same steps on the installed COMDLG32; Windows 95's has no bitmap resources, so every id gives
  *    NULL there (98's ids 38, 576 and 800 included - their pictures are Microsoft's and are not shipped).
@@ -140,20 +144,7 @@ K95API("KERNEL32", BOOL, DefineDosDeviceA, 12, (DWORD dwFlags, LPCSTR lpDeviceNa
 
 K95API("KERNEL32", BOOL, SetMessageWaitingIndicator, 8, (HANDLE hMsgIndicator, ULONG ulMsgCount))
 {
-	HANDLE dup;
-	if (!hMsgIndicator || !DuplicateHandle(GetCurrentProcess(), hMsgIndicator, GetCurrentProcess(), &dup, 0, FALSE,
-			DUPLICATE_SAME_ACCESS))
-	{
-		SetLastError(ERROR_INVALID_HANDLE);
-		return FALSE;
-	}
-	CloseHandle(dup);
-	if ((LONG) ulMsgCount < 0)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
-	SetLastError(ERROR_WRITE_FAULT);
+	SetLastError(ERROR_INVALID_PARAMETER);
 	return FALSE;
 }
 
@@ -198,11 +189,7 @@ K95API("GDI32", BOOL, SetMagicColors, 12, (HDC hdc, DWORD peMagic, ULONG Index))
 
 K95API("GDI32", BOOL, ColorCorrectPalette, 16, (HDC hdc, HPALETTE hpal, DWORD deFirst, DWORD num))
 {
-	UINT n;
 	if (!hdc || !GetObjectType(hdc) || !hpal || GetObjectType(hpal) != OBJ_PAL)
-		return FALSE;
-	n = GetPaletteEntries(hpal, 0, 0, NULL);
-	if (deFirst >= n || num > n - deFirst)
 		return FALSE;
 	return TRUE;
 }

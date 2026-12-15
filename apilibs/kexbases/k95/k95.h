@@ -52,4 +52,8 @@ k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
 extern "C" LPVOID WINAPI k95_VirtualAlloc(LPVOID, SIZE_T, DWORD, DWORD) __asm__("_k95_VirtualAlloc@16");
 extern "C" BOOL WINAPI k95_VirtualFree(LPVOID, SIZE_T, DWORD) __asm__("_k95_VirtualFree@12");
 
+/* RegNotifyChangeKeyValue (k95_regnotify.c): this process wrote a value of key k (sub FALSE) or of a subkey below k
+ * (sub TRUE); the LAST_SET watches on k it concerns are signalled */
+extern "C" void k95_rn_written(HKEY k, BOOL sub);
+
 #endif

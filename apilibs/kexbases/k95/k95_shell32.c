@@ -7,8 +7,10 @@
  *
  *  - The *_RunDLLA/W entry points: 95 has the same functions without the A suffix (ANSI); PrintersGetCommand_RunDLLA/W
  *    and SHInvokePrinterCommandA/W translate 4.72's printer command line to what 4.00's PrintersGetCommand_RunDLL takes.
- *  - The icon helpers 4.72 made real (DuplicateIcon, ExtractAssociatedIconW/ExA, FreeIconList, InternalExtractIcon-
- *    ListA/W) and RealShellExecute(Ex)A/W, on top of 4.00's ANSI functions. DllInstall: k95_stubs98.c.
+ *  - The icon helpers as 4.72 answers them (DuplicateIcon, FreeIconList, InternalExtractIconListA/W; the Unicode
+ *    ones ExtractAssociatedIconW/ExA and ExtractVersionResource16W end in 4.72's or 98 KERNEL32's "not implemented"
+ *    Unicode stubs and fail as there) and RealShellExecute(Ex)A on top of 4.00's ANSI functions (the W forms fail as
+ *    4.72's: its ShellExecuteExW is a stub). DllInstall: k95_stubs98.c.
  *  - SHGetPathFromIDListW: the ANSI function, converted. SHGetDataFromIDListW: E_NOTIMPL, as on 98.
  *  - SHGetNewLinkInfo(A): 95's SHELL32 ordinal 179 (the function 4.72 exports by name; KernelEx's
  *    SHGetSpecialFolderPath uses 95's ordinal 175 the same way).
@@ -265,45 +267,43 @@ K95API("SHELL32", HICON, DuplicateIcon, 8, (HINSTANCE hInst, HICON hIcon))
 	return h;
 }
 
-typedef HICON (WINAPI* EXTRACTASSOCA)(HINSTANCE, LPSTR, LPWORD);
-
-/* the path is in/out (the file the icon came from), the WORD in = icon index, out = what ExtractAssociatedIconA
- * writes back; 4.72's W and ExA forms wrap one function so, here 4.00's ExtractAssociatedIconA */
-static HICON assoc_icon(HINSTANCE hInst, LPSTR path, LPWORD idx)
-{
-	EXTRACTASSOCA f = SHFN(EXTRACTASSOCA, "ExtractAssociatedIconA");
-	return f ? f(hInst, path, idx) : NULL;
-}
-
+/* SHELL32 4.72's ExtractAssociatedIconW passes its arguments to ExtractAssociatedIconExW, a "not implemented" stub:
+ * NULL, ERROR_CALL_NOT_IMPLEMENTED, the path and the index untouched (measured on 98: verify/k98stub.c) */
 K95API("SHELL32", HICON, ExtractAssociatedIconW, 12, (HINSTANCE hInst, LPWSTR lpIconPath, LPWORD lpiIcon))
 {
-	char a[MAX_PATH];
-	HICON h;
-	if (!lpIconPath || !lpiIcon)
-		return NULL;
-	if (!WideCharToMultiByte(CP_ACP, 0, lpIconPath, -1, a, sizeof(a), NULL, NULL))
-		a[0] = 0;
-	h = assoc_icon(hInst, a, lpiIcon);
-	MultiByteToWideChar(CP_ACP, 0, a, -1, lpIconPath, MAX_PATH);
-	return h;
+	SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+	return NULL;
 }
 
+/* 4.72's ExtractAssociatedIconExA: a path is converted to Unicode for ExtractAssociatedIconExW (the stub above) and
+ * back: NULL, ERROR_CALL_NOT_IMPLEMENTED, the index and the id untouched (measured on 98). A NULL path is assumed to
+ * skip the conversion and the stub (NULL, last error untouched): verify/k98stub.c does not measure that case */
 K95API("SHELL32", HICON, ExtractAssociatedIconExA, 16, (HINSTANCE hInst, LPSTR lpIconPath, LPWORD lpiIconIndex, LPWORD lpiIconId))
 {
-	WORD w;
-	if (!lpIconPath || !lpiIconIndex || !lpiIconId)
-		return NULL;
-	w = *lpiIconIndex;
-	HICON h = assoc_icon(hInst, lpIconPath, &w);
-	*lpiIconId = w;
-	return h;
+	if (lpIconPath)
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+	return NULL;
+}
+
+/* 4.72's ExtractVersionResource16W opens the file with CreateFileW, which on 98 is KERNEL32's "not implemented"
+ * stub answering 0 (not INVALID_HANDLE_VALUE): the reads that follow fail on handle 0 and the answer is 0 with
+ * ERROR_INVALID_HANDLE, the handle pointer untouched - for every file (measured on 98 with USER.EXE) */
+K95API("SHELL32", BOOL, ExtractVersionResource16W, 8, (LPCWSTR lpwstrFilename, LPHANDLE lphData))
+{
+	SetLastError(ERROR_INVALID_HANDLE);
+	return FALSE;
 }
 
 /* 98's FreeIconList frees the global memory block of an icon list (the icons in it are destroyed only for lists of
  * 98's 16-bit InternalExtractIconList, which its 32-bit InternalExtractIconListA/W never make: they return 0) */
 K95API("SHELL32", void, FreeIconList, 8, (HANDLE hList, int iKeep))
 {
-	if (hList && GlobalLock(hList))
+	if (!hList)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);   /* 98's GlobalLock(NULL) answer, which its FreeIconList leaves */
+		return;
+	}
+	if (GlobalLock(hList))
 	{
 		GlobalUnlock(hList);
 		GlobalFree(hList);
@@ -323,7 +323,7 @@ K95API("SHELL32", HANDLE, InternalExtractIconListW, 12, (HANDLE hInst, LPWSTR lp
 
 /****************************** RealShellExecute ******************************/
 
-/* 4.72's RealShellExecute(Ex)A/W fill a SHELLEXECUTEINFO as ShellExecuteA does (fMask 1400h, which 4.00's
+/* 4.72's RealShellExecute(Ex)A fill a SHELLEXECUTEINFO as ShellExecuteA does (fMask 1400h, which 4.00's
  * ShellExecuteA uses too) and call ShellExecuteEx: dwFlags bit 1 adds SEE_MASK_NO_CONSOLE (8000h), a process handle
  * pointer SEE_MASK_NOCLOSEPROCESS; lpReturn, lpTitle and lpReserved are not used. The result is hInstApp. */
 typedef BOOL (WINAPI* SHEXECEXA)(LPSHELLEXECUTEINFOA);
@@ -348,15 +348,6 @@ static HINSTANCE real_exec(HWND hwnd, LPCSTR op, LPCSTR file, LPCSTR params, LPC
 	return sei.hInstApp;
 }
 
-static LPSTR w2a(LPCWSTR w, char* buf, int n)
-{
-	if (!w)
-		return NULL;
-	if (!WideCharToMultiByte(CP_ACP, 0, w, -1, buf, n, NULL, NULL))
-		buf[0] = 0;
-	return buf;
-}
-
 K95API("SHELL32", HINSTANCE, RealShellExecuteExA, 44, (HWND hwnd, LPCSTR lpOperation, LPCSTR lpFile, LPCSTR lpParameters,
 		LPCSTR lpDirectory, LPSTR lpReturn, LPCSTR lpTitle, LPVOID lpReserved, WORD nShowCmd, HANDLE* lpProcess, DWORD dwFlags))
 {
@@ -369,12 +360,15 @@ K95API("SHELL32", HINSTANCE, RealShellExecuteA, 40, (HWND hwnd, LPCSTR lpOperati
 	return real_exec(hwnd, lpOperation, lpFile, lpParameters, lpDirectory, nShowCmd, lpProcess, 0);
 }
 
+/* 4.72's W forms fill a SHELLEXECUTEINFOW the same way and call ShellExecuteExW, which 4.72 only has as "return 0"
+ * (no last error): the answer is 0, the process handle (when asked for) NULL, the last error untouched - nothing is
+ * started (measured on 98) */
 K95API("SHELL32", HINSTANCE, RealShellExecuteExW, 44, (HWND hwnd, LPCWSTR lpOperation, LPCWSTR lpFile, LPCWSTR lpParameters,
 		LPCWSTR lpDirectory, LPWSTR lpReturn, LPCWSTR lpTitle, LPVOID lpReserved, WORD nShowCmd, HANDLE* lpProcess, DWORD dwFlags))
 {
-	char op[64], file[MAX_PATH], par[1024], dir[MAX_PATH];
-	return real_exec(hwnd, w2a(lpOperation, op, sizeof(op)), w2a(lpFile, file, sizeof(file)),
-			w2a(lpParameters, par, sizeof(par)), w2a(lpDirectory, dir, sizeof(dir)), nShowCmd, lpProcess, dwFlags);
+	if (lpProcess)
+		*lpProcess = NULL;
+	return NULL;
 }
 
 K95API("SHELL32", HINSTANCE, RealShellExecuteW, 40, (HWND hwnd, LPCWSTR lpOperation, LPCWSTR lpFile, LPCWSTR lpParameters,
