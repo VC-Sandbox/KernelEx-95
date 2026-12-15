@@ -14,7 +14,9 @@
  *  "page" - pages written, then pushed out to the swap file by touching more memory than the machine has, then read.
  *  On Windows 95 with KernelEx, PROBE lines also show the state of VKRNLEX.VXD's write watching (vxd/ww95.cpp: exact
  *  or not, pages locked) at the start, after child processes that exit with watched memory still allocated (normally
- *  and through TerminateProcess) and at the end; on 98 they read "not available".
+ *  and through TerminateProcess) and at the end; on 98 they read "not available". After the TerminateProcess child
+ *  the [sizes] sections run a second time ("again after the TerminateProcess child: ..."): their VAL lines must
+ *  equal the first pass's on both systems.
  *
  *  Usage: k98ww [log file] [page]     (default log: k98ww.log in the current directory; exit code 0)
  *  Build (no SSE, Windows 4.0):
@@ -37,10 +39,11 @@
 /* VKRNLEX.VXD's write-watch request (vxd/ww95_ioctl.h), Windows 95 with KernelEx only */
 #define IOCTL_WW95 2
 struct ww_req { DWORD op, page, count; };
-struct ww_info { DWORD exact, cap, used; };
+struct ww_info { DWORD exact, cap, used, taken; };     /* taken: only from a VxD that knows it (16 bytes back) */
 
 static FILE* g_log;
 static char g_self[MAX_PATH];
+static long g_taken = -1;                                            /* the VxD's "taken over" count at the last probe */
 
 #define VAL(...) do { fprintf(g_log, "  VAL  "); fprintf(g_log, __VA_ARGS__); fprintf(g_log, "\n"); fflush(g_log); } while (0)
 #define PROBE(...) do { fprintf(g_log, "  PROBE "); fprintf(g_log, __VA_ARGS__); fprintf(g_log, "\n"); fflush(g_log); } while (0)
@@ -140,21 +143,27 @@ static long probe_vxd(const char* when)
 		RegCloseKey(k);
 	}
 	struct ww_req r = { 0, 0, 0 };
-	struct ww_info info = { 0, 0, 0 };
+	struct ww_info info = { 0, 0, 0, 0 };
 	DWORD got = 0;
 	if (h == INVALID_HANDLE_VALUE)
 	{
 		PROBE("VKRNLEX write watching %s: not available (no device, err %lu)", when, GetLastError());
 		return -1;
 	}
-	if (!DeviceIoControl(h, IOCTL_WW95, &r, sizeof(r), &info, sizeof(info), &got, NULL) || got != sizeof(info))
+	if (!DeviceIoControl(h, IOCTL_WW95, &r, sizeof(r), &info, sizeof(info), &got, NULL) || got < 12)
 	{
 		PROBE("VKRNLEX write watching %s: not available (err %lu)", when, GetLastError());
 		CloseHandle(h);
 		return -1;
 	}
 	CloseHandle(h);
-	PROBE("VKRNLEX write watching %s: exact %lu, cap %lu pages, locked now %lu", when, info.exact, info.cap, info.used);
+	g_taken = got >= sizeof(info) ? (long) info.taken : -1;
+	if (g_taken >= 0)
+		PROBE("VKRNLEX write watching %s: exact %lu, cap %lu pages, locked now %lu, taken over from ended owners %lu",
+				when, info.exact, info.cap, info.used, info.taken);
+	else
+		PROBE("VKRNLEX write watching %s: exact %lu, cap %lu pages, locked now %lu", when, info.exact, info.cap,
+				info.used);
 	return (long) info.used;
 }
 
@@ -272,7 +281,8 @@ static int child_wpm(DWORD pid, DWORD addr)
 
 /* ---------------- tests ---------------- */
 
-static void test_sizes(void)
+/* prefix: "" for the first pass, else a second pass's section prefix (its VAL lines must equal the first's) */
+static void test_sizes(const char* prefix)
 {
 	static const struct { const char* name; SIZE_T size; DWORD type; } t[] = {
 		{ "1 page", 0x1000, 0 }, { "16 pages", 0x10000, 0 }, { "17 pages", 0x11000, 0 },
@@ -285,7 +295,9 @@ static void test_sizes(void)
 	{
 		BYTE* p;
 		int np = (int) ((t[i].size + 0xfff) / 0x1000), pages[6], n = 0;
-		section(t[i].name);
+		char name[100];
+		sprintf(name, "%s%s", prefix, t[i].name);
+		section(name);
 		p = walloc("alloc", NULL, t[i].size, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH | t[i].type, PAGE_READWRITE);
 		if (!p)
 			continue;
@@ -647,6 +659,21 @@ static void test_exits(void)
 	}
 }
 
+/* the [sizes] sections again, after test_exits' TerminateProcess child left its locked pages behind (Windows 95: no
+ * DLL_PROCESS_DETACH, no DESTROY_PROCESS); the VAL lines must equal the first pass's - on 95 they did not while
+ * VKRNLEX refused the dead child's frames when they were reused for this process's watched pages */
+static void test_sizes_again(void)
+{
+	long before, taken;
+	section("probes: before the second [sizes] pass");
+	before = probe_vxd("before the second [sizes] pass");
+	taken = g_taken;
+	test_sizes("again after the TerminateProcess child: ");
+	section("probes: second [sizes] pass");
+	if (before >= 0 && probe_vxd("after the second [sizes] pass") >= 0 && taken >= 0 && g_taken >= 0)
+		PROBE("entries of ended owners taken over during the second pass: %ld", g_taken - taken);
+}
+
 /* pages written, then pushed to the swap file by writing more memory than the machine has, then read back:
  * write watching must still report exactly the written pages */
 static void test_paging(void)
@@ -728,12 +755,13 @@ int main(int argc, char** argv)
 	fprintf(g_log, "k98ww: Windows %lu.%lu.%lu %s\n", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber & 0xffff,
 			v.szCSDVersion);
 	probe_vxd("at the start");
-	test_sizes();
+	test_sizes("");
 	test_ranges();
 	test_alloc_kinds();
 	test_args();
 	test_writers();
 	test_exits();
+	test_sizes_again();
 	if (do_paging)
 		test_paging();
 	probe_vxd("at the end (every region of this process released)");

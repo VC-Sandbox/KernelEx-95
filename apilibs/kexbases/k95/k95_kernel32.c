@@ -380,7 +380,9 @@ K95API("KERNEL32", BOOL, EnumDateFormatsExA, 12, (DATEFMT_ENUMPROCEXA lpDateFmtE
  * bits are never lost between calls). A committed page that is not locked - beyond the VxD's 16 MB cap, committed
  * behind kexbases' back, or no VxD/page-table access at all - counts as written every time: the safe superset (a
  * garbage collector only rescans more). Locks are given back on decommit, release and process exit
- * (k95_ww_detach); the VxD sets the Dirty bit again before unlocking, so the pager saves the page as before.
+ * (k95_ww_detach); the VxD sets the Dirty bit again before unlocking, so the pager saves the page as before. A
+ * process ended by TerminateProcess gives nothing back; the VxD takes such entries over when their frames are
+ * handed to newly committed watched pages (vxd/ww95.cpp, ww_lock_page).
  * The answers to arguments follow 98 (verify/k98ww.c, [arguments]): no SetLastError at all; a NULL lpdwCount, or a
  * NULL array with a count, returns ERROR_INVALID_PARAMETER (87) as the result; a base in free memory or a range
  * past 7FFFFFFF returns -1 and writes nothing; a base in the shared arena returns 0 with no pages; a NULL
@@ -412,7 +414,7 @@ static BOOL ww_exact(k95_proc* p)
 		MEMORY_BASIC_INFORMATION mbi;
 		HANDLE h = INVALID_HANDLE_VALUE;
 		struct kex_ww_req r = { KEX_WW_INFO, 0, 0 };
-		struct kex_ww_info info = { 0, 0, 0 };
+		struct kex_ww_info info = { 0, 0, 0, 0 };
 		DWORD got = 0, n;
 		p->ww_mode = -1;
 		if (VirtualQuery((LPCVOID) ww_exact, &mbi, sizeof(mbi))
@@ -427,7 +429,7 @@ static BOOL ww_exact(k95_proc* p)
 		if (h != INVALID_HANDLE_VALUE)
 		{
 			if (DeviceIoControl(h, IOCTL_WW95, &r, sizeof(r), &info, sizeof(info), &got, NULL)
-					&& got == sizeof(info) && info.exact)
+					&& got >= KEX_WW_INFO_V1_SIZE && info.exact)
 			{
 				p->ww_vxd = h;
 				p->ww_mode = 1;
