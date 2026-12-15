@@ -50,6 +50,7 @@
 
 #define PB_SHEET_MIN 256          /* sheets are at least this wide and high (fewer BitBlts) */
 #define PB_MASK_MAX (4096 * 4096) /* largest area (pixels) a mask may cover; larger: 95's own fill */
+#define PB_BYTES_MAX 0x10000000   /* largest pixel buffer (bytes) made or read here; larger: 95's own brush */
 
 enum { API_PATTERN, API_DIBPAT, API_DIBPATPT, API_INDIRECT };
 
@@ -234,6 +235,12 @@ static int dib_stride(int w, int bpp)
 	return ((w * bpp + 31) >> 5) << 2;
 }
 
+/* w x h pixels of bpp bits fit in PB_BYTES_MAX (no 32-bit overflow in the sizes worked out from them) */
+static BOOL px_fit(int w, int h, int bpp)
+{
+	return w > 0 && h > 0 && (unsigned __int64) dib_stride(w, bpp) * (unsigned) h <= PB_BYTES_MAX;
+}
+
 /* bytes of header and colour table, and of the whole packed DIB; FALSE when it is not one this file handles */
 static BOOL dib_layout(const BITMAPINFO* bi, UINT usage, DWORD* head, DWORD* total)
 {
@@ -251,6 +258,8 @@ static BOOL dib_layout(const BITMAPINFO* bi, UINT usage, DWORD* head, DWORD* tot
 	if (usage == DIB_PAL_COLORS && bpp > 8)
 		return FALSE;
 	ent = usage == DIB_PAL_COLORS && bpp <= 8 ? 2 : 4;
+	if (!px_fit(h->biWidth, h->biHeight < 0 ? -h->biHeight : h->biHeight, bpp))
+		return FALSE;
 	*head = h->biSize + dib_colors(h) * ent;
 	*total = *head + (DWORD) dib_stride(h->biWidth, bpp) * (DWORD) (h->biHeight < 0 ? -h->biHeight : h->biHeight);
 	return !IsBadReadPtr(bi, *total);
@@ -486,6 +495,8 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	r.ht = ds.dsBm.bmHeight;
 	r.sw = sheet_dim(r.w);
 	r.sh = sheet_dim(r.ht);
+	if (!px_fit(r.sw, r.sh, 32) || !px_fit(r.w, r.ht, 32))
+		return h;                                 /* too large to copy: 95's answer */
 	if (!dib)
 	{
 		r.mono = ds.dsBm.bmBitsPixel == 1 && ds.dsBm.bmPlanes == 1;
@@ -548,6 +559,8 @@ static HBRUSH pb_from_dib(int api, UINT style, ULONG_PTR hatch, const BITMAPINFO
 		return h;                                 /* 95's own brush is the whole pattern */
 	r.sw = sheet_dim(r.w);
 	r.sh = sheet_dim(r.ht);
+	if (!px_fit(r.sw, r.sh, 32))
+		return h;                                 /* too large to copy: 95's answer */
 	if (!h)
 	{
 		/* 95 refused it (too large for 16-bit GDI): the real brush from the 8x8 top-left corner */
@@ -802,22 +815,32 @@ static BOOL fill_region(HDC dc, HRGN rgn, k95_pbrush* b, BYTE f)
 	}
 	else
 		osel = SelectObject(sdc, b->sheet);
+	if (!osel)
+	{
+		DeleteDC(sdc);
+		if (tmp)
+			DeleteObject(tmp);
+		return FALSE;                             /* 95's own fill */
+	}
 	x0 = org.x + floor_div(box.left - org.x, b->w) * b->w;
 	y0 = org.y + floor_div(box.top - org.y, b->ht) * b->ht;
 	sd = SaveDC(dc);
-	dc_device_units(dc);
-	SelectClipRgn(dc, rgn);
-	for (y = y0 ; y < box.bottom ; y += sh)
-		for (x = x0 ; x < box.right ; x += sw)
-			BitBlt(dc, x, y, sw, sh, sdc, 0, 0, rop);
-	RestoreDC(dc, sd);
+	if (sd)                                       /* never leave the program's DC in device units */
+	{
+		dc_device_units(dc);
+		SelectClipRgn(dc, rgn);
+		for (y = y0 ; y < box.bottom ; y += sh)
+			for (x = x0 ; x < box.right ; x += sw)
+				BitBlt(dc, x, y, sw, sh, sdc, 0, 0, rop);
+		RestoreDC(dc, sd);
+	}
 	if (opal)
 		SelectPalette(sdc, opal, TRUE);
 	SelectObject(sdc, osel);
 	DeleteDC(sdc);
 	if (tmp)
 		DeleteObject(tmp);
-	return TRUE;
+	return sd != 0;
 }
 
 /* the 1 bits (white) of a monochrome bitmap - or the 0 bits when !white - as a region at (ox, oy) */
@@ -1038,6 +1061,8 @@ static HRGN shape_region(HDC dc, const k95_shape* s)
 			{
 				SelectObject(m, bp);
 				SelectObject(m, GetStockObject(NULL_BRUSH));
+				/* the whole frame, gaps of styled pens included, is outside the fill (as the solid-brush run of
+				 * verify/k98brush.c "Rectangle dashpen transparent" shows under wine; measure on 95/98) */
 				SetBkMode(m, OPAQUE);
 				SetBkColor(m, RGB(0, 0, 0));
 				shape_draw(m, s);
@@ -1221,12 +1246,14 @@ K95API("USER32", int, FillRect, 12, (HDC hdc, const RECT* lprc, HBRUSH hbr))
 {
 	k95_pbrush* b;
 	DWORD e = GetLastError();
-	if (pb_any() && lprc && !IsBadReadPtr(lprc, sizeof(RECT)) && lprc->right != lprc->left && lprc->bottom != lprc->top
-			&& (b = dc_brush(hdc, hbr)) != NULL)
+	/* hbr NULL: 95's FillRect (dc_brush would take the DC's brush); a COLOR_* + 1 value is never a pattern brush */
+	if ((ULONG_PTR) hbr >= 0x100 && pb_any() && lprc && (b = dc_brush(hdc, hbr)) != NULL)
 	{
-		BOOL ok = lprc->right > lprc->left && lprc->bottom > lprc->top
-			? fill_lrect(hdc, b, lprc->left, lprc->top, lprc->right, lprc->bottom, 0xF0)
-			: fill_mrect(hdc, b, SH_FILLRECT, lprc->left, lprc->top, lprc->right, lprc->bottom, 0xF0);
+		BOOL ok = FALSE;
+		if (!IsBadReadPtr(lprc, sizeof(RECT)) && lprc->right != lprc->left && lprc->bottom != lprc->top)
+			ok = lprc->right > lprc->left && lprc->bottom > lprc->top
+				? fill_lrect(hdc, b, lprc->left, lprc->top, lprc->right, lprc->bottom, 0xF0)
+				: fill_mrect(hdc, b, SH_FILLRECT, lprc->left, lprc->top, lprc->right, lprc->bottom, 0xF0);
 		pb_unlock();
 		SetLastError(e);
 		if (ok)

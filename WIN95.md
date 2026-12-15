@@ -203,16 +203,27 @@ also metafile and printer DCs (only display and memory DCs are handled). Not yet
 in window DCs (KernelEx aligns to the client origin, as wine does), GetObject's lbHatch and lbStyle for DIB-section
 brushes, 98's answers for inverted FillRect rectangles - the probe now logs all of them.
 `verify/k98brush.c` (rewritten): [create] 20 constructor/bitmap kinds x 6 sizes (3x5 to 753x489, the program's bitmap
-deleted before the fill) with GetObject's answer, [fill] 36 fill calls (brush origin, clip region, viewport origin,
+deleted before the fill) with GetObject's answer, [fill] 38 fill calls (brush origin, clip region, viewport origin,
 MM_ANISOTROPIC, ROPs and ROP2s, pens) with 9 brushes, [targets] 8-bit DIB and screen DDB targets, [window] class
 backgrounds through DefWindowProcA/W, a window procedure's FillRect and a static control's WM_CTLCOLORSTATIC brush
 read back from the screen, [invalid] 34 bad-argument cases in child processes; every pixel line counts the pixels
 that show the whole pattern, the 8x8 tile, the untouched background and anything else, next to what a solid brush
 changes in the same call. `tools/k95brushtest.c` builds the probe around this code under wine, with wine's brush
-constructors answering as 95's (NULL for DIB sections, 8x8 copies, NULL above 64 KB): its 620-line log equals the
+constructors answering as 95's (NULL for DIB sections, 8x8 copies, NULL above 64 KB): its 628-line log equals the
 plain probe's under wine (which, like 98, draws whole patterns) except the two expected kinds of lines - lbHatch of
 the simulated 8x8 brushes and the WM_CTLCOLORSTATIC control (wine's 32-bit static control fills with the 8x8 brush, as
 95's USER will). Not yet run on 98 SE or 95.
+Review (second pass): FillRect with a NULL brush is left to 95 (it took the DC's selected brush before); patterns
+whose copies would pass 256 MB (or overflow 32-bit sizes) keep 95's answer; a failed SaveDC or sheet selection falls
+back to 95's fill instead of drawing in device units or from an empty DC; FillRect's cheap checks (brush handle,
+any pattern brush in the process) come before IsBadReadPtr. A process with no such brush pays one per-process lookup
+per call; with one, a critical section and a short table scan (no Win16Lock unless the brush is a pattern brush).
+The probe gained "Rectangle dashpen transparent" and "Rectangle blackpen R2_XORPEN" (38 fill calls, 628 lines):
+under wine the frame of a styled pen, gaps included, is outside the fill and XOR frames are not XORed twice, as
+this code does - to be confirmed on 98 SE. Open questions: a Rectangle/Ellipse/... with such a brush inside a
+BeginPath/EndPath bracket would also paint the pattern at once (95 cannot be asked whether a path is open; not seen
+in programs); a flood fill in a partly covered window reads the covered pixels from the screen copy (the fill itself
+stays clipped to the visible area).
 
 **UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
 KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the

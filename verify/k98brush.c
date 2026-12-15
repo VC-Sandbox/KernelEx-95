@@ -482,7 +482,7 @@ static const POINT twosq[8] = { { 40, 40 }, { 380, 40 }, { 380, 300 }, { 40, 300
 	{ 760, 560 }, { 300, 560 } };
 static const INT twocnt[2] = { 4, 4 };
 
-#define NOPS 36
+#define NOPS 38
 
 /* frame for the flood fills: a light grey square with a black frame */
 static void flood_setup(HDC dc)
@@ -509,7 +509,8 @@ static const char* do_op(int i, HDC dc, HBRUSH br, BYTE* f, POINT* org, int* ret
 		"Rectangle widepen", "Rectangle R2_XORPEN", "Rectangle R2_NOT", "RoundRect", "Ellipse nullpen",
 		"Ellipse pen brushorg 9,2", "Pie", "Chord", "Polygon alternate", "Polygon winding", "PolyPolygon",
 		"FillRgn ellipse", "FillRgn rect clip", "PaintRgn ellipse", "FillRgn vporg 30,20", "ExtFloodFill border",
-		"ExtFloodFill surface", "FloodFill", "Rectangle aniso x2", "FillRect other brush selected" };
+		"ExtFloodFill surface", "FloodFill", "Rectangle aniso x2", "FillRect other brush selected",
+		"Rectangle dashpen transparent", "Rectangle blackpen R2_XORPEN" };
 	RECT r;
 	HRGN rg;
 	HPEN pen = NULL;
@@ -568,6 +569,10 @@ static const char* do_op(int i, HDC dc, HBRUSH br, BYTE* f, POINT* org, int* ret
 	case 34: SetMapMode(dc, MM_ANISOTROPIC); SetWindowExtEx(dc, 1, 1, NULL); SetViewportExtEx(dc, 2, 2, NULL);
 		*ret = Rectangle(dc, 10, 10, 300, 200); break;
 	case 35: SelectObject(dc, GetStockObject(GRAY_BRUSH)); SetRect(&r, 0, 0, TW, TH); *ret = FillRect(dc, &r, br); break;
+	case 36: pen = CreatePen(PS_DASH, 1, RGB(0, 0, 0)); SelectObject(dc, pen); SetBkMode(dc, TRANSPARENT);
+		*ret = Rectangle(dc, 50, 40, 750, 560); break;
+	case 37: *f = 0x5A; SelectObject(dc, GetStockObject(BLACK_PEN)); SetROP2(dc, R2_XORPEN);
+		*ret = Rectangle(dc, 50, 40, 750, 560); break;
 	}
 	RestoreDC(dc, sd);
 	if (pen)
