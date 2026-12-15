@@ -390,6 +390,26 @@ static void test_alloc_kinds(void)
 		if (b)
 			VirtualFree(b, 0, MEM_RELEASE);
 	}
+	/* an address that is not 64 KB aligned: the reservation starts at the 64 KB boundary below it and ends at the
+	 * page holding the last byte of address + size (here pages 0..19 relative to the boundary; committed are only
+	 * the pages 3..19 that hold the bytes asked for, so page 0..2 are not touched) */
+	p = walloc("probe free 128 KB", NULL, 0x20000, MEM_RESERVE, PAGE_NOACCESS);
+	if (p)
+	{
+		BYTE* u;
+		VirtualFree(p, 0, MEM_RELEASE);
+		u = walloc("watched at boundary+0x3800, size 0x10000", p + 0x3800, 0x10000,
+				MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+		if (u)
+		{
+			VAL("returned address: boundary%+ld", (long) (u - p));
+			p[0x13000] = 1;                                              /* page 19, the last one */
+			p[0x3800] = 1;                                               /* page 3, the first committed one */
+			gww("pages 3 and 19 written, whole reservation", 0, p, p, 0x14000, MAXADDR);
+			gww("pages 19 only", 0, p, p + 0x13000, 0x1000, MAXADDR);
+			VAL("release at the boundary = %d", VirtualFree(p, 0, MEM_RELEASE));
+		}
+	}
 	/* VirtualAllocEx on this process */
 	SetLastError(0xdead);
 	p = (BYTE*) VirtualAllocEx(GetCurrentProcess(), NULL, 0x4000, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH,

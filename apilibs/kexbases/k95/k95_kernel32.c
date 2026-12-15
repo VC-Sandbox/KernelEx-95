@@ -405,8 +405,11 @@ K95API("KERNEL32", LPVOID, VirtualAlloc, 16, (LPVOID lpAddress, SIZE_T dwSize, D
 	for (i = 0 ; i < 64 ; i++)
 		if (!p->ww[i].base)
 		{
+			/* the reservation starts at lpAddress rounded down to 64 KB and ends at the page that holds the last
+			 * byte of lpAddress + dwSize; r + dwSize would miss the end when lpAddress is not 64 KB aligned */
+			BYTE* end = (lpAddress ? (BYTE*) lpAddress : (BYTE*) r) + dwSize;
 			p->ww[i].base = (BYTE*) r;
-			p->ww[i].size = (dwSize + 0xfff) & ~0xfff;
+			p->ww[i].size = (DWORD) ((((DWORD) end + 0xfff) & ~0xfff) - (DWORD) r);
 			break;
 		}
 	LeaveCriticalSection(&p->cs);
