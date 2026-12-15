@@ -214,7 +214,7 @@ procedure passes WM_ERASEBKGND to something other than DefWindowProcA/W, WM_ICON
 also metafile and printer DCs (only display and memory DCs are handled).
 Measured with the 731-line probe (stock 98 SE and 95 with the gaps-integ build, the same EXE; 52 lines differed).
 What they showed and what changed this round:
-* **Patterns narrower or lower than 8 pixels fill white on 98** - all 30 [small] patterns (4x4, 8x4, 16x5, 5x16, 64x3
+* **Patterns narrower or lower than 8 pixels fill white on 98** - all 25 [small] patterns, 75 lines (4x4, 8x4, 16x5, 5x16, 64x3
   of DIB sections at 32 and 8 bits, DDBs, monochrome DDBs and packed DIBs) in FillRect, PatBlt and Rectangle, like
   the 3x5 ones; 8x8 and larger ones (8x8, 16x16, 37x29, ...) are tiled. 95's own brush of such a DDB or packed DIB
   fills white too (measured: PatBlt and Rectangle, 16x5, 5x16, 64x3), but KernelEx tiled them in FillRect (9 lines)
