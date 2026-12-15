@@ -12,9 +12,11 @@
  *  The Dirty bit also belongs to the VMM's pager ("changed since the copy in the swap file"), and a page that is
  *  paged out and in again comes back with a fresh entry. So the VxD only works on pages it has LOCKED
  *  (_LinPageLock: never paged out) and gives the bit back before unlocking:
- *    KEX_WW_LOCK     lock each page, remember its physical frame, clear the Dirty bit (invlpg drops the TLB copy);
+ *    KEX_WW_LOCK     lock each page, remember its physical frame and page number, clear the Dirty bit (invlpg
+ *                    drops the TLB copy); a frame still in the table from an owner that ended without unlocking
+ *                    (TerminateProcess) is taken over (see ww_lock_page);
  *    KEX_WW_HARVEST  for each page the caller names (those it locked): atomically read and clear the Dirty bit
- *                    (lock btr + invlpg), only when its frame is one this VxD locked - kexbases
+ *                    (lock btr + invlpg), only when its frame is one this VxD locked for that page - kexbases
  *                    ORs the result into its per-region "written" bitmap, so nothing is lost between calls;
  *    KEX_WW_UNLOCK   set the Dirty bit (the pager then saves the page as if it had never been watched), unlock.
  *  Pages beyond the global cap (WW95_MAX_PAGES), pages the VMM does not lock and pages whose entry is not present
@@ -48,7 +50,9 @@
 #define WW95_END        0x80000         /* ... 7FFFFFFF */
 
 static DWORD ww_slot[WW95_SLOTS];       /* physical frame number + 1 of every page locked here; 0 = empty */
+static DWORD ww_page[WW95_SLOTS];       /* the linear page number the frame was locked for (its owner's page) */
 static DWORD ww_used;
+static DWORD ww_taken;                  /* entries taken over from an ended owner since the system started */
 
 static DWORD ww_home(DWORD key)
 {
@@ -67,7 +71,7 @@ static int ww_find(DWORD frame)
 	return -1;
 }
 
-static void ww_insert(DWORD frame)
+static void ww_insert(DWORD frame, DWORD n)
 {
 	DWORD key = frame + 1, i = ww_home(key);
 	if (ww_find(frame) >= 0)
@@ -75,6 +79,7 @@ static void ww_insert(DWORD frame)
 	while (ww_slot[i])
 		i = (i + 1) & (WW95_SLOTS - 1);
 	ww_slot[i] = key;
+	ww_page[i] = n;
 	ww_used++;
 }
 
@@ -97,10 +102,12 @@ static void ww_remove(DWORD frame)
 		if (i <= j ? (k <= i || k > j) : (k <= i && k > j))
 		{
 			ww_slot[i] = ww_slot[j];
+			ww_page[i] = ww_page[j];
 			i = j;
 		}
 	}
 	ww_slot[i] = 0;
+	ww_page[i] = 0;
 	ww_used--;
 }
 
@@ -206,13 +213,42 @@ static void set_bit(DWORD* bits, DWORD i, bool v)
 		bits[i >> 5] &= ~(1UL << (i & 31));
 }
 
+/* the entry of linear page n when n is present and its frame is locked here FOR page n, else NULL (interrupts
+ * disabled). A frame in the table under another page number belongs to an owner that ended without unlocking
+ * (see ww_lock_page) and is never touched for page n. */
+static DWORD* ww_owned_pte(DWORD n)
+{
+	DWORD* p = pte_of(n);
+	int s;
+	if (!p || !(*p & P_PRES))
+		return 0;
+	s = ww_find(*p >> PAGESHIFT);
+	return s >= 0 && ww_page[s] == n ? p : 0;
+}
+
+/*
+ * Locks linear page n of the calling process and clears its Dirty bit.
+ *
+ * Windows 95 has no DESTROY_PROCESS message, so a process ended by TerminateProcess (no DLL_PROCESS_DETACH) never
+ * unlocks its pages, and its entries stay here. Measured on 95 (verify/k98ww.c): the VMM frees such a process's
+ * frames anyway and gives them to other processes' pages; while the old entry blocked them, each such page was
+ * refused here and reported as written on every call. A frame that is already in the table when page n is locked
+ * is now taken over (the entry is re-owned to page n; ww_used and the cap stay as they are): page n is a committed
+ * page of the private arena of the calling process, mapped present to that frame and locked just now; private
+ * memory of 9x's VirtualAlloc is never mapped by two private pages at once (no copy-on-write, no sharing below
+ * 2 GB), so the frame was handed to page n by the VMM after the old owner's page was gone (its process ended, or
+ * the page was released or decommitted while the VxD could not unlock it). The old owner's lock is not given back
+ * (it lived in a context that no longer exists). If that reasoning were ever wrong for some page, the old owner's
+ * later harvest and unlock are refused (the page number no longer matches): it then sees "written" and keeps its
+ * page locked - the superset, and no Dirty bit is lost. The Dirty bit cleared here is always that of page n,
+ * which the caller has just locked.
+ */
 static bool ww_lock_page(DWORD n)
 {
-	DWORD f, frame = 0;
+	DWORD f, frame;
 	DWORD* p;
+	int s;
 	bool ok = false;
-	if (ww_used >= WW95_MAX_PAGES)
-		return false;
 	if (!_LinPageLock(n, 1, 0))
 		return false;
 	f = irq_save();
@@ -220,12 +256,22 @@ static bool ww_lock_page(DWORD n)
 	if (p && (*p & P_PRES))
 	{
 		frame = *p >> PAGESHIFT;
-		if (ww_find(frame) < 0)                /* not locked here already (a frame is locked once) */
+		s = ww_find(frame);
+		if (s >= 0)
 		{
-			ww_insert(frame);
+			ww_page[s] = n;                    /* taken over: the frame now belongs to page n of this process */
+			ww_taken++;
+			ok = true;
+		}
+		else if (ww_used < WW95_MAX_PAGES)
+		{
+			ww_insert(frame, n);
+			ok = true;
+		}
+		if (ok)
+		{
 			pte_take_dirty(p);
 			flush_tlb_page(n << PAGESHIFT);
-			ok = true;
 		}
 	}
 	irq_restore(f);
@@ -240,8 +286,8 @@ static bool ww_unlock_page(DWORD n)
 	DWORD* p;
 	bool ok = false;
 	f = irq_save();
-	p = pte_of(n);
-	if (p && (*p & P_PRES) && ww_find(*p >> PAGESHIFT) >= 0)
+	p = ww_owned_pte(n);
+	if (p)
 	{
 		pte_set_dirty(p);                      /* the pager must save the page as if it was never watched */
 		ww_remove(*p >> PAGESHIFT);
@@ -253,15 +299,15 @@ static bool ww_unlock_page(DWORD n)
 	return ok;
 }
 
-/* 1 = written since the last harvest (or not known: not locked here, entry not present) */
+/* 1 = written since the last harvest (or not known: not locked here for page n, entry not present) */
 static bool ww_harvest_page(DWORD n)
 {
 	DWORD f;
 	DWORD* p;
 	bool written = true;
 	f = irq_save();
-	p = pte_of(n);
-	if (p && (*p & P_PRES) && ww_find(*p >> PAGESHIFT) >= 0)
+	p = ww_owned_pte(n);
+	if (p)
 	{
 		written = pte_take_dirty(p) != 0;
 		flush_tlb_page(n << PAGESHIFT);
@@ -284,13 +330,19 @@ DWORD _stdcall VKernelEx_IOCTL_WW95(DWORD hDevice, PDIOCPARAMETERS lpDIOCParms)
 	if (req->op == KEX_WW_INFO)
 	{
 		struct kex_ww_info* info = (struct kex_ww_info*) out;
-		if (lpDIOCParms->cbOutBuffer < sizeof(*info))
+		DWORD got = KEX_WW_INFO_V1_SIZE;
+		if (lpDIOCParms->cbOutBuffer < KEX_WW_INFO_V1_SIZE)
 			return ERROR_INVALID_PARAMETER;
 		info->exact = selfmap_ok(0) ? 1 : 0;
 		info->cap = WW95_MAX_PAGES;
 		info->used = ww_used;
+		if (lpDIOCParms->cbOutBuffer >= sizeof(*info))
+		{
+			info->taken = ww_taken;
+			got = sizeof(*info);
+		}
 		if (lpDIOCParms->lpcbBytesReturned)
-			*(DWORD*) lpDIOCParms->lpcbBytesReturned = sizeof(*info);
+			*(DWORD*) lpDIOCParms->lpcbBytesReturned = got;
 		return NO_ERROR;
 	}
 	nw = (req->count + 31) / 32;
@@ -322,9 +374,9 @@ DWORD _stdcall VKernelEx_IOCTL_WW95(DWORD hDevice, PDIOCPARAMETERS lpDIOCParms)
 				set_bit(out, i, ww_unlock_page(n));
 			break;
 		default:
-			/* only the pages the caller locked: a frame left in ww_slot by a process that ended without
-			 * unlocking (TerminateProcess) may be reused for a page nobody locked, whose Dirty bit belongs to
-			 * the pager alone */
+			/* only the pages the caller locked (and ww_owned_pte: only frames locked for this page number): a
+			 * frame left in ww_slot by a process that ended without unlocking (TerminateProcess) may be reused
+			 * for a page nobody locked, whose Dirty bit belongs to the pager alone */
 			if (in_bits[i >> 5] & (1UL << (i & 31)))
 				set_bit(out, i, ww_harvest_page(n));
 			break;

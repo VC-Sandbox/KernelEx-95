@@ -290,9 +290,37 @@ the flag, so kexbases reserves without it, remembers the region and asks the VxD
   as changed, as if it had never been watched.
 
 The Dirty bit is the pager's too ("changed since the swap file copy"); the VxD only ever clears it on pages it
-holds locked (it keeps their physical frame numbers and refuses others; kexbases names in every harvest and unlock
+holds locked (it keeps the physical frame number and the linear page number of each, and harvests or unlocks a page
+only when its present frame is in the table for that same page number; kexbases names in every harvest and unlock
 only the pages it locked, so a frame left behind by a process that ended without unlocking is never touched when it
-is reused for another page), and gives it back before unlocking, so the pager never loses a change. Up to 16 MB (4096 pages, `WW95_MAX_PAGES` in `vxd/ww95.cpp`) are locked for all
+is reused for another page), and gives it back before unlocking, so the pager never loses a change.
+
+Processes ended by TerminateProcess. Windows 95 has no DESTROY_PROCESS message and such a process gets no
+DLL_PROCESS_DETACH, so its locks stay in the VxD's table. Measured on 95 under KVM (k98ww round 4, before the
+change below): a child that calls TerminateProcess leaves its 16 pages counted ("locked now" +16), the VMM still
+hands those physical frames to other processes' pages, and in a later process exactly 16 pages per watched region
+(32 after two such children) were reported as written although never written. Read from the code: kexbases counts
+a page the VxD did not lock as written on every call, and the VxD refused a lock when the page's frame was already
+in its table (the other refusals - cap reached, `_LinPageLock` failing, entry not present - do not fit: 48 of 4096
+pages were locked, and the number of such pages equals the leaked count exactly); the new `taken over` count below
+is there to confirm it on 95. Now a frame that is already in the table when a newly committed watched page is locked is taken over:
+the entry is given the new page number, the count and the cap do not change, the new page's Dirty bit is cleared
+as for any lock. Reasoned, not measured: the frame can only be there because its old page is gone (private memory
+from 95's VirtualAlloc is not shared between private pages and there is no copy-on-write below 2 GB), so the old
+lock belonged to a context that no longer exists; should that ever be wrong, the old owner's harvest and unlock no
+longer match its page number, so it sees "written" and keeps its page locked - the superset, and no Dirty bit is
+lost. `verify/k98ww.c` now runs its size sections a second time after the TerminateProcess child ("again after the
+TerminateProcess child: ...", whose VAL lines must equal the first pass's) and prints how many entries the VxD took
+over in that pass (`taken over from ended owners`, a 4th field of the INFO answer; a 12-byte caller still gets the
+old 3 fields). Not yet measured on 95 with this VxD: that the second pass's VAL lines now equal 98's; whether the
+VMM's lock count of a taken-over frame carries the dead process's lock (then the page would stay locked after its
+new owner unlocks it - harmless for the answers, and the second pass's `VirtualFree(release)` VAL lines would show a
+refused release). Entries of ended processes whose frames are never reused by a watched page still count against
+the cap until the system restarts. Windows 95 gives a VxD no documented per-process end message; the thread messages
+(Create_Thread ... Destroy_Thread, which SSE95.VXD uses) and a hook on the VMM's `_ContextDestroy` service (ordinal
+292, below `_PageModifyPermissions` 307 that the VxD already hooks on 95) are candidates to drop a dead process's
+entries, but mapping a thread or a context handle to the entries needs owner data the VxD does not have, and none
+of it has been tried. Up to 16 MB (4096 pages, `WW95_MAX_PAGES` in `vxd/ww95.cpp`) are locked for all
 processes together. A committed page of a watched region that is not locked - beyond that cap, committed by a module
 KernelEx does not serve, or on a system where the VxD's page table access is refused (below) - counts as written on
 every call and is never reset: the safe superset, which a garbage collector survives (it only rescans more).
@@ -317,10 +345,8 @@ Limits, not yet measured on 95 (k98ww reports them): writes that do not go throu
 pager anyway; a page made PAGE_NOACCESS (entry not present) counts as written, and if its region is released or decommitted in
 that state the VxD cannot reach its entry, so it keeps the lock rather than unlock a page whose Dirty bit it cannot
 give back (k98ww's PAGE_NOACCESS probe lines show what 95 does); two threads committing the same page
-at the same moment, one writing before the other's commit returns, can lose that write; a process ended by
-TerminateProcess keeps its pages locked and counted against the cap until the system restarts (k98ww's `[probes:
-watched memory left allocated ...]` lines show the count), and whether the VMM frees locked pages of an ended process
-is not known.
+at the same moment, one writing before the other's commit returns, can lose that write; for processes ended by
+TerminateProcess see above (k98ww's `[probes: watched memory left allocated ...]` lines show the count).
 
 Not possible on 95:
 - **fibers** - Windows 95 keeps the per-thread list of free LDT selectors for 16-bit thunks at TIB+10h, where

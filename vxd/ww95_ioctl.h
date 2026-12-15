@@ -6,8 +6,9 @@
  *
  *  In buffer: kex_ww_req, for KEX_WW_UNLOCK and KEX_WW_HARVEST followed by a bitmap of the pages to unlock or
  *  harvest (bit i = page + i; kexbases names only pages it locked).
- *  Out buffer: KEX_WW_INFO: kex_ww_info; the others: a bitmap of count bits (bit i = page + i):
- *    KEX_WW_LOCK    pages now locked by the VxD, with the PTE Dirty bit cleared
+ *  Out buffer: KEX_WW_INFO: kex_ww_info (12 or 16 bytes); the others: a bitmap of count bits (bit i = page + i):
+ *    KEX_WW_LOCK    pages now locked by the VxD, with the PTE Dirty bit cleared (a frame still in the VxD's table
+ *                   from an owner that ended without unlocking is taken over for the new page)
  *    KEX_WW_UNLOCK  pages unlocked (Dirty bit set again first, so the pager saves them as before)
  *    KEX_WW_HARVEST of the named pages: written since the last harvest (Dirty bit was set; it is cleared). A named
  *                   page the VxD did not lock, or whose page table entry is not present, always counts as written;
@@ -37,7 +38,10 @@ struct kex_ww_info
 {
 	DWORD exact;    /* 1: the page tables can be read and the Dirty bits cleared in this process */
 	DWORD cap;      /* most pages the VxD locks for write watching, all processes together */
-	DWORD used;     /* pages locked now */
+	DWORD used;     /* pages locked now (entries of the VxD's table, also those of processes that ended) */
+	DWORD taken;    /* entries of ended owners taken over at KEX_WW_LOCK since the system started; only returned
+	                   when the out buffer has room for it (an older caller passes KEX_WW_INFO_V1_SIZE bytes) */
 };
+#define KEX_WW_INFO_V1_SIZE 12  /* exact, cap, used */
 
 #endif
