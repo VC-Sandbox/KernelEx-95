@@ -123,6 +123,10 @@ SOURCE=.\patch_dsound95.cpp
 # End Source File
 # Begin Source File
 
+SOURCE=.\ww95.cpp
+# End Source File
+# Begin Source File
+
 SOURCE=.\patch_kernel32.cpp
 # End Source File
 # Begin Source File
@@ -160,6 +164,14 @@ SOURCE=.\patch_pagelock95.h
 # Begin Source File
 
 SOURCE=.\patch_dsound95.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\ww95.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\ww95_ioctl.h
 # End Source File
 # Begin Source File
 

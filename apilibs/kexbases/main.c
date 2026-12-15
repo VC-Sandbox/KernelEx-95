@@ -29,6 +29,7 @@
 #include "shell32/_shell32_apilist.h"
 #include "version/_version_apilist.h"
 #include "comctl32/_comctl32_apilist.h"
+#include "k95/k95.h"
 //#include "/__apilist.h"
 
 static LONG inited = 0;
@@ -85,6 +86,8 @@ BOOL APIENTRY DllMain(HINSTANCE instance, DWORD reason, BOOL load_static)
 		break;
 	case DLL_PROCESS_DETACH:
 //		kexDebugPrint("KernelEx Base Shared library signing off!\n");
+		if (k95_is_win95())
+			k95_ww_detach();   /* win95 port: write-watch page locks back to the VxD (k95/k95_kernel32.c) */
 		break;
 	}
 	return TRUE;

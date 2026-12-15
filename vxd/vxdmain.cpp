@@ -37,6 +37,7 @@ extern "C" {
 #include "patch_ifsmgr.h"
 #include "patch_pagelock95.h"
 #include "patch_dsound95.h"
+#include "ww95.h"
 #include "interface.h"
 #ifdef __WATCOMC__
 #include "kexseh_w.h" /* watcom port: SEH frames for __try/__except */
@@ -51,7 +52,8 @@ extern "C" {
 _Declare_Virtual_Device(VKRNLEX, V_MAJOR, V_MINOR, ControlDispatcher, UNDEFINED_DEVICE_ID, UNDEFINED_INIT_ORDER, 0, 0, 0);
 
 DWORD ( _stdcall *VKernelEx_W32_Proc[] )(DWORD, PDIOCPARAMETERS) = {
-        VKernelEx_IOCTL_Connect
+        VKernelEx_IOCTL_Connect,
+        VKernelEx_IOCTL_WW95		/* IOCTL_WW95 (ww95_ioctl.h): Windows 95 write watching */
 };
 
 #define MAX_VKERNELEX_W32_API (sizeof(VKernelEx_W32_Proc)/sizeof(DWORD))

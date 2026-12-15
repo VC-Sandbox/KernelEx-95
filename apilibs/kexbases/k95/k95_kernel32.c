@@ -14,6 +14,7 @@
  */
 
 #include "k95.h"
+#include "../../../vxd/ww95_ioctl.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -370,50 +371,357 @@ K95API("KERNEL32", BOOL, EnumDateFormatsExA, 12, (DATEFMT_ENUMPROCEXA lpDateFmtE
 	return r;
 }
 
-/* Write watching. Windows 98 has it (measured: VirtualAlloc(MEM_WRITE_WATCH) works and GetWriteWatch reports the
- * written page); Windows 95's VirtualAlloc does not know MEM_WRITE_WATCH. On 95 VirtualAlloc allocates without the
- * flag and remembers the region (per process); GetWriteWatch then reports every committed page of a watched region
- * as written - a superset of the truth, which is what callers like garbage collectors need to stay correct (they
- * only rescan more). Memory that is not watched gives Windows 98's answer: 0, no pages, granularity 4096.
- * Exact tracking from the VxD is not possible on 95 (PTE dirty bits do not survive paging and belong to the pager;
- * write faults miss ring-0 writers such as ReadFile, since 9x runs with CR0.WP clear): WIN95.md, "Not possible on
- * 95". verify/k98ww.c logs 98's behaviour in full. */
+/* Write watching. Windows 98 has it; Windows 95's VirtualAlloc does not know MEM_WRITE_WATCH. On 95 VirtualAlloc
+ * reserves without the flag and remembers the region (per process), and VKRNLEX.VXD tracks the writes exactly
+ * (vxd/ww95.cpp): the committed pages of a watched region are locked in memory and their page table Dirty bits
+ * read and cleared - the same bits that make 98 count writes by the program, by WriteProcessMemory from any
+ * process, by ReadFile and by KERNEL32 (verify/k98ww.c). Each region keeps two bitmaps: lk (page locked by the VxD:
+ * its Dirty bit is ours) and wr (written since the last reset: every harvest of the Dirty bits ORs into it, so the
+ * bits are never lost between calls). A committed page that is not locked - beyond the VxD's 16 MB cap, committed
+ * behind kexbases' back, or no VxD/page-table access at all - counts as written every time: the safe superset (a
+ * garbage collector only rescans more). Locks are given back on decommit, release and process exit
+ * (k95_ww_detach); the VxD sets the Dirty bit again before unlocking, so the pager saves the page as before.
+ * The answers to arguments follow 98 (verify/k98ww.c, [arguments]): no SetLastError at all; a NULL lpdwCount, or a
+ * NULL array with a count, returns ERROR_INVALID_PARAMETER (87) as the result; a base in free memory or a range
+ * past 7FFFFFFF returns -1 and writes nothing; a base in the shared arena returns 0 with no pages; a NULL
+ * lpdwGranularity is allowed; only flag bit 0 (reset) counts; an array 98 cannot write is not written (98 returns
+ * 0 and the count); ResetWriteWatch resets, then returns -1 when the last byte of the range is in free memory. */
 #ifndef MEM_WRITE_WATCH
 #define MEM_WRITE_WATCH 0x00200000
 #endif
 #ifndef WRITE_WATCH_FLAG_RESET
 #define WRITE_WATCH_FLAG_RESET 1
 #endif
+#define WW_PRIV_FIRST 0x00400000UL
+#define WW_PRIV_END   0x80000000UL
+#define WW_FAIL       ((UINT) -1)
+
+static inline BOOL bit_get(const DWORD* b, DWORD i) { return (b[i >> 5] >> (i & 31)) & 1; }
+static inline void bit_set(DWORD* b, DWORD i) { b[i >> 5] |= 1UL << (i & 31); }
+static inline void bit_clr(DWORD* b, DWORD i) { b[i >> 5] &= ~(1UL << (i & 31)); }
+
+/* 1: the VxD tracks writes in this process; 0: superset only */
+static BOOL ww_exact(k95_proc* p)
+{
+	if (!p->ww_mode)
+	{
+		HANDLE h = CreateFileA("\\\\.\\VKRNLEX", 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+		struct kex_ww_req r = { KEX_WW_INFO, 0, 0 };
+		struct kex_ww_info info = { 0, 0, 0 };
+		DWORD got = 0;
+		p->ww_mode = -1;
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			if (DeviceIoControl(h, IOCTL_WW95, &r, sizeof(r), &info, sizeof(info), &got, NULL)
+					&& got == sizeof(info) && info.exact)
+			{
+				p->ww_vxd = h;
+				p->ww_mode = 1;
+			}
+			else
+				CloseHandle(h);
+		}
+	}
+	return p->ww_mode > 0;
+}
+
+/* one VxD request on pages [first, first + n) of region w (n <= KEX_WW_MAX_COUNT); in: the pages of the bitmap
+ * src (region-relative) for KEX_WW_UNLOCK and KEX_WW_HARVEST; out: bitmap relative to first */
+static BOOL ww_call(k95_proc* p, k95_wwreg* w, DWORD op, DWORD first, DWORD n, const DWORD* src, DWORD* out)
+{
+	struct { struct kex_ww_req r; DWORD bits[KEX_WW_MAX_COUNT / 32]; } in;
+	DWORD i, nw = (n + 31) / 32, got = 0;
+	in.r.op = op;
+	in.r.page = ((DWORD) w->base >> 12) + first;
+	in.r.count = n;
+	memset(in.bits, 0, sizeof(in.bits));
+	if (src)
+		for (i = 0 ; i < n ; i++)
+			if (bit_get(src, first + i))
+				bit_set(in.bits, i);
+	return DeviceIoControl(p->ww_vxd, IOCTL_WW95, &in, sizeof(in.r) + nw * 4, out, nw * 4, &got, NULL)
+			&& got == nw * 4;
+}
+
+/* lock the pages [first, first + n) of w that were just committed: they start as not written */
+static void ww_lock(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n)
+{
+	DWORD out[KEX_WW_MAX_COUNT / 32];
+	while (w->lk && n)
+	{
+		DWORD c = n < KEX_WW_MAX_COUNT ? n : KEX_WW_MAX_COUNT, i;
+		if (!ww_call(p, w, KEX_WW_LOCK, first, c, NULL, out))
+			return;                                  /* not locked: written every time (superset) */
+		for (i = 0 ; i < c ; i++)
+			if (bit_get(out, i))
+			{
+				bit_set(w->lk, first + i);
+				bit_clr(w->wr, first + i);
+			}
+		first += c;
+		n -= c;
+	}
+}
+
+/* give back the locks of pages [first, first + n) of w (decommit, release, exit) */
+static void ww_unlock(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n)
+{
+	DWORD out[KEX_WW_MAX_COUNT / 32];
+	while (w->lk && n)
+	{
+		DWORD c = n < KEX_WW_MAX_COUNT ? n : KEX_WW_MAX_COUNT, i;
+		BOOL any = FALSE;
+		for (i = 0 ; i < c && !any ; i++)
+			any = bit_get(w->lk, first + i);
+		if (any)
+			ww_call(p, w, KEX_WW_UNLOCK, first, c, w->lk, out);
+		for (i = 0 ; i < c ; i++)
+		{
+			bit_clr(w->lk, first + i);
+			bit_clr(w->wr, first + i);
+		}
+		first += c;
+		n -= c;
+	}
+}
+
+/* move the Dirty bits of the locked pages [first, first + n) of w into w->wr */
+static void ww_harvest(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n)
+{
+	DWORD out[KEX_WW_MAX_COUNT / 32];
+	while (w->lk && n)
+	{
+		DWORD c = n < KEX_WW_MAX_COUNT ? n : KEX_WW_MAX_COUNT, i;
+		BOOL any = FALSE, ok;
+		for (i = 0 ; i < c && !any ; i++)
+			any = bit_get(w->lk, first + i);
+		if (any)
+		{
+			ok = ww_call(p, w, KEX_WW_HARVEST, first, c, w->lk, out);
+			for (i = 0 ; i < c ; i++)
+				if (bit_get(w->lk, first + i) && (!ok || bit_get(out, i)))
+					bit_set(w->wr, first + i);
+		}
+		first += c;
+		n -= c;
+	}
+}
+
+static k95_wwreg* ww_find(k95_proc* p, DWORD a)
+{
+	int i;
+	for (i = 0 ; i < K95_MAX_WW ; i++)
+		if (p->ww[i].base && a >= (DWORD) p->ww[i].base && a - (DWORD) p->ww[i].base < p->ww[i].size)
+			return &p->ww[i];
+	return NULL;
+}
+
+/* the watched region that starts first at or after a, NULL when none */
+static k95_wwreg* ww_next(k95_proc* p, DWORD a)
+{
+	k95_wwreg* r = NULL;
+	int i;
+	for (i = 0 ; i < K95_MAX_WW ; i++)
+		if (p->ww[i].base && (DWORD) p->ww[i].base >= a && (!r || p->ww[i].base < r->base))
+			r = &p->ww[i];
+	return r;
+}
+
+/* the committed runs of pages [first, first + n) of w: f(p, w, run start, run length, ctx) for each; stops when f
+ * returns FALSE */
+typedef BOOL (*ww_run_fn)(k95_proc*, k95_wwreg*, DWORD, DWORD, void*);
+static void ww_runs(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n, ww_run_fn f, void* ctx)
+{
+	DWORD i = first, end = first + n;
+	while (i < end)
+	{
+		MEMORY_BASIC_INFORMATION mbi;
+		DWORD a = (DWORD) w->base + i * 0x1000, e;
+		if (!VirtualQuery((LPCVOID) a, &mbi, sizeof(mbi)) || !mbi.RegionSize)
+			break;
+		e = i + (DWORD) (((DWORD) mbi.BaseAddress + mbi.RegionSize - a) >> 12);
+		if (e > end || e <= i)
+			e = end;
+		if (mbi.State == MEM_COMMIT && !f(p, w, i, e - i, ctx))
+			return;
+		i = e;
+	}
+}
+
+typedef struct
+{
+	BOOL reset;
+	ULONG_PTR max, n;
+	PVOID* out;
+	BOOL out_ok;
+	DWORD out_pg;                                        /* page of the last array byte checked */
+} ww_scan_ctx;
+
+static BOOL ww_scan_run(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n, void* v)
+{
+	ww_scan_ctx* c = (ww_scan_ctx*) v;
+	DWORD i;
+	ww_harvest(p, w, first, n);
+	for (i = first ; i < first + n ; i++)
+	{
+		BOOL locked = w->lk && bit_get(w->lk, i);
+		if (locked && !bit_get(w->wr, i))
+			continue;                                    /* locked and not written */
+		if (c->n >= c->max)
+			return FALSE;
+		if (c->out)
+		{
+			PVOID* slot = c->out + c->n;
+			DWORD pg = ((DWORD) slot + sizeof(PVOID) - 1) >> 12;
+			/* 98 returns 0 and the count also for an array it cannot write (lpAddresses 00000010): check each
+			 * page of the array once (also an unaligned slot that reaches into the next page), store only where
+			 * it can be written */
+			if (!c->n || pg != c->out_pg)
+			{
+				c->out_ok = !IsBadWritePtr(slot, sizeof(PVOID));
+				c->out_pg = pg;
+			}
+			if (c->out_ok)
+				*slot = w->base + i * 0x1000;
+		}
+		if (c->reset && locked)
+			bit_clr(w->wr, i);
+		c->n++;
+	}
+	return TRUE;
+}
+
+/* the watched pages of [b, b + size) in address order (size > 0, range inside the private arena) */
+static void ww_scan(k95_proc* p, DWORD b, DWORD size, ww_scan_ctx* c)
+{
+	DWORD a = b & ~0xfff, last = (b + size - 1) & ~0xfff;
+	while (a <= last && c->n < c->max)
+	{
+		k95_wwreg* w = ww_find(p, a);
+		DWORD first, end;
+		if (!w)
+		{
+			w = ww_next(p, a);
+			if (!w || (DWORD) w->base > last)
+				break;
+			a = (DWORD) w->base;
+		}
+		first = (a - (DWORD) w->base) >> 12;
+		end = (last - (DWORD) w->base) >> 12;
+		if (end >= w->size >> 12)
+			end = (w->size >> 12) - 1;
+		ww_runs(p, w, first, end - first + 1, ww_scan_run, c);
+		a = (DWORD) w->base + w->size;
+		if (!a)
+			break;
+	}
+}
+
+static BOOL ww_lock_run(k95_proc* p, k95_wwreg* w, DWORD first, DWORD n, void* v)
+{
+	ww_lock(p, w, first, n);
+	return TRUE;
+}
+
+/* 98: a base in free memory (or below the private arena) fails; the shared arena answers "nothing watched" */
+static int ww_base_kind(DWORD b)
+{
+	MEMORY_BASIC_INFORMATION mbi;
+	if (b >= WW_PRIV_END)
+		return 1;                                                    /* shared/system arena */
+	if (b < WW_PRIV_FIRST || !VirtualQuery((LPCVOID) b, &mbi, sizeof(mbi)) || mbi.State == MEM_FREE)
+		return -1;
+	return 0;
+}
 
 K95API("KERNEL32", LPVOID, VirtualAlloc, 16, (LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect))
 {
 	LPVOID r;
 	k95_proc* p;
+	k95_wwreg* w;
 	int i;
 	if (!(flAllocationType & MEM_WRITE_WATCH))
-		return VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+	{
+		/* a commit inside a watched reservation: the newly committed pages are locked (not written yet) */
+		DWORD a = (DWORD) lpAddress, first, n, runs[64][2], nr = 0, j;
+		if (!(flAllocationType & MEM_COMMIT) || (flAllocationType & MEM_RESERVE) || !lpAddress || !dwSize
+				|| !(p = k95_peek_proc()) || !p->ww_count)
+			return VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+		EnterCriticalSection(&p->cs);
+		w = ww_find(p, a);
+		if (!w || !w->lk || dwSize > w->size)
+		{
+			LeaveCriticalSection(&p->cs);
+			return VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+		}
+		first = (a - (DWORD) w->base) >> 12;
+		n = (((a + dwSize - 1) & ~0xfff) - (a & ~0xfff)) / 0x1000 + 1;
+		if (first + n > w->size >> 12)
+			n = (w->size >> 12) - first;
+		/* which pages are not committed yet (only those start as "not written"; more than 64 runs: the rest
+		 * stays unlocked, i.e. always written) */
+		for (j = first ; j < first + n && nr < 64 ; )
+		{
+			MEMORY_BASIC_INFORMATION mbi;
+			DWORD pa = (DWORD) w->base + j * 0x1000, e;
+			if (!VirtualQuery((LPCVOID) pa, &mbi, sizeof(mbi)) || !mbi.RegionSize)
+				break;
+			e = j + (DWORD) (((DWORD) mbi.BaseAddress + mbi.RegionSize - pa) >> 12);
+			if (e > first + n || e <= j)
+				e = first + n;
+			if (mbi.State == MEM_RESERVE)
+			{
+				runs[nr][0] = j;
+				runs[nr++][1] = e - j;
+			}
+			j = e;
+		}
+		r = VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+		if (r && ww_exact(p))
+			for (j = 0 ; j < nr ; j++)
+				ww_lock(p, w, runs[j][0], runs[j][1]);
+		LeaveCriticalSection(&p->cs);
+		return r;
+	}
 	/* as on NT/98: write watching needs a new reservation */
 	if (!(flAllocationType & MEM_RESERVE) || !(p = k95_get_proc()))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return NULL;
 	}
+	EnterCriticalSection(&p->cs);
 	r = VirtualAlloc(lpAddress, dwSize, flAllocationType & ~MEM_WRITE_WATCH, flProtect);
 	if (!r)
+	{
+		LeaveCriticalSection(&p->cs);
 		return NULL;
-	EnterCriticalSection(&p->cs);
-	for (i = 0 ; i < 64 ; i++)
+	}
+	for (i = 0 ; i < K95_MAX_WW ; i++)
 		if (!p->ww[i].base)
 		{
 			/* the reservation starts at lpAddress rounded down to 64 KB and ends at the page that holds the last
 			 * byte of lpAddress + dwSize; r + dwSize would miss the end when lpAddress is not 64 KB aligned */
 			BYTE* end = (lpAddress ? (BYTE*) lpAddress : (BYTE*) r) + dwSize;
-			p->ww[i].base = (BYTE*) r;
-			p->ww[i].size = (DWORD) ((((DWORD) end + 0xfff) & ~0xfff) - (DWORD) r);
+			DWORD np, nw;
+			w = &p->ww[i];
+			w->base = (BYTE*) r;
+			w->size = (DWORD) ((((DWORD) end + 0xfff) & ~0xfff) - (DWORD) r);
+			w->lk = w->wr = NULL;
+			np = w->size >> 12;
+			nw = (np + 31) / 32;
+			if (ww_exact(p))
+			{
+				w->lk = (DWORD*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, nw * 4 * 2);
+				if (w->lk)
+					w->wr = w->lk + nw;
+			}
+			p->ww_count++;
+			if (flAllocationType & MEM_COMMIT)
+				ww_runs(p, w, 0, np, ww_lock_run, NULL);
 			break;
 		}
 	LeaveCriticalSection(&p->cs);
-	if (i == 64)
+	if (i == K95_MAX_WW)
 	{
 		VirtualFree(r, 0, MEM_RELEASE);
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -424,69 +732,142 @@ K95API("KERNEL32", LPVOID, VirtualAlloc, 16, (LPVOID lpAddress, SIZE_T dwSize, D
 
 K95API("KERNEL32", BOOL, VirtualFree, 12, (LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType))
 {
-	BOOL r = VirtualFree(lpAddress, dwSize, dwFreeType);
-	k95_proc* p;
-	int i;
-	if (r && (dwFreeType & MEM_RELEASE) && (p = (k95_proc*) k95_get_proc()))
+	k95_proc* p = k95_peek_proc();
+	k95_wwreg* w;
+	DWORD a = (DWORD) lpAddress;
+	BOOL r;
+	if (!p || !p->ww_count || !lpAddress)
+		return VirtualFree(lpAddress, dwSize, dwFreeType);
+	EnterCriticalSection(&p->cs);
+	w = ww_find(p, a);
+	if (!w)
 	{
-		EnterCriticalSection(&p->cs);
-		for (i = 0 ; i < 64 ; i++)
-			if (p->ww[i].base == (BYTE*) lpAddress)
-				p->ww[i].base = NULL;
 		LeaveCriticalSection(&p->cs);
+		return VirtualFree(lpAddress, dwSize, dwFreeType);
 	}
+	if (dwFreeType & MEM_RELEASE)
+	{
+		/* the locks go first (a locked page must not be freed); if the release fails, the pages stay
+		 * committed and unlocked: written every time */
+		if (w->base == (BYTE*) lpAddress)
+			ww_unlock(p, w, 0, w->size >> 12);
+		r = VirtualFree(lpAddress, dwSize, dwFreeType);
+		if (r && w->base == (BYTE*) lpAddress)
+		{
+			if (w->lk)
+				HeapFree(GetProcessHeap(), 0, w->lk);
+			w->base = NULL;
+			w->lk = w->wr = NULL;
+			p->ww_count--;
+		}
+	}
+	else
+	{
+		if (dwFreeType & MEM_DECOMMIT)
+		{
+			/* 98: a decommitted page drops out; recommitted it starts as not written */
+			DWORD first = (a - (DWORD) w->base) >> 12, n = (w->size >> 12) - first;
+			if (dwSize && dwSize <= w->size)
+			{
+				DWORD m = (((a + dwSize - 1) & ~0xfff) - (a & ~0xfff)) / 0x1000 + 1;
+				if (m < n)
+					n = m;
+			}
+			ww_unlock(p, w, first, n);
+		}
+		r = VirtualFree(lpAddress, dwSize, dwFreeType);
+	}
+	LeaveCriticalSection(&p->cs);
 	return r;
 }
 
+/* kexbases' DLL_PROCESS_DETACH on Windows 95: give back every lock of this process (no critical section: the other
+ * threads are gone and may have died holding it) */
+extern "C" void k95_ww_detach(void)
+{
+	k95_proc* p = k95_peek_proc();
+	int i;
+	if (!p || !p->ww_count || p->ww_mode <= 0)
+		return;
+	for (i = 0 ; i < K95_MAX_WW ; i++)
+		if (p->ww[i].base && p->ww[i].lk)
+			ww_unlock(p, &p->ww[i], 0, p->ww[i].size >> 12);
+	p->ww_mode = -1;                                 /* nothing is locked any more after this */
+}
+
+static UINT ww_get(DWORD dwFlags, PVOID lpBaseAddress, SIZE_T dwRegionSize, PVOID* lpAddresses, ULONG_PTR* lpdwCount,
+		PULONG lpdwGranularity)
+{
+	k95_proc* p;
+	DWORD b = (DWORD) lpBaseAddress;
+	ww_scan_ctx c;
+	int kind;
+	if (!lpdwCount || (*lpdwCount && !lpAddresses))
+		return ERROR_INVALID_PARAMETER;
+	kind = ww_base_kind(b);
+	if (kind < 0 || (kind == 0 && dwRegionSize > WW_PRIV_END - b))
+		return WW_FAIL;
+	c.reset = (dwFlags & WRITE_WATCH_FLAG_RESET) != 0;
+	c.max = *lpdwCount;
+	c.n = 0;
+	c.out = lpAddresses;
+	c.out_ok = FALSE;
+	c.out_pg = 0;
+	if (kind == 0 && dwRegionSize && (p = k95_peek_proc()) && p->ww_count)
+	{
+		EnterCriticalSection(&p->cs);
+		ww_scan(p, b, (DWORD) dwRegionSize, &c);
+		LeaveCriticalSection(&p->cs);
+	}
+	*lpdwCount = c.n;
+	if (lpdwGranularity)
+		*lpdwGranularity = 0x1000;
+	return 0;
+}
+
+static UINT ww_reset(LPVOID lpBaseAddress, SIZE_T dwRegionSize)
+{
+	k95_proc* p;
+	DWORD b = (DWORD) lpBaseAddress;
+	ww_scan_ctx c;
+	int kind = ww_base_kind(b);
+	if (kind < 0 || (kind == 0 && dwRegionSize > WW_PRIV_END - b))
+		return WW_FAIL;
+	if (kind || !dwRegionSize)
+		return 0;
+	c.reset = TRUE;
+	c.max = (ULONG_PTR) -1;
+	c.n = 0;
+	c.out = NULL;
+	c.out_ok = FALSE;
+	c.out_pg = 0;
+	if ((p = k95_peek_proc()) && p->ww_count)
+	{
+		EnterCriticalSection(&p->cs);
+		ww_scan(p, b, (DWORD) dwRegionSize, &c);
+		LeaveCriticalSection(&p->cs);
+	}
+	/* 98 resets the pages and then fails when the range ends in free memory ("ResetWriteWatch past the end") */
+	return ww_base_kind((b + (DWORD) dwRegionSize - 1) & ~0xfff) < 0 ? WW_FAIL : 0;
+}
+
+/* 98 leaves the last error alone on every path (k98ww: "err dead"); VirtualQuery and DeviceIoControl may set it */
 K95API("KERNEL32", UINT, GetWriteWatch, 24,
 		(DWORD dwFlags, PVOID lpBaseAddress, SIZE_T dwRegionSize, PVOID* lpAddresses, ULONG_PTR* lpdwCount,
 		 PULONG lpdwGranularity))
 {
-	k95_proc* p = k95_get_proc();
-	BYTE* b = (BYTE*) lpBaseAddress;
-	ULONG_PTR n = 0, max;
-	BOOL watched = FALSE;
-	int i;
-	if (!lpdwCount || !lpdwGranularity || (dwFlags & ~WRITE_WATCH_FLAG_RESET) || (*lpdwCount && !lpAddresses))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return (UINT) -1;
-	}
-	max = *lpdwCount;
-	if (p)
-	{
-		EnterCriticalSection(&p->cs);
-		for (i = 0 ; i < 64 ; i++)
-			if (p->ww[i].base && b >= p->ww[i].base && b + dwRegionSize <= p->ww[i].base + p->ww[i].size)
-				watched = TRUE;
-		LeaveCriticalSection(&p->cs);
-	}
-	if (watched)
-	{
-		BYTE* a = (BYTE*) ((DWORD) b & ~0xfff);
-		while (a < b + dwRegionSize && n < max)
-		{
-			MEMORY_BASIC_INFORMATION mbi;
-			if (!VirtualQuery(a, &mbi, sizeof(mbi)))
-				break;
-			if (mbi.State == MEM_COMMIT)
-			{
-				BYTE* e = (BYTE*) mbi.BaseAddress + mbi.RegionSize;
-				for ( ; a < e && a < b + dwRegionSize && n < max ; a += 0x1000)
-					lpAddresses[n++] = a;
-			}
-			else
-				a = (BYTE*) mbi.BaseAddress + mbi.RegionSize;
-		}
-	}
-	*lpdwCount = n;
-	*lpdwGranularity = 0x1000;
-	return 0;
+	DWORD le = GetLastError();
+	UINT r = ww_get(dwFlags, lpBaseAddress, dwRegionSize, lpAddresses, lpdwCount, lpdwGranularity);
+	SetLastError(le);
+	return r;
 }
 
 K95API("KERNEL32", UINT, ResetWriteWatch, 8, (LPVOID lpBaseAddress, SIZE_T dwRegionSize))
 {
-	return 0;   /* pages of watched regions always count as written */
+	DWORD le = GetLastError();
+	UINT r = ww_reset(lpBaseAddress, dwRegionSize);
+	SetLastError(le);
+	return r;
 }
 
 /* Device wake-up requests: Windows 98 SE returns FALSE for them (measured with a file handle); 95 has no device

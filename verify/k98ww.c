@@ -12,6 +12,9 @@
  *  MEM_WRITE_WATCH, freed and decommitted pages, writes by WriteProcessMemory (from this and from another process),
  *  by ReadFile (buffered and FILE_FLAG_NO_BUFFERING) and by other KERNEL32 functions, and - with the argument
  *  "page" - pages written, then pushed out to the swap file by touching more memory than the machine has, then read.
+ *  On Windows 95 with KernelEx, PROBE lines also show the state of VKRNLEX.VXD's write watching (vxd/ww95.cpp: exact
+ *  or not, pages locked) at the start, after child processes that exit with watched memory still allocated (normally
+ *  and through TerminateProcess) and at the end; on 98 they read "not available".
  *
  *  Usage: k98ww [log file] [page]     (default log: k98ww.log in the current directory; exit code 0)
  *  Build (no SSE, Windows 4.0):
@@ -30,6 +33,11 @@
 #ifndef WRITE_WATCH_FLAG_RESET
 #define WRITE_WATCH_FLAG_RESET 1
 #endif
+
+/* VKRNLEX.VXD's write-watch request (vxd/ww95_ioctl.h), Windows 95 with KernelEx only */
+#define IOCTL_WW95 2
+struct ww_req { DWORD op, page, count; };
+struct ww_info { DWORD exact, cap, used; };
 
 static FILE* g_log;
 static char g_self[MAX_PATH];
@@ -113,6 +121,29 @@ static void touch(BYTE* p, const int* pages, int n)
 		p[pages[i] * 0x1000 + (i * 37) % 0x1000] = (BYTE) (i + 1);
 }
 
+/* the VxD's write-watch state as a PROBE line; returns the number of pages it has locked (-1: not available) */
+static long probe_vxd(const char* when)
+{
+	HANDLE h = CreateFileA("\\\\.\\VKRNLEX", 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+	struct ww_req r = { 0, 0, 0 };
+	struct ww_info info = { 0, 0, 0 };
+	DWORD got = 0;
+	if (h == INVALID_HANDLE_VALUE)
+	{
+		PROBE("VKRNLEX write watching %s: not available (no device, err %lu)", when, GetLastError());
+		return -1;
+	}
+	if (!DeviceIoControl(h, IOCTL_WW95, &r, sizeof(r), &info, sizeof(info), &got, NULL) || got != sizeof(info))
+	{
+		PROBE("VKRNLEX write watching %s: not available (err %lu)", when, GetLastError());
+		CloseHandle(h);
+		return -1;
+	}
+	CloseHandle(h);
+	PROBE("VKRNLEX write watching %s: exact %lu, cap %lu pages, locked now %lu", when, info.exact, info.cap, info.used);
+	return (long) info.used;
+}
+
 /* ---------------- child modes (k98ww.exe /arg n | /wpm pid addr) ---------------- */
 
 static LONG WINAPI child_filter(EXCEPTION_POINTERS* e)
@@ -162,6 +193,20 @@ static int child_arg(int n)
 	default: return 0xD000ffff;
 	}
 	return (int) (((cnt & 0xfff) << 20) | (r ? (r & 0xf) << 16 : 0) | (GetLastError() & 0xffff));
+}
+
+/* a watched region of 16 committed pages, 3 written, left allocated: mode 0 = ExitProcess, 1 = TerminateProcess
+ * (no DLL_PROCESS_DETACH) */
+static int child_hold(int mode)
+{
+	BYTE* p = (BYTE*) VirtualAlloc(NULL, 0x10000, MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+	if (!p)
+		return 0xD0000000 | (GetLastError() & 0xffff);
+	p[0] = p[0x5000] = p[0xf000] = 1;
+	if (mode == 1)
+		TerminateProcess(GetCurrentProcess(), 0x55);
+	ExitProcess(0x44);
+	return 0;
 }
 
 static const char* arg_names[] = {
@@ -355,6 +400,12 @@ static void test_alloc_kinds(void)
 		VAL("VirtualProtect(page 2, RW) = %d old %lx", vp, old);
 		p[0x2000] = 1;
 		gww("page 2 made writeable and written", 0, p, p, 0x4000, MAXADDR);
+		vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_READWRITE, &old);
+		gww("page 1 made writeable, reset", WRITE_WATCH_FLAG_RESET, p, p, 0x4000, MAXADDR);
+		p[0x1000] = 2;
+		vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_READONLY, &old);
+		VAL("page 1 written, then VirtualProtect(page 1, READONLY) = %d old %lx", vp, old);
+		gww("page 1 written and made read-only", 0, p, p, 0x4000, MAXADDR);
 		VirtualFree(p, 0, MEM_RELEASE);
 	}
 	p = walloc("not watched", NULL, 0x4000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -539,6 +590,49 @@ static void test_writers(void)
 	VirtualFree(p, 0, MEM_RELEASE);
 }
 
+/* VKRNLEX locks the committed pages of watched regions (Windows 95): they must come back when a process ends */
+static void test_exits(void)
+{
+	long before, after;
+	section("probes: watched memory left allocated by processes that end");
+	before = probe_vxd("before");
+	PROBE("child that calls ExitProcess: exit %lx", run_child("/hold 0"));
+	after = probe_vxd("after ExitProcess");
+	if (before >= 0 && after >= 0)
+		PROBE("pages still locked after ExitProcess: %ld", after - before);
+	PROBE("child that calls TerminateProcess on itself: exit %lx", run_child("/hold 1"));
+	after = probe_vxd("after TerminateProcess");
+	if (before >= 0 && after >= 0)
+		PROBE("pages still locked after TerminateProcess: %ld (no DLL_PROCESS_DETACH: kept until restart)", after - before);
+	/* a page made PAGE_NOACCESS (on 95 its page table entry may not be present): what is reported, and whether
+	 * VKRNLEX can give its lock back when the region is released in that state */
+	{
+		BYTE* p = walloc("watched, page 1 to be made PAGE_NOACCESS", NULL, 0x4000,
+				MEM_RESERVE | MEM_COMMIT | MEM_WRITE_WATCH, PAGE_READWRITE);
+		DWORD old = 0;
+		BOOL vp;
+		if (p)
+		{
+			before = probe_vxd("before the PAGE_NOACCESS region is released");
+			p[0x1000] = 1;
+			gww("page 1 written, reset", WRITE_WATCH_FLAG_RESET, p, p, 0x4000, MAXADDR);
+			vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+			VAL("VirtualProtect(page 1, NOACCESS) = %d old %lx", vp, old);
+			gww("page 1 not written since the reset, now PAGE_NOACCESS", 0, p, p, 0x4000, MAXADDR);
+			vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_READWRITE, &old);
+			VAL("VirtualProtect(page 1, RW) = %d old %lx", vp, old);
+			gww("page 1 readable again, not written", 0, p, p, 0x4000, MAXADDR);
+			p[0x1000] = 2;
+			vp = VirtualProtect(p + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+			gww("page 1 written, then PAGE_NOACCESS", 0, p, p, 0x4000, MAXADDR);
+			VAL("release with page 1 PAGE_NOACCESS = %d", VirtualFree(p, 0, MEM_RELEASE));
+			after = probe_vxd("after the PAGE_NOACCESS region was released");
+			if (before >= 0 && after >= 0)
+				PROBE("pages still locked after releasing a region with a PAGE_NOACCESS page: %ld", after - before);
+		}
+	}
+}
+
 /* pages written, then pushed to the swap file by writing more memory than the machine has, then read back:
  * write watching must still report exactly the written pages */
 static void test_paging(void)
@@ -604,6 +698,8 @@ int main(int argc, char** argv)
 		SetUnhandledExceptionFilter(child_filter);
 		return child_arg(atoi(argv[2]));
 	}
+	if (argc >= 3 && !strcmp(argv[1], "/hold"))
+		return child_hold(atoi(argv[2]));
 	if (argc >= 4 && !strcmp(argv[1], "/wpm"))
 		return child_wpm(strtoul(argv[2], NULL, 10), strtoul(argv[3], NULL, 10));
 	for (i = 1 ; i < argc ; i++)
@@ -617,13 +713,16 @@ int main(int argc, char** argv)
 	GetVersionExA(&v);
 	fprintf(g_log, "k98ww: Windows %lu.%lu.%lu %s\n", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber & 0xffff,
 			v.szCSDVersion);
+	probe_vxd("at the start");
 	test_sizes();
 	test_ranges();
 	test_alloc_kinds();
 	test_args();
 	test_writers();
+	test_exits();
 	if (do_paging)
 		test_paging();
+	probe_vxd("at the end (every region of this process released)");
 	fprintf(g_log, "done\n");
 	fclose(g_log);
 	return 0;

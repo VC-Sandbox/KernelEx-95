@@ -35,6 +35,9 @@ LPVOID WINAPI VirtualAllocEx_new(HANDLE hProcess, LPVOID lpAddress, DWORD dwSize
 	/* win95 port: MEM_WRITE_WATCH needs the Windows 95 VirtualAlloc of k95/k95_kernel32.c */
 	if ((flAllocationType & 0x00200000) && k95_is_win95())
 		return k95_VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
+	/* win95 port: a commit into a write-watched reservation of this process (the new pages get tracked) */
+	if (!(flAllocationType & VA_SHARED) && k95_is_win95())
+		return k95_VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
 	return VirtualAlloc(lpAddress, dwSize, flAllocationType, flProtect);
 }
 

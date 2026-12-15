@@ -29,6 +29,17 @@ ULONG __declspec(naked) __cdecl _LinPageLock(ULONG HLinPgNum, ULONG nPages, ULON
 	VMMJmp(_LinPageLock)
 }
 
+ULONG __declspec(naked) __cdecl _LinPageUnLock(ULONG HLinPgNum, ULONG nPages, ULONG flags)
+{
+	VMMJmp(_LinPageUnLock)
+}
+
+/* copies the page table entries of nPages linear pages from LinPgNum on (current memory context) to PageBuf */
+ULONG __declspec(naked) __cdecl _CopyPageTable(ULONG LinPgNum, ULONG nPages, PULONG PageBuf, ULONG flags)
+{
+	VMMJmp(_CopyPageTable)
+}
+
 /* VMM version in AX (95: 0x0400, 98: 0x040A, ME: 0x045A) */
 WORD __declspec(naked) __cdecl Get_VMM_Version(void)
 {
