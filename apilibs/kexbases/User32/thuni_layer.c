@@ -32,6 +32,8 @@ extern "C" HWND k95_create_message_window(DWORD, LPCSTR, LPCSTR, DWORD, int, int
 extern "C" LONG k95_msgwnd_get(HWND, int, LONG);
 extern "C" DWORD k95_msgwnd_set(HWND, int, LONG*);
 extern "C" LONG k95_msgwnd_shown(int, LONG, DWORD);
+/* win95 port: DefWindowProcA as programs get it on Windows 95 (k95/k95_brush.c: pattern class backgrounds) */
+extern "C" LRESULT WINAPI k95_DefWindowProcA(HWND, UINT, WPARAM, LPARAM) __asm__("_k95_DefWindowProcA@16");
 
 static CRITICAL_SECTION wndproc_cs;
 
@@ -177,7 +179,7 @@ static WNDPROC ConvertWndProcWToA( WNDPROC ProcW )
 	if ( !HIWORD(ProcW) ) return ProcW;
 	if ( thunk->sign == atow_code && IsValidThunk(thunk) ) return thunk->proc;
 	if ( thunk->sign == wtoa_code && IsValidThunk(thunk) ) return ProcW; //invalid
-	if ( ProcW == DefWindowProcW_NEW ) return DefWindowProcA;
+	if ( ProcW == DefWindowProcW_NEW ) return k95_is_win95() ? k95_DefWindowProcA : DefWindowProcA; //win95 port: pattern class brush
 	if ( ProcW == DefDlgProcW_NEW ) return DefDlgProcA;
 	if ( ProcW == DefMDIChildProcW_NEW ) return DefMDIChildProcA;
 	EnterCriticalSection( &wndproc_cs );
@@ -209,7 +211,7 @@ static WNDPROC ConvertWndProcAToW( WNDPROC ProcA )
 	if ( !HIWORD(ProcA) ) return ProcA;
 	if ( thunk->sign == wtoa_code && IsValidThunk(thunk) ) return thunk->proc;
 	if ( thunk->sign == atow_code && IsValidThunk(thunk) ) return ProcA; //invalid
-	if ( ProcA == DefWindowProcA ) return DefWindowProcW_NEW;
+	if ( ProcA == DefWindowProcA || (ProcA == k95_DefWindowProcA && k95_is_win95()) ) return DefWindowProcW_NEW;
 	if ( ProcA == DefDlgProcA ) return DefDlgProcW_NEW;
 	if ( ProcA == DefMDIChildProcA ) return DefMDIChildProcW_NEW;
 	EnterCriticalSection( &wndproc_cs );	

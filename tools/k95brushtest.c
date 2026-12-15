@@ -4,8 +4,9 @@
  *  constructors made to answer as Windows 95's 16-bit GDI does (measured, verify/k98brush.c): NULL for every DIB
  *  section; for a DDB or packed DIB larger than 8x8 a brush of its top-left 8x8 pixels only; NULL for a packed DIB
  *  of more than 64 KB of pixels (95 refused 753x489 at 32 bits and took 128x96). Wine then draws these brushes as 95
- *  does (an 8x8 tile), so every pixel line that shows the whole pattern was drawn by KernelEx-95's code. Compare the
- *  log with the plain probe under wine (wine draws whole patterns, as 98 does) and with 98 SE's log.
+ *  does (an 8x8 tile), so every pixel line that shows the whole pattern was drawn by KernelEx-95's code (FillRect,
+ *  PatBlt, DefWindowProc; 98 SE draws the 8x8 tile in every other call too). Compare the log with 98 SE's; the
+ *  plain probe under wine differs from 98 (wine draws whole patterns everywhere and tiles a 3x5 pattern).
  *    L=/path/to/llvm-mingw/bin
  *    $L/i686-w64-mingw32-clang++ -x c++ -O1 -march=i486 -mno-sse -Itools/k95test -Iapilibs/kexbases/k95 \
  *        -o k95brushtest.exe tools/k95brushtest.c -lgdi32 -luser32 && wine k95brushtest.exe k95brush.log
@@ -138,7 +139,8 @@ static HBRUSH WINAPI sim_CreateBrushIndirect(const LOGBRUSH* lb)
 }
 
 /* what a program's calls reach on Windows 95: kexbases' DeleteObject_fix and GetObjectW_new, DefWindowProcW_NEW,
- * and the K95API overrides */
+ * and the K95API overrides (FillRect, PatBlt, DefWindowProcA, the constructors, GetObjectA); every other fill call is
+ * the system's own, with the real (8x8) brush */
 static BOOL WINAPI h_DeleteObject(HGDIOBJ h)
 {
 	if (!DeleteObject(h))
@@ -168,17 +170,6 @@ static LRESULT WINAPI h_DefWindowProcW(HWND w, UINT m, WPARAM wp, LPARAM lp)
 #define GetObjectW h_GetObjectW
 #define FillRect k95_FillRect
 #define PatBlt k95_PatBlt
-#define Rectangle k95_Rectangle
-#define RoundRect k95_RoundRect
-#define Ellipse k95_Ellipse
-#define Pie k95_Pie
-#define Chord k95_Chord
-#define Polygon k95_Polygon
-#define PolyPolygon k95_PolyPolygon
-#define FillRgn k95_FillRgn
-#define PaintRgn k95_PaintRgn
-#define ExtFloodFill k95_ExtFloodFill
-#define FloodFill k95_FloodFill
 #define DefWindowProcA k95_DefWindowProcA
 #define DefWindowProcW h_DefWindowProcW
 

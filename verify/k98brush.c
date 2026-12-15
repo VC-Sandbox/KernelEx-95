@@ -1,7 +1,8 @@
 /*
  *  k98brush - pattern brushes (GPL v2): what the brush constructors accept and what every call that fills with a
  *  brush draws. Windows 98 SE makes pattern brushes from DIB sections and from bitmaps of any size and fills with the
- *  whole bitmap as the tile; Windows 95's 16-bit GDI refuses DIB sections and tiles only the top-left 8x8 pixels
+ *  whole bitmap as the tile in FillRect and PatBlt (other calls: its top-left 8x8 pixels); Windows 95's 16-bit GDI
+ *  refuses DIB sections and tiles only the top-left 8x8 pixels
  *  (KernelEx-95: apilibs/kexbases/k95/k95_brush.c). Run it on both and diff the logs: no handle or address is
  *  printed, only results and pixel counts.
  *
@@ -16,7 +17,10 @@
  *  clip region, viewport origin, MM_ANISOTROPIC, ROP2; [targets] 8-bit DIB and screen DDB targets; [window] class
  *  background brushes erased by DefWindowProcA/W, a window procedure's FillRect, a static control's
  *  WM_CTLCOLORSTATIC brush, all read back from the screen (tile alignment to the client area or to the screen);
- *  [invalid] bad arguments, each in a child process (a fault is logged, not fatal).
+ *  [invalid] bad arguments, each in a child process (a fault is logged, not fatal). Added later, after these so the
+ *  older lines keep their places: [small] patterns of 4x4 to 64x3 pixels (98 fills a 3x5 one white); [window2] the
+ *  static control and a DefWindowProcW class background scanned for their commonest colours and the best-matching
+ *  8x8 / whole-pattern offsets. FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
  *  Usage: k98brush [log]       (default C:\K98BRUSH.LOG)
  *  Build (no SSE, Windows 4.0):
@@ -308,6 +312,7 @@ typedef struct
 } target;
 
 static dib32 g_bg, g_pre, g_out, g_exp, g_exp8;   /* background, before, after, expectations */
+static RGBQUAD g_tab8[256];                       /* the colour table of the 8-bit DIB targets */
 
 static BOOL target_new(target* t, int kind)
 {
@@ -336,6 +341,7 @@ static BOOL target_new(target* t, int kind)
 		}
 		for ( ; i < 256 ; i++)
 			bi.c[i].rgbRed = bi.c[i].rgbGreen = bi.c[i].rgbBlue = (BYTE) ((i - 216) * 6 + 8);
+		memcpy(g_tab8, bi.c, sizeof(g_tab8));
 		t->bm = CreateDIBSection(scr, (BITMAPINFO*) &bi, DIB_RGB_COLORS, &p, NULL, 0);
 	}
 	ReleaseDC(NULL, scr);
@@ -374,15 +380,17 @@ static void quantize(dib32* d, HDC like)
 	if (GetObjectType(like) == OBJ_MEMDC && GetObjectA(GetCurrentObject(like, OBJ_BITMAP), sizeof(ds), &ds) == sizeof(ds)
 			&& ds.dsBm.bmBits)
 	{
-		/* a DIB section: one with the same colour table */
+		/* a DIB section (the 8-bit targets): one with the same colour table - the probe's own copy of it and a
+		 * header of its own, not GetDIBColorTable / the DIBSECTION header, whose answers 95 and 98 may differ in */
 		struct { BITMAPINFOHEADER h; RGBQUAD c[256]; } bi;
 		void* p;
 		ZeroMemory(&bi, sizeof(bi));
-		bi.h = ds.dsBmih;
+		bi.h.biSize = sizeof(BITMAPINFOHEADER);
 		bi.h.biWidth = d->w;
 		bi.h.biHeight = -d->h;
-		bi.h.biSizeImage = 0;
-		GetDIBColorTable(like, 0, 256, bi.c);
+		bi.h.biPlanes = 1;
+		bi.h.biBitCount = 8;
+		memcpy(bi.c, g_tab8, sizeof(bi.c));
 		bm = CreateDIBSection(like, (BITMAPINFO*) &bi, DIB_RGB_COLORS, &p, NULL, 0);
 	}
 	else
@@ -606,7 +614,12 @@ static void run_op(target* t, const pbrush* b, const char* bname, int i)
 	read_dc(t->dc, &g_out);
 	expect(b, f, org.x, org.y, t->kind == T_DIB32 ? NULL : t->dc);
 	classify(s, &g_exp, &g_exp8);
-	LOG("  %-10s %-12s %-30s ret %d (solid %d, solid changed %d) %s\n", target_name[t->kind], bname, name, ret, sret, sch, s);
+	if (!strncmp(name, "FillRect", 8))
+		/* 98's FillRect returns 16-bit USER's junk (varying, nonzero): programs only test it for 0 */
+		LOG("  %-10s %-12s %-30s ret %s (solid %s, solid changed %d) %s\n", target_name[t->kind], bname, name,
+			ret ? "nonzero" : "0", sret ? "nonzero" : "0", sch, s);
+	else
+		LOG("  %-10s %-12s %-30s ret %d (solid %d, solid changed %d) %s\n", target_name[t->kind], bname, name, ret, sret, sch, s);
 }
 
 /********************************* sections *********************************/
@@ -883,7 +896,7 @@ static void sec_window(void)
 
 /********************************* invalid arguments *********************************/
 
-#define NINV 34
+#define NINV 39
 
 static const char* volatile g_what = "?";   /* volatile: set before each call that may fault */
 static const char* g_inv_out;
@@ -906,8 +919,10 @@ static void inv_child(int n, const char* out)
 	FILE* o;
 	HDC scr = GetDC(NULL), dc = CreateCompatibleDC(scr);
 	HBITMAP bm = CreateCompatibleBitmap(scr, 16, 16), area = CreateCompatibleBitmap(scr, 64, 64);
-	BITMAPINFO* pk = make_packed(16, 16, 32, FALSE, DIB_RGB_COLORS, NULL);
+	DWORD pk_size = 0;
+	BITMAPINFO* pk = make_packed(16, 16, 32, FALSE, DIB_RGB_COLORS, &pk_size);
 	BITMAPINFO* pk8 = make_packed(16, 16, 8, FALSE, DIB_RGB_COLORS, NULL);
+	HGLOBAL hg = NULL;
 	pbrush pb;
 	LOGBRUSH lb;
 	LONG_PTR r = 0;
@@ -952,18 +967,54 @@ static void inv_child(int n, const char* out)
 		lb.lbHatch = (ULONG_PTR) pk; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
 	case 24: g_what = "GetObjectA(pattern brush, 4)"; kind = 1; r = GetObjectA(pb.br, 4, buf); break;
 	case 25: g_what = "GetObjectA(pattern brush, 64)"; kind = 1; r = GetObjectA(pb.br, 64, buf); break;
-	case 26: g_what = "FillRect(dc, NULL, pattern brush)"; kind = 1; r = FillRect(dc, NULL, pb.br); break;
-	case 27: g_what = "FillRect(NULL, rect, pattern brush)"; kind = 1; r = FillRect(NULL, &rc, pb.br); break;
+	case 26: g_what = "FillRect(dc, NULL, pattern brush)"; kind = 3; r = FillRect(dc, NULL, pb.br); break;
+	case 27: g_what = "FillRect(NULL, rect, pattern brush)"; kind = 3; r = FillRect(NULL, &rc, pb.br); break;
 	case 28: g_what = "PatBlt(NULL dc) pattern"; kind = 1; r = PatBlt(NULL, 0, 0, 8, 8, PATCOPY); break;
 	case 29: g_what = "FillRgn(dc, NULL, pattern brush)"; kind = 1; r = FillRgn(dc, NULL, pb.br); break;
 	case 30: g_what = "FillRgn(dc, rgn, NULL)"; kind = 1; r = FillRgn(dc, rg, NULL); break;
 	case 31: g_what = "ExtFloodFill(type 5) pattern"; kind = 1; SelectObject(dc, pb.br); r = ExtFloodFill(dc, 1, 1, 0, 5); break;
 	case 32: g_what = "Polygon(1 point) pattern"; kind = 1; { POINT p = { 3, 3 }; SelectObject(dc, pb.br); r = Polygon(dc, &p, 1); } break;
 	case 33: g_what = "DeleteObject(pattern brush) twice"; kind = 1; DeleteObject(pb.br); r = DeleteObject(pb.br); pb.br = NULL; break;
+	/* later additions (logged after the first 34) */
+	case 34: g_what = "CreateBrushIndirect(NULL), its LOGBRUSH"; kind = 2; r = (LONG_PTR) CreateBrushIndirect(NULL); break;
+	case 35: g_what = "CreateBrushIndirect(BS_DIBPATTERN usage 2)"; lb.lbStyle = BS_DIBPATTERN; lb.lbColor = 2;
+		hg = GlobalAlloc(GMEM_MOVEABLE, pk_size); memcpy(GlobalLock(hg), pk, pk_size); GlobalUnlock(hg);
+		lb.lbHatch = (ULONG_PTR) hg; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
+	case 36: g_what = "CreateBrushIndirect(BS_DIBPATTERNPT 0x10000)"; lb.lbStyle = BS_DIBPATTERNPT; lb.lbColor = 0x10000;
+		lb.lbHatch = (ULONG_PTR) pk; r = (LONG_PTR) CreateBrushIndirect(&lb); break;
+	case 37: g_what = "FillRect(dc, NULL, solid brush)"; kind = 3; r = FillRect(dc, NULL, (HBRUSH) GetStockObject(GRAY_BRUSH)); break;
+	case 38: g_what = "FillRect(dc, NULL, pattern brush), pixels"; kind = 4; PatBlt(dc, 0, 0, 64, 64, WHITENESS);
+		r = FillRect(dc, NULL, pb.br); break;
 	}
 	o = fopen(out, "w");
 	if (kind == 0)
 		fprintf(o, "%-46s %s err %lu", g_what, r ? "brush" : "NULL", GetLastError());
+	else if (kind == 2)
+	{
+		/* the brush's LOGBRUSH; lbHatch only as 0 / small / handle-like */
+		LOGBRUSH l;
+		int n;
+		DWORD e = GetLastError();
+		ZeroMemory(&l, sizeof(l));
+		n = r ? GetObjectA((HGDIOBJ) r, sizeof(l), &l) : 0;
+		fprintf(o, "%-46s %s err %lu GetObject=%d style %u color %06lx hatch %s", g_what, r ? "brush" : "NULL", e, n,
+			l.lbStyle, l.lbColor, !l.lbHatch ? "0" : l.lbHatch < 0x100 ? "small" : "other");
+	}
+	else if (kind == 3 || kind == 4)
+	{
+		/* FillRect: 98 returns 16-bit USER's junk (nonzero); kind 4 also counts the pixels it changed */
+		DWORD e = GetLastError();
+		fprintf(o, "%-46s %s err %lu", g_what, r ? "nonzero" : "0", e);
+		if (kind == 4)
+		{
+			int x, y, c = 0;
+			for (y = 0 ; y < 64 ; y++)
+				for (x = 0 ; x < 64 ; x++)
+					if ((GetPixel(dc, x, y) & 0xffffff) != 0xffffff)
+						c++;
+			fprintf(o, " changed %d", c);
+		}
+	}
 	else
 		fprintf(o, "%-46s %ld err %lu", g_what, (long) r, GetLastError());
 	if (n == 24 || n == 25)
@@ -1015,6 +1066,212 @@ static void sec_invalid(void)
 	DeleteFileA(tmp);
 }
 
+
+/********************************* later additions (logged after [invalid], so the lines above keep their places) *********************************/
+
+/* [small] patterns that fit 8x8 or are narrower / lower than 8 (98 fills a 3x5 one white) */
+static void sec_small(void)
+{
+	static const int sz[][2] = { { 4, 4 }, { 8, 4 }, { 16, 5 }, { 5, 16 }, { 64, 3 } };
+	static const struct { int kind, bpp; } kinds[] = { { K_DIBSEC, 32 }, { K_DIBSEC, 8 }, { K_DDB, 32 }, { K_MONO, 1 },
+		{ K_PACKED, 32 } };
+	static const int ops[] = { 0, 7, 14 };
+	target t;
+	unsigned k, i, j;
+	LOG("[small] patterns of 4x4 to 64x3 pixels: FillRect, PatBlt, Rectangle (32-bit DIB target)\n");
+	if (!target_new(&t, T_DIB32))
+		return;
+	for (k = 0 ; k < sizeof(kinds) / sizeof(kinds[0]) ; k++)
+		for (i = 0 ; i < sizeof(sz) / sizeof(sz[0]) ; i++)
+		{
+			pbrush b;
+			char nm[40];
+			make_brush(&b, kinds[k].kind, sz[i][0], sz[i][1], kinds[k].bpp);
+			sprintf(nm, "%s/%d %dx%d", kind_name[kinds[k].kind], kinds[k].bpp, sz[i][0], sz[i][1]);
+			LOG(" %-26s brush %s err %lu %s\n", nm, b.br ? "ok" : "NULL", b.err, b.got);
+			if (b.br)
+				for (j = 0 ; j < sizeof(ops) / sizeof(ops[0]) ; j++)
+					run_op(&t, &b, "", ops[j]);
+			free_brush(&b);
+		}
+	target_free(&t);
+}
+
+static int cmp_dword(const void* a, const void* b)
+{
+	DWORD x = *(const DWORD*) a, y = *(const DWORD*) b;
+	return x < y ? -1 : x > y;
+}
+
+/* what a window shows: its two commonest colours, and the offsets (from the window's own origin) at which the
+ * pattern's top-left 8x8 tile / the whole pattern (when it has at most 4096 pixels) match the most pixels */
+static void window_scan(HWND hwnd, const pbrush* b, const char* what, int cw, int ch)
+{
+	HDC dc = GetDC(hwnd);
+	dib32 out, tq;
+	DWORD* v = (DWORD*) malloc(cw * ch * sizeof(DWORD));
+	DWORD c1 = 0, c2 = 0;
+	int n1 = 0, n2 = 0, i, x, y, ox, oy, best8 = -1, b8x = 0, b8y = 0, bestt = -1, btx = 0, bty = 0;
+	char s[96];
+	if (!v || !dib_new(&out, cw, ch))
+	{
+		free(v);
+		ReleaseDC(hwnd, dc);
+		return;
+	}
+	BitBlt(out.dc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
+	GdiFlush();
+	for (i = 0 ; i < cw * ch ; i++)
+		v[i] = out.px[i] & 0xffffff;
+	qsort(v, cw * ch, sizeof(DWORD), cmp_dword);
+	for (i = 0 ; i < cw * ch ; )
+	{
+		int j = i;
+		while (j < cw * ch && v[j] == v[i])
+			j++;
+		if (j - i > n1)
+		{
+			n2 = n1; c2 = c1;
+			n1 = j - i; c1 = v[i];
+		}
+		else if (j - i > n2)
+		{
+			n2 = j - i; c2 = v[i];
+		}
+		i = j;
+	}
+	strcpy(s, "");
+	if (b && dib_new(&tq, b->w, b->h))
+	{
+		int w8 = b->w < 8 ? b->w : 8, h8 = b->h < 8 ? b->h : 8;
+		BitBlt(tq.dc, 0, 0, b->w, b->h, b->tile.dc, 0, 0, SRCCOPY);
+		GdiFlush();
+		quantize(&tq, dc);
+		for (oy = 0 ; oy < 8 ; oy++)
+			for (ox = 0 ; ox < 8 ; ox++)
+			{
+				int m = 0;
+				for (y = 0 ; y < ch ; y++)
+					for (x = 0 ; x < cw ; x++)
+						if ((out.px[y * cw + x] & 0xffffff) == (tq.px[((y + oy) % 8 % h8) * b->w + (x + ox) % 8 % w8] & 0xffffff))
+							m++;
+				if (m > best8)
+				{
+					best8 = m; b8x = ox; b8y = oy;
+				}
+			}
+		if (b->w * b->h <= 4096)
+			for (oy = 0 ; oy < b->h ; oy++)
+				for (ox = 0 ; ox < b->w ; ox++)
+				{
+					int m = 0;
+					for (y = 0 ; y < ch ; y++)
+						for (x = 0 ; x < cw ; x++)
+							if ((out.px[y * cw + x] & 0xffffff) == (tq.px[((y + oy) % b->h) * b->w + (x + ox) % b->w] & 0xffffff))
+								m++;
+					if (m > bestt)
+					{
+						bestt = m; btx = ox; bty = oy;
+					}
+				}
+		dib_free(&tq);
+		sprintf(s, "; best 8x8 offset %d,%d: %d", b8x, b8y, best8);
+		if (bestt >= 0)
+			sprintf(s + strlen(s), ", best tile offset %d,%d: %d", btx, bty, bestt);
+	}
+	LOG("  %-34s %dx%d colours %06lx x%d, %06lx x%d%s\n", what, cw, ch, c1, n1, c2, n2, s);
+	dib_free(&out);
+	free(v);
+	ReleaseDC(hwnd, dc);
+}
+
+/* [window2] the static control's WM_CTLCOLORSTATIC brush (and a solid one: does the control fill with it at all?),
+ * and a DefWindowProcW class background, scanned for what they show */
+static void sec_window2(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 32, 753, 489, "dibsec753" }, { K_DDB, 32, 64, 64, "ddb64" }, { K_PACKED, 8, 37, 29, "packed37x29" },
+		{ -1, 0, 0, 0, "solid" } };
+	unsigned k;
+	int v;
+	HINSTANCE hi = GetModuleHandleA(NULL);
+	LOG("[window2] static control at 20,20 of a window whose client area is at screen %d,%d\n", WX, WY);
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+		for (v = 0 ; v < 2 ; v++)
+		{
+			pbrush b;
+			HBRUSH solid = NULL;
+			HWND w = NULL, st = NULL;
+			char cn[32], line[96];
+			WCHAR cnw[32];
+			ZeroMemory(&b, sizeof(b));
+			if (br[k].kind >= 0)
+				make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+			else
+				b.br = solid = CreateSolidBrush(RGB(255, 0, 255));
+			sprintf(line, "%s %s", br[k].name, v ? "class brush, DefWindowProcW" : "static WM_CTLCOLORSTATIC");
+			if (!b.br)
+			{
+				LOG("  %s: no brush\n", line);
+				free_brush(&b);
+				continue;
+			}
+			sprintf(cn, "k98brush2_%u_%d", k, v);
+			MultiByteToWideChar(CP_ACP, 0, cn, -1, cnw, 32);
+			if (v)
+			{
+				WNDCLASSW wc;
+				ZeroMemory(&wc, sizeof(wc));
+				wc.lpfnWndProc = DefWindowProcW;
+				wc.hInstance = hi;
+				wc.hbrBackground = b.br;
+				wc.lpszClassName = cnw;
+				if (RegisterClassW(&wc))
+					w = CreateWindowExW(WS_EX_TOPMOST, cnw, L"", WS_POPUP | WS_VISIBLE, WX, WY, WW, WH, NULL, NULL, hi, NULL);
+			}
+			else
+			{
+				WNDCLASSA wc;
+				ZeroMemory(&wc, sizeof(wc));
+				wc.lpfnWndProc = proc_ctl;
+				wc.hInstance = hi;
+				wc.hbrBackground = (HBRUSH) GetStockObject(WHITE_BRUSH);
+				wc.lpszClassName = cn;
+				g_ctl_brush = b.br;
+				if (RegisterClassA(&wc))
+					w = CreateWindowExA(WS_EX_TOPMOST, cn, "", WS_POPUP | WS_VISIBLE, WX, WY, WW, WH, NULL, NULL, hi, NULL);
+				if (w)
+					st = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_LEFT, 20, 20, 300, 200, w, NULL, hi, NULL);
+			}
+			if (!w || (!v && !st))
+				LOG("  %s: no window (%lu)\n", line, GetLastError());
+			else
+			{
+				UpdateWindow(w);
+				pump();
+				if (v)
+					window_scan(w, solid ? NULL : &b, line, WW, WH);
+				else
+					window_scan(st, solid ? NULL : &b, line, 300, 200);
+			}
+			if (w)
+				DestroyWindow(w);
+			if (v)
+			{
+				UnregisterClassW(cnw, hi);
+				b.br = NULL;      /* the class owned it */
+			}
+			else
+				UnregisterClassA(cn, hi);
+			if (b.br == solid && solid)
+			{
+				DeleteObject(solid);
+				b.br = NULL;
+			}
+			free_brush(&b);
+		}
+}
+
 int main(int argc, char** argv)
 {
 	GetModuleFileNameA(NULL, g_self, sizeof(g_self));
@@ -1045,6 +1302,8 @@ int main(int argc, char** argv)
 	sec_targets();
 	sec_window();
 	sec_invalid();
+	sec_small();
+	sec_window2();
 	LOG("done\n");
 	fclose(g);
 	return 0;

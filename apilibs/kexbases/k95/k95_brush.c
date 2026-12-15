@@ -3,37 +3,38 @@
  *
  *  Pattern brushes larger than 8x8 and from DIB sections, as Windows 98 SE draws them (Windows 95 only).
  *
- *  Measured (verify/k98brush.c): on 98 SE CreatePatternBrush takes DIB sections and bitmaps of any size, and
- *  CreateDIBPatternBrushPt any packed DIB; fills tile the whole bitmap. Windows 95's brushes are 16-bit GDI's 8x8
- *  ones: CreatePatternBrush returns NULL (last error 0) for every DIB section; a DDB or packed DIB larger than 8x8
- *  gives a brush that tiles only its top-left 8x8 pixels; a 753x489 packed DIB is refused (NULL). SUPERAntiSpyware
- *  2013 loads a 753x489 background with LoadImage(LR_CREATEDIBSECTION) and calls CreatePatternBrush: a grey
- *  window on 95.
+ *  Measured (verify/k98brush.c, 98 SE and 95 logs of the same probe): on 98 SE CreatePatternBrush takes DIB sections
+ *  and bitmaps of any size, and CreateDIBPatternBrushPt any packed DIB. 98 then fills with the whole bitmap as the
+ *  tile only in FillRect, PatBlt and DefWindowProc's class-background erase; Rectangle, RoundRect, Ellipse, Pie,
+ *  Chord, Polygon, PolyPolygon, FillRgn, PaintRgn, ExtFloodFill and FloodFill tile only the top-left 8x8 pixels (the
+ *  16-bit GDI brush, with the brush origin of the time the brush was selected), on 32-bit and 8-bit DIBs and on the
+ *  screen. A pattern of 3x5 pixels (DDB, DIB section or packed DIB) fills white everywhere. Windows 95's brushes are
+ *  16-bit GDI's 8x8 ones: CreatePatternBrush returns NULL (last error 0) for every DIB section; a DDB or packed DIB
+ *  larger than 8x8 gives a brush that tiles only its top-left 8x8 pixels; a 753x489 packed DIB is refused (NULL).
+ *  SUPERAntiSpyware 2013 loads a 753x489 background with LoadImage(LR_CREATEDIBSECTION) and calls
+ *  CreatePatternBrush: a grey window on 95.
  *
  *  Here, for programs on 95:
  *  - the four brush constructors (CreatePatternBrush, CreateDIBPatternBrush, CreateDIBPatternBrushPt and
  *    CreateBrushIndirect with BS_PATTERN/BS_DIBPATTERN/BS_DIBPATTERNPT) first ask 95. When 95 makes the brush
- *    from a bitmap that fits 8x8, nothing else happens. Otherwise the brush 95 makes - or, when 95 refuses (DIB
- *    sections, very large packed DIBs), a brush 95 makes from an 8x8 copy of the top-left corner - is the real GDI
- *    brush the program gets, and KernelEx keeps a copy of the whole pattern (a "sheet": the pattern repeated to at
- *    least 256x256 pixels, a DDB in the bitmap's own format for DDBs, a 32-bit DIB section for DIBs), so the
- *    program may delete its bitmap at once, as on 98;
- *  - the calls that fill with a brush draw the whole pattern when the brush is one of these: USER32 FillRect,
- *    GDI32 PatBlt (every ROP that uses the pattern and not a source), Rectangle, RoundRect, Ellipse, Polygon,
- *    PolyPolygon, Pie, Chord (the DC's brush and ROP2), FillRgn, PaintRgn, ExtFloodFill and FloodFill. The area is
- *    the one 95's own GDI fills: the shape is drawn by 95 into a monochrome mask with the DC's mapping, fill mode
- *    and arc direction (and the outline the pen will draw is taken out of it), turned into a region, and the sheet
- *    is tiled into it with BitBlt, clipped by the DC's clip region, the brush origin (GetBrushOrgEx, device
- *    units) respected; then 95 draws the outline with the program's pen and a NULL brush. FillRect and PatBlt of
- *    an ordinary rectangle go straight to the region; a rectangle given right to left or bottom to top (negative
- *    PatBlt extents) is drawn by 95's own FillRect / PatBlt into the mask, so the area is 95's. Flood fills find
- *    their area by letting 95 flood copies of the target (border: black and white, the pixels that differ;
- *    surface: once, with black or white - whichever is not the surface colour). Monochrome DDB patterns take the
- *    DC's text and background colours, as pattern brushes do. The last error is left as 95's own call leaves it.
+ *    from a bitmap that fits 8x8, nothing else happens. A DIB section that fits 8x8 gets the brush 95 makes from a
+ *    DDB copy of it (what 98 answers: a 3x5 one fills white, as a 3x5 DDB does). Otherwise the brush 95 makes - or,
+ *    when 95 refuses (DIB sections, very large packed DIBs), a brush 95 makes from an 8x8 copy of the top-left
+ *    corner - is the real GDI brush the program gets: it is what every call but FillRect and PatBlt draws, as on 98.
+ *    KernelEx keeps a copy of the whole pattern (a "sheet": the pattern repeated to at least 256x256 pixels, a DDB
+ *    in the bitmap's own format for DDBs, a 32-bit DIB section for DIBs), so the program may delete its bitmap at
+ *    once, as on 98. BS_DIBPATTERNPT with a colour use other than DIB_RGB_COLORS / DIB_PAL_COLORS: NULL, as 98;
+ *  - USER32 FillRect and GDI32 PatBlt (every ROP that uses the pattern and not a source) draw the whole pattern
+ *    when the brush is one of these: the sheet is tiled with BitBlt into the rectangle, clipped by the DC's clip
+ *    region, the DC's current brush origin (GetBrushOrgEx, device units) respected. A rectangle given right to left
+ *    or bottom to top (negative PatBlt extents) is drawn by 95's own FillRect / PatBlt into a monochrome mask, so
+ *    the area is 95's. Monochrome DDB patterns take the DC's text and background colours, as pattern brushes do.
+ *    The last error is left as 95's own call leaves it.
  *  - DeleteObject (Gdi32/GdiObjects.c) frees the copy; GetObject answers LOGBRUSH as 95 does for the real brush,
- *    with lbHatch the program's own bitmap/DIB when 95's answer names the 8x8 copy;
+ *    with lbHatch the program's own bitmap/DIB when 95's answer names KernelEx's copy;
  *  - DefWindowProcA/W answer WM_ERASEBKGND for a window whose class background brush is such a brush by filling
- *    the client area with the whole pattern (as 98's DefWindowProc fills it with the brush).
+ *    the client area with the whole pattern (as 98's DefWindowProc fills it with the brush); a class registered
+ *    with DefWindowProcW as its procedure reaches this DefWindowProcA (User32/thuni_layer.c).
  *  Only DCs of the display and memory DCs are handled; metafile and printer DCs keep 95's brush (8x8). Fills done
  *  inside 16-bit USER keep 95's 8x8 brush too: dialog and control backgrounds from WM_CTLCOLOR* brushes, the class
  *  background of dialogs (DefDlgProc) and of windows whose procedure is not DefWindowProcA/W, and anything else
@@ -58,10 +59,10 @@ typedef struct
 {
 	HBRUSH hbr;
 	DWORD serial;           /* GDIOBJ16 dwNumber of the brush at creation */
-	BOOL exact;             /* the real brush already draws the whole pattern (8x8 copy of a pattern dividing 8) */
+	BOOL exact;             /* the real brush is all there is (a DIB section that fits 8x8; out of memory) */
 	ULONG_PTR hatch_ours;   /* what 95's GetObject names (the 8x8 copy) ... */
 	ULONG_PTR hatch_app;    /* ... and what the program passed, answered instead */
-	HBITMAP crop;           /* 8x8 DDB the real brush was made from (API_PATTERN of a DIB section) */
+	HBITMAP crop;           /* DDB the real brush was made from (API_PATTERN of a DIB section): 8x8, or its size */
 	void* cropmem;          /* 8x8 packed DIB (heap) or HGLOBAL (API_DIBPAT) the real brush was made from */
 	BOOL cropglobal;
 	int w, ht;              /* pattern size */
@@ -419,15 +420,15 @@ static HBITMAP sheet_from_ddb(HBITMAP src, const BITMAP* b, int sw, int sh)
 	return bm;
 }
 
-/* an 8x8 colour DDB of the sheet's top-left corner */
-static HBITMAP crop_from_sheet(HBITMAP sheet)
+/* a cw x ch colour DDB of the sheet's top-left corner */
+static HBITMAP crop_from_sheet(HBITMAP sheet, int cw, int ch)
 {
 	HDC scr = GetDC(NULL), d = CreateCompatibleDC(scr), s = CreateCompatibleDC(scr);
-	HBITMAP bm = d && s ? CreateCompatibleBitmap(scr, 8, 8) : NULL;
+	HBITMAP bm = d && s ? CreateCompatibleBitmap(scr, cw, ch) : NULL;
 	if (bm)
 	{
 		HGDIOBJ od = SelectObject(d, bm), os = SelectObject(s, sheet);
-		BitBlt(d, 0, 0, 8, 8, s, 0, 0, SRCCOPY);
+		BitBlt(d, 0, 0, cw, ch, s, 0, 0, SRCCOPY);
 		SelectObject(s, os);
 		SelectObject(d, od);
 	}
@@ -478,7 +479,7 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	HBRUSH h = real_create(api, BS_PATTERN, (ULONG_PTR) bm, 0);
 	int got;
 	*err = GetLastError();
-	BOOL dib;
+	BOOL dib, small;
 	if (!bm || GetObjectType(bm) != OBJ_BITMAP)
 		return h;                                 /* 95's answer */
 	ZeroMemory(&ds, sizeof(ds));
@@ -528,7 +529,10 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 		ReleaseDC(NULL, scr);
 		HeapFree(GetProcessHeap(), 0, bi);
 	}
-	if (r.sheet && (r.crop = crop_from_sheet(r.sheet)) != NULL)
+	/* the real brush: from a DDB copy of the whole bitmap when it fits 8x8 - 98 SE answers for a DIB section what
+	 * 95 (and 98) answer for a DDB of its size, e.g. a 3x5 one fills white (measured) -, else of its 8x8 corner */
+	small = r.w <= 8 && r.ht <= 8;
+	if (r.sheet && (r.crop = crop_from_sheet(r.sheet, small ? r.w : 8, small ? r.ht : 8)) != NULL)
 		h = real_create(api, BS_PATTERN, (ULONG_PTR) r.crop, 0);
 	if (!h)
 	{
@@ -537,7 +541,7 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	}
 	r.hatch_ours = (ULONG_PTR) r.crop;
 	r.hatch_app = (ULONG_PTR) bm;
-	r.exact = 8 % r.w == 0 && 8 % r.ht == 0;
+	r.exact = small;                              /* the real brush is all there is to it */
 	pb_store(&r, h);
 	return h;
 }
@@ -669,6 +673,8 @@ K95API("GDI32", HBRUSH, CreateBrushIndirect, 4, (const LOGBRUSH* lplb))
 		break;
 	}
 	case BS_DIBPATTERNPT:
+		if (LOWORD(lplb->lbColor) > DIB_PAL_COLORS)
+			return NULL;                          /* 98 SE: NULL, last error unchanged (measured with usage 2) */
 		h = pb_from_dib(API_INDIRECT, BS_DIBPATTERNPT, lplb->lbHatch, (const BITMAPINFO*) lplb->lbHatch,
 			LOWORD(lplb->lbColor), lplb->lbColor, &e);
 		break;
@@ -732,10 +738,6 @@ static DWORD sd_rop(BYTE f)
 	}
 	return sd[g & 15];
 }
-
-/* ROP2 (R2_BLACK 1 ... R2_WHITE 16) as a ROP3 function of pattern and destination */
-static const BYTE rop2_f[16] =
-	{ 0x00, 0x05, 0x0A, 0x0F, 0x50, 0x55, 0x5A, 0x5F, 0xA0, 0xA5, 0xAA, 0xAF, 0xF0, 0xF5, 0xFA, 0xFF };
 
 /* DCs filled here: the display's and memory DCs (metafiles and printers keep 95's brush) */
 static BOOL dc_ok(HDC dc)
@@ -985,51 +987,35 @@ static void copy_transform(HDC dc, HDC dst, int dx, int dy)
 	SetViewportOrgEx(dst, o.x - dx, o.y - dy, NULL);
 }
 
-/* SH_FILLRECT, SH_PATBLT: the area FillRect / PatBlt cover (no outline), for rectangles given right to left or bottom
- * to top, whose area 95's own call decides */
-enum { SH_RECT, SH_ROUNDRECT, SH_ELLIPSE, SH_POLYGON, SH_POLYPOLYGON, SH_PIE, SH_CHORD, SH_FILLRECT, SH_PATBLT };
+/* the area 95's own FillRect / PatBlt cover for a rectangle given right to left or bottom to top */
+enum { SH_FILLRECT, SH_PATBLT };
 
 typedef struct
 {
 	int kind;
-	int v[8];
-	const POINT* pts;
-	const INT* cnt;
-	int n;
+	int v[4];
 } k95_shape;
 
 static BOOL shape_draw(HDC dc, const k95_shape* s)
 {
 	const int* v = s->v;
-	switch (s->kind)
-	{
-	case SH_RECT: return Rectangle(dc, v[0], v[1], v[2], v[3]);
-	case SH_ROUNDRECT: return RoundRect(dc, v[0], v[1], v[2], v[3], v[4], v[5]);
-	case SH_ELLIPSE: return Ellipse(dc, v[0], v[1], v[2], v[3]);
-	case SH_POLYGON: return Polygon(dc, s->pts, s->n);
-	case SH_POLYPOLYGON: return PolyPolygon(dc, s->pts, s->cnt, s->n);
-	case SH_PIE: return Pie(dc, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-	case SH_FILLRECT:
+	if (s->kind == SH_FILLRECT)
 	{
 		RECT r;
 		SetRect(&r, v[0], v[1], v[2], v[3]);
 		return FillRect(dc, &r, (HBRUSH) GetCurrentObject(dc, OBJ_BRUSH));
 	}
-	case SH_PATBLT: return PatBlt(dc, v[0], v[1], v[2], v[3], PATCOPY);
-	default: return Chord(dc, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-	}
+	return PatBlt(dc, v[0], v[1], v[2], v[3], PATCOPY);
 }
 
-/* the pixels 95 fills with the brush when it draws s on dc: the shape filled with no pen, less the outline the
- * DC's pen draws, as a region in device units; NULL when it cannot be worked out */
+/* the pixels 95 fills when it draws s on dc, as a region in device units; NULL when it cannot be worked out */
 static HRGN shape_region(HDC dc, const k95_shape* s)
 {
 	RECT box;
 	HDC m;
 	HBITMAP mb;
-	HGDIOBJ ob, op, obr;
+	HGDIOBJ ob, obr;
 	HRGN r = NULL;
-	LOGPEN lp;
 	int bw, bh;
 	if (!mask_box(dc, &box))
 		return NULL;
@@ -1046,41 +1032,12 @@ static HRGN shape_region(HDC dc, const k95_shape* s)
 	ob = SelectObject(m, mb);
 	PatBlt(m, 0, 0, bw, bh, BLACKNESS);
 	copy_transform(dc, m, box.left, box.top);
-	SetPolyFillMode(m, GetPolyFillMode(dc));
-	SetArcDirection(m, GetArcDirection(dc));
-	op = SelectObject(m, GetStockObject(NULL_PEN));
 	obr = SelectObject(m, GetStockObject(WHITE_BRUSH));
-	if (shape_draw(m, s))
-	{
-		ZeroMemory(&lp, sizeof(lp));
-		if (s->kind < SH_FILLRECT && GetObjectA(GetCurrentObject(dc, OBJ_PEN), sizeof(lp), &lp) && lp.lopnStyle != PS_NULL)
-		{
-			HPEN bp;
-			lp.lopnColor = RGB(0, 0, 0);
-			if ((bp = CreatePenIndirect(&lp)) != NULL)
-			{
-				SelectObject(m, bp);
-				SelectObject(m, GetStockObject(NULL_BRUSH));
-				/* the whole frame, gaps of styled pens included, is outside the fill (as the solid-brush run of
-				 * verify/k98brush.c "Rectangle dashpen transparent" shows under wine; measure on 95/98) */
-				SetBkMode(m, OPAQUE);
-				SetBkColor(m, RGB(0, 0, 0));
-				shape_draw(m, s);
-				SelectObject(m, GetStockObject(NULL_PEN));
-				DeleteObject(bp);
-			}
-		}
-		SelectObject(m, op);
-		SelectObject(m, obr);
-		SelectObject(m, ob);
+	BOOL ok = shape_draw(m, s);
+	SelectObject(m, obr);
+	SelectObject(m, ob);
+	if (ok)
 		r = mask_region(mb, bw, bh, box.left, box.top, TRUE);
-	}
-	else
-	{
-		SelectObject(m, op);
-		SelectObject(m, obr);
-		SelectObject(m, ob);
-	}
 	DeleteObject(mb);
 	DeleteDC(m);
 	return r;
@@ -1100,115 +1057,6 @@ static k95_pbrush* dc_brush(HDC dc, HBRUSH hbr)
 		return b;
 	pb_unlock();
 	return NULL;
-}
-
-/* the ROP3 function of a fill with the DC's ROP2, 0 when it does not use the brush */
-static BYTE dc_rop(HDC dc)
-{
-	int r2 = GetROP2(dc);
-	return r2 >= 1 && r2 <= 16 && uses_pattern(rop2_f[r2 - 1]) ? rop2_f[r2 - 1] : 0;
-}
-
-/* a shape with the DC's brush: -1 when 95 should draw it */
-static int shape_fill(HDC dc, const k95_shape* s)
-{
-	BYTE f;
-	k95_pbrush* b;
-	HRGN rgn;
-	int ret = -1;
-	DWORD e = GetLastError();
-	if (!pb_any() || (f = dc_rop(dc)) == 0 || (b = dc_brush(dc, NULL)) == NULL)
-		return -1;
-	if ((rgn = shape_region(dc, s)) != NULL)
-	{
-		if (fill_region(dc, rgn, b, f))
-		{
-			HGDIOBJ o = SelectObject(dc, GetStockObject(NULL_BRUSH));
-			SetLastError(e);
-			ret = shape_draw(dc, s);              /* the outline, with the program's pen */
-			SelectObject(dc, o);
-		}
-		DeleteObject(rgn);
-	}
-	pb_unlock();
-	return ret;
-}
-
-static int shape4(HDC dc, int kind, int a, int b, int c, int d, int e, int f, int g, int h)
-{
-	k95_shape s;
-	s.kind = kind;
-	s.v[0] = a; s.v[1] = b; s.v[2] = c; s.v[3] = d; s.v[4] = e; s.v[5] = f; s.v[6] = g; s.v[7] = h;
-	s.pts = NULL;
-	s.cnt = NULL;
-	s.n = 0;
-	return shape_fill(dc, &s);
-}
-
-K95API("GDI32", BOOL, Rectangle, 20, (HDC hdc, int l, int t, int r, int b))
-{
-	int x = shape4(hdc, SH_RECT, l, t, r, b, 0, 0, 0, 0);
-	return x >= 0 ? x : Rectangle(hdc, l, t, r, b);
-}
-
-K95API("GDI32", BOOL, RoundRect, 28, (HDC hdc, int l, int t, int r, int b, int w, int h))
-{
-	int x = shape4(hdc, SH_ROUNDRECT, l, t, r, b, w, h, 0, 0);
-	return x >= 0 ? x : RoundRect(hdc, l, t, r, b, w, h);
-}
-
-K95API("GDI32", BOOL, Ellipse, 20, (HDC hdc, int l, int t, int r, int b))
-{
-	int x = shape4(hdc, SH_ELLIPSE, l, t, r, b, 0, 0, 0, 0);
-	return x >= 0 ? x : Ellipse(hdc, l, t, r, b);
-}
-
-K95API("GDI32", BOOL, Pie, 36, (HDC hdc, int l, int t, int r, int b, int x1, int y1, int x2, int y2))
-{
-	int x = shape4(hdc, SH_PIE, l, t, r, b, x1, y1, x2, y2);
-	return x >= 0 ? x : Pie(hdc, l, t, r, b, x1, y1, x2, y2);
-}
-
-K95API("GDI32", BOOL, Chord, 36, (HDC hdc, int l, int t, int r, int b, int x1, int y1, int x2, int y2))
-{
-	int x = shape4(hdc, SH_CHORD, l, t, r, b, x1, y1, x2, y2);
-	return x >= 0 ? x : Chord(hdc, l, t, r, b, x1, y1, x2, y2);
-}
-
-K95API("GDI32", BOOL, Polygon, 12, (HDC hdc, const POINT* pts, int n))
-{
-	int x = -1;
-	if (pts && n >= 2 && !IsBadReadPtr(pts, n * sizeof(POINT)))
-	{
-		k95_shape s;
-		ZeroMemory(&s, sizeof(s));
-		s.kind = SH_POLYGON;
-		s.pts = pts;
-		s.n = n;
-		x = shape_fill(hdc, &s);
-	}
-	return x >= 0 ? x : Polygon(hdc, pts, n);
-}
-
-K95API("GDI32", BOOL, PolyPolygon, 16, (HDC hdc, const POINT* pts, const INT* cnt, int n))
-{
-	int x = -1, i, tot = 0;
-	if (pts && cnt && n > 0 && !IsBadReadPtr(cnt, n * sizeof(INT)))
-	{
-		for (i = 0 ; i < n && cnt[i] >= 2 ; i++)
-			tot += cnt[i];
-		if (i == n && !IsBadReadPtr(pts, tot * sizeof(POINT)))
-		{
-			k95_shape s;
-			ZeroMemory(&s, sizeof(s));
-			s.kind = SH_POLYPOLYGON;
-			s.pts = pts;
-			s.cnt = cnt;
-			s.n = n;
-			x = shape_fill(hdc, &s);
-		}
-	}
-	return x >= 0 ? x : PolyPolygon(hdc, pts, cnt, n);
 }
 
 /* a rectangle (logical units, any corner order) of dc with the pattern and ROP3 function f */
@@ -1276,251 +1124,6 @@ K95API("GDI32", BOOL, PatBlt, 24, (HDC hdc, int x, int y, int w, int h, DWORD ro
 			return TRUE;
 	}
 	return PatBlt(hdc, x, y, w, h, rop);
-}
-
-/* a region in dc's logical units as one in device units */
-static HRGN dev_region(HDC dc, HRGN src)
-{
-	HRGN r;
-	if (GetMapMode(dc) == MM_TEXT)
-	{
-		POINT o = { 0, 0 };
-		LPtoDP(dc, &o, 1);
-		if ((r = CreateRectRgn(0, 0, 0, 0)) == NULL)
-			return NULL;
-		if (CombineRgn(r, src, NULL, RGN_COPY) == ERROR)
-		{
-			DeleteObject(r);
-			return NULL;
-		}
-		OffsetRgn(r, o.x, o.y);
-		return r;
-	}
-	DWORD sz = GetRegionData(src, 0, NULL), i;
-	RGNDATA* rd = sz ? (RGNDATA*) HeapAlloc(GetProcessHeap(), 0, sz) : NULL;
-	r = NULL;
-	if (rd && GetRegionData(src, sz, rd))
-	{
-		RECT* rc = (RECT*) rd->Buffer;
-		r = CreateRectRgn(0, 0, 0, 0);
-		for (i = 0 ; r && i < rd->rdh.nCount ; i++)
-		{
-			RECT d;
-			HRGN t;
-			dev_rect(dc, rc[i].left, rc[i].top, rc[i].right, rc[i].bottom, &d);
-			if ((t = CreateRectRgnIndirect(&d)) == NULL || CombineRgn(r, r, t, RGN_OR) == ERROR)
-			{
-				DeleteObject(r);
-				r = NULL;
-			}
-			if (t)
-				DeleteObject(t);
-		}
-	}
-	if (rd)
-		HeapFree(GetProcessHeap(), 0, rd);
-	return r;
-}
-
-static int region_fill(HDC dc, HRGN src, HBRUSH hbr)
-{
-	BYTE f;
-	k95_pbrush* b;
-	HRGN r;
-	int ret = -1;
-	DWORD e = GetLastError();
-	if (!pb_any() || !src || GetObjectType(src) != OBJ_REGION || (f = dc_rop(dc)) == 0 || (b = dc_brush(dc, hbr)) == NULL)
-	{
-		SetLastError(e);
-		return -1;
-	}
-	if ((r = dev_region(dc, src)) != NULL)
-	{
-		if (fill_region(dc, r, b, f))
-			ret = TRUE;
-		DeleteObject(r);
-	}
-	pb_unlock();
-	SetLastError(e);
-	return ret;
-}
-
-K95API("GDI32", BOOL, FillRgn, 12, (HDC hdc, HRGN hrgn, HBRUSH hbr))
-{
-	int x = hbr ? region_fill(hdc, hrgn, hbr) : -1;
-	return x >= 0 ? x : FillRgn(hdc, hrgn, hbr);
-}
-
-K95API("GDI32", BOOL, PaintRgn, 8, (HDC hdc, HRGN hrgn))
-{
-	int x = region_fill(hdc, hrgn, NULL);
-	return x >= 0 ? x : PaintRgn(hdc, hrgn);
-}
-
-/* a copy of dc's pixels in box (device units) in a bitmap of the same format, selected into a new DC that draws
- * in dc's logical units */
-static HDC copy_dc(HDC dc, const RECT* box, HBITMAP* bm, HGDIOBJ* old)
-{
-	int bw = box->right - box->left, bh = box->bottom - box->top, sd;
-	HDC c = CreateCompatibleDC(dc);
-	DIBSECTION ds;
-	*bm = NULL;
-	if (!c)
-		return NULL;
-	ZeroMemory(&ds, sizeof(ds));
-	if (GetObjectType(dc) == OBJ_MEMDC && GetObjectA(GetCurrentObject(dc, OBJ_BITMAP), sizeof(ds), &ds) == sizeof(ds)
-			&& ds.dsBm.bmBits)
-	{
-		/* a DIB section: the same format and colours, so the flood compares the same values */
-		struct { BITMAPINFOHEADER h; RGBQUAD c[256]; } bi;
-		void* p;
-		ZeroMemory(&bi, sizeof(bi));
-		bi.h = ds.dsBmih;
-		bi.h.biWidth = bw;
-		bi.h.biHeight = bh;
-		bi.h.biSizeImage = 0;
-		if (bi.h.biCompression == BI_BITFIELDS)
-			memcpy(bi.c, ds.dsBitfields, sizeof(ds.dsBitfields));
-		else if (bi.h.biBitCount <= 8)
-			GetDIBColorTable(dc, 0, 256, bi.c);
-		*bm = CreateDIBSection(dc, (BITMAPINFO*) &bi, DIB_RGB_COLORS, &p, NULL, 0);
-	}
-	else
-		*bm = CreateCompatibleBitmap(dc, bw, bh);
-	if (!*bm)
-	{
-		DeleteDC(c);
-		return NULL;
-	}
-	*old = SelectObject(c, *bm);
-	sd = SaveDC(dc);
-	dc_device_units(dc);
-	BitBlt(c, 0, 0, bw, bh, dc, box->left, box->top, SRCCOPY);
-	RestoreDC(dc, sd);
-	copy_transform(dc, c, box->left, box->top);
-	return c;
-}
-
-static void copy_free(HDC c, HBITMAP bm, HGDIOBJ old)
-{
-	SelectObject(c, old);
-	DeleteObject(bm);
-	DeleteDC(c);
-}
-
-/* a monochrome bitmap: 1 where the pixel of c (device units) is colour k */
-static HBITMAP colour_mask(HDC c, int bw, int bh, COLORREF k)
-{
-	HDC m = CreateCompatibleDC(NULL);
-	HBITMAP mb = m ? CreateBitmap(bw, bh, 1, 1, NULL) : NULL;
-	if (mb)
-	{
-		HGDIOBJ o = SelectObject(m, mb);
-		int sd = SaveDC(c);
-		dc_device_units(c);
-		SetBkColor(c, k);
-		BitBlt(m, 0, 0, bw, bh, c, 0, 0, SRCCOPY);
-		RestoreDC(c, sd);
-		SelectObject(m, o);
-	}
-	if (m)
-		DeleteDC(m);
-	return mb;
-}
-
-/* the pixels 95 floods from (x, y), worked out on copies of the target. FLOODFILLBORDER: flood one copy black and
- * another white; the area is where the first is black and the second white. FLOODFILLSURFACE: one flood with black
- * or white, whichever is not the surface colour (a surface flood with the surface colour itself is never asked of
- * 95's GDI); the area is where the flooded copy has that colour and the untouched copy has not.
- * -1: working it out failed; 0: 95 floods nothing (FALSE); 1: *rgn is the area (device units) */
-static int flood_region(HDC dc, int x, int y, COLORREF c, UINT type, HRGN* rgn)
-{
-	RECT box;
-	HBITMAP b1, b2, m1 = NULL, m2 = NULL;
-	HGDIOBJ o1, o2;
-	HDC d1, d2;
-	int ret = -1, bw, bh;
-	if (!mask_box(dc, &box))
-		return -1;
-	bw = box.right - box.left;
-	bh = box.bottom - box.top;
-	d1 = copy_dc(dc, &box, &b1, &o1);
-	d2 = d1 ? copy_dc(dc, &box, &b2, &o2) : NULL;
-	if (d2)
-	{
-		BOOL surface = type == FLOODFILLSURFACE, f1, f2 = TRUE;
-		COLORREF k1 = RGB(0, 0, 0), k2 = RGB(255, 255, 255);
-		HGDIOBJ s1, s2 = NULL;
-		if (surface && GetNearestColor(d1, c) == GetNearestColor(d1, k1))
-			k1 = RGB(255, 255, 255);
-		s1 = SelectObject(d1, GetStockObject(k1 ? WHITE_BRUSH : BLACK_BRUSH));
-		f1 = ExtFloodFill(d1, x, y, c, type);
-		SelectObject(d1, s1);
-		if (surface)
-			k2 = k1;                              /* d2 stays as the target was */
-		else
-		{
-			s2 = SelectObject(d2, GetStockObject(WHITE_BRUSH));
-			f2 = ExtFloodFill(d2, x, y, c, type);
-			SelectObject(d2, s2);
-		}
-		if (!f1 && (surface || !f2))
-			ret = 0;
-		else if (f1 && f2 && (m1 = colour_mask(d1, bw, bh, k1)) != NULL
-				&& (m2 = colour_mask(d2, bw, bh, k2)) != NULL)
-		{
-			HDC a = CreateCompatibleDC(NULL), b = CreateCompatibleDC(NULL);
-			if (a && b)
-			{
-				HGDIOBJ oa = SelectObject(a, m1), ob = SelectObject(b, m2);
-				BitBlt(a, 0, 0, bw, bh, b, 0, 0, surface ? 0x00220326 /* DSna */ : SRCAND);
-				SelectObject(a, oa);
-				SelectObject(b, ob);
-				if ((*rgn = mask_region(m1, bw, bh, box.left, box.top, TRUE)) != NULL)
-					ret = 1;
-			}
-			if (a)
-				DeleteDC(a);
-			if (b)
-				DeleteDC(b);
-		}
-		copy_free(d2, b2, o2);
-	}
-	if (d1)
-		copy_free(d1, b1, o1);
-	if (m1)
-		DeleteObject(m1);
-	if (m2)
-		DeleteObject(m2);
-	return ret;
-}
-
-K95API("GDI32", BOOL, ExtFloodFill, 20, (HDC hdc, int x, int y, COLORREF c, UINT type))
-{
-	k95_pbrush* b;
-	DWORD e = GetLastError();
-	if (pb_any() && (type == FLOODFILLBORDER || type == FLOODFILLSURFACE) && PtVisible(hdc, x, y)
-			&& (b = dc_brush(hdc, NULL)) != NULL)
-	{
-		HRGN rgn = NULL;
-		int r = flood_region(hdc, x, y, c, type, &rgn);
-		if (r == 1)
-		{
-			if (!fill_region(hdc, rgn, b, 0xF0))
-				r = -1;
-			DeleteObject(rgn);
-		}
-		pb_unlock();
-		SetLastError(e);
-		if (r >= 0)
-			return r;
-	}
-	return ExtFloodFill(hdc, x, y, c, type);
-}
-
-K95API("GDI32", BOOL, FloodFill, 16, (HDC hdc, int x, int y, COLORREF c))
-{
-	return k95_ExtFloodFill(hdc, x, y, c, FLOODFILLBORDER);
 }
 
 /* DefWindowProcA/W, WM_ERASEBKGND: a class background that is a pattern brush drawn here is filled like FillRect

@@ -251,57 +251,35 @@ static const apilib_named_api k95_user32_named_apis[] =
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_user32_kinds[] = "fffffooffofffooooofffffffffffoffffffffffffffffffffffffffffffffff";
 
-extern "C" void k95sym_Chord(void) __asm__("_k95_Chord@36");
 extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 extern "C" void k95sym_CreateBrushIndirect(void) __asm__("_k95_CreateBrushIndirect@4");
 extern "C" void k95sym_CreateDIBPatternBrush(void) __asm__("_k95_CreateDIBPatternBrush@8");
 extern "C" void k95sym_CreateDIBPatternBrushPt(void) __asm__("_k95_CreateDIBPatternBrushPt@8");
 extern "C" void k95sym_CreatePatternBrush(void) __asm__("_k95_CreatePatternBrush@4");
-extern "C" void k95sym_Ellipse(void) __asm__("_k95_Ellipse@20");
 UNIMPL_FUNC(GDI32_EnableEUDC, 0x01); /* as on Windows 98 */
-extern "C" void k95sym_ExtFloodFill(void) __asm__("_k95_ExtFloodFill@20");
-extern "C" void k95sym_FillRgn(void) __asm__("_k95_FillRgn@12");
-extern "C" void k95sym_FloodFill(void) __asm__("_k95_FloodFill@16");
 UNIMPL_FUNC(GDI32_GetLayout, 0x01); /* as on Windows 98 */
 extern "C" void k95sym_GetObjectA(void) __asm__("_k95_GetObjectA@12");
-extern "C" void k95sym_PaintRgn(void) __asm__("_k95_PaintRgn@8");
 extern "C" void k95sym_PatBlt(void) __asm__("_k95_PatBlt@24");
-extern "C" void k95sym_Pie(void) __asm__("_k95_Pie@36");
-extern "C" void k95sym_PolyPolygon(void) __asm__("_k95_PolyPolygon@16");
-extern "C" void k95sym_Polygon(void) __asm__("_k95_Polygon@12");
-extern "C" void k95sym_Rectangle(void) __asm__("_k95_Rectangle@20");
-extern "C" void k95sym_RoundRect(void) __asm__("_k95_RoundRect@28");
 UNIMPL_FUNC(GDI32_SetLayout, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetMagicColors(void) __asm__("_k95_SetMagicColors@12");
 
 static const apilib_named_api k95_gdi32_named_apis[] =
 {
-	DECL_API("Chord", k95sym_Chord),
 	DECL_API("ColorCorrectPalette", k95sym_ColorCorrectPalette),
 	DECL_API("CreateBrushIndirect", k95sym_CreateBrushIndirect),
 	DECL_API("CreateDIBPatternBrush", k95sym_CreateDIBPatternBrush),
 	DECL_API("CreateDIBPatternBrushPt", k95sym_CreateDIBPatternBrushPt),
 	DECL_API("CreatePatternBrush", k95sym_CreatePatternBrush),
-	DECL_API("Ellipse", k95sym_Ellipse),
 	DECL_API("EnableEUDC", GDI32_EnableEUDC_stub),
-	DECL_API("ExtFloodFill", k95sym_ExtFloodFill),
-	DECL_API("FillRgn", k95sym_FillRgn),
-	DECL_API("FloodFill", k95sym_FloodFill),
 	DECL_API("GetLayout", GDI32_GetLayout_stub),
 	DECL_API("GetObjectA", k95sym_GetObjectA),
-	DECL_API("PaintRgn", k95sym_PaintRgn),
 	DECL_API("PatBlt", k95sym_PatBlt),
-	DECL_API("Pie", k95sym_Pie),
-	DECL_API("PolyPolygon", k95sym_PolyPolygon),
-	DECL_API("Polygon", k95sym_Polygon),
-	DECL_API("Rectangle", k95sym_Rectangle),
-	DECL_API("RoundRect", k95sym_RoundRect),
 	DECL_API("SetLayout", GDI32_SetLayout_stub),
 	DECL_API("SetMagicColors", k95sym_SetMagicColors),
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_gdi32_kinds[] = "ofooooofooofooooooooff";
+static const char k95_gdi32_kinds[] = "fooooffooff";
 
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameA, 0x05); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameW, 0x05); /* as on Windows 98 */
@@ -1885,24 +1863,13 @@ extern "C" const int k95_kept_apis_size = 812;
  *   USER32.UserIsSystemResumeAutomatic: left out (no argument count)
  *   USER32.UserSetDeviceHoldState: left out (no argument count)
  *   USER32.UserTickleTimer: left out (no argument count)
- *   GDI32.Chord: k95/*.c
  *   GDI32.ColorCorrectPalette: k95/*.c
  *   GDI32.CreateBrushIndirect: k95/*.c
  *   GDI32.CreateDIBPatternBrush: k95/*.c
  *   GDI32.CreateDIBPatternBrushPt: k95/*.c
  *   GDI32.CreatePatternBrush: k95/*.c
- *   GDI32.Ellipse: k95/*.c
- *   GDI32.ExtFloodFill: k95/*.c
- *   GDI32.FillRgn: k95/*.c
- *   GDI32.FloodFill: k95/*.c
  *   GDI32.GetObjectA: k95/*.c
- *   GDI32.PaintRgn: k95/*.c
  *   GDI32.PatBlt: k95/*.c
- *   GDI32.Pie: k95/*.c
- *   GDI32.PolyPolygon: k95/*.c
- *   GDI32.Polygon: k95/*.c
- *   GDI32.Rectangle: k95/*.c
- *   GDI32.RoundRect: k95/*.c
  *   GDI32.SetMagicColors: k95/*.c
  *   ADVAPI32.CryptContextAddRef: k95/*.c
  *   ADVAPI32.CryptDuplicateHash: k95/*.c
