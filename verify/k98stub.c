@@ -2,11 +2,11 @@
  *  k98stub - functions Windows 95 has only as "not implemented" stubs (or lacks) and Windows 98 SE has working
  *  (GPL v2). Logs every answer (return value, last error, out parameters) so a Windows 98 SE log and a Windows 95 +
  *  KernelEx log can be compared line by line. All functions are looked up with GetProcAddress (a name that is
- *  missing prints "missing"). KernelEx-95's side: apilibs/kexbases/k95/k95_stubs98.c, k95_shell32.c, k95_menubar.c.
+ *  missing prints "missing"). KernelEx-95's side: apilibs/kexbases/k95/k95_stubs98.c, k95_shell32.c, k95_menubar.c, k95_alignrects.c.
  *    KERNEL32 VirtualUnlock (and VirtualLock), DefineDosDeviceA (a SUBST drive on the last free letter, removed
  *      again), SetMessageWaitingIndicator
  *    GDI32 SetMagicColors, ColorCorrectPalette; USER32 DrawMenuBarTemp (heights and a checksum of the pixels),
- *      AlignRects (KernelEx-95 leaves it a stub: 98's answers are recorded for a later implementation)
+ *      AlignRects (three layouts; verify/k98alr.c measures it in full)
  *    SHELL32 the *_RunDLLA/W exports (present or not; PrintersGetCommand_RunDLLA with a line without commas, which
  *      does nothing), DuplicateIcon, ExtractAssociatedIconA/W/ExA, ExtractIconResInfoA/W, ExtractVersionResource16W,
  *      FreeIconList, InternalExtractIconListA/W, RealShellExecute(Ex)A/W (NOTEPAD.EXE started minimized, then ended;
