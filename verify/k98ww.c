@@ -124,7 +124,21 @@ static void touch(BYTE* p, const int* pages, int n)
 /* the VxD's write-watch state as a PROBE line; returns the number of pages it has locked (-1: not available) */
 static long probe_vxd(const char* when)
 {
-	HANDLE h = CreateFileA("\\\\.\\VKRNLEX", 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+	/* Windows 95 opens the loaded static VxD only by its path (\\.\C:\WINDOWS\KernelEx\VKRNLEX.VXD); the
+	   folder is KernelEx's InstallDir */
+	char path[MAX_PATH + 32] = "\\\\.\\";
+	DWORD sz = MAX_PATH, type;
+	HKEY k;
+	HANDLE h = INVALID_HANDLE_VALUE;
+	if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\KernelEx", 0, KEY_READ, &k))
+	{
+		if (!RegQueryValueExA(k, "InstallDir", NULL, &type, (BYTE*) path + 4, &sz) && type == REG_SZ)
+		{
+			lstrcatA(path, "\\VKRNLEX.VXD");
+			h = CreateFileA(path, 0, 0, NULL, 0, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+		}
+		RegCloseKey(k);
+	}
 	struct ww_req r = { 0, 0, 0 };
 	struct ww_info info = { 0, 0, 0 };
 	DWORD got = 0;

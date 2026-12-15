@@ -405,11 +405,25 @@ static BOOL ww_exact(k95_proc* p)
 {
 	if (!p->ww_mode)
 	{
-		HANDLE h = CreateFileA("\\\\.\\VKRNLEX", 0, 0, NULL, OPEN_EXISTING, 0, NULL);
+		/* Windows 95 finds the loaded static VxD only by its file path (\\.\C:\...\VKRNLEX.VXD, as core's
+		   VKernelEx_ioctl opens it); \\.\VKRNLEX fails with error 2 (measured). VKrnlEx.vxd is installed
+		   beside kexbases.dll. */
+		char path[MAX_PATH + 4] = "\\\\.\\";
+		MEMORY_BASIC_INFORMATION mbi;
+		HANDLE h = INVALID_HANDLE_VALUE;
 		struct kex_ww_req r = { KEX_WW_INFO, 0, 0 };
 		struct kex_ww_info info = { 0, 0, 0 };
-		DWORD got = 0;
+		DWORD got = 0, n;
 		p->ww_mode = -1;
+		if (VirtualQuery((LPCVOID) ww_exact, &mbi, sizeof(mbi))
+				&& (n = GetModuleFileNameA((HMODULE) mbi.AllocationBase, path + 4, MAX_PATH - 16)) != 0)
+		{
+			char* s = path + 4 + n;
+			while (s > path + 4 && s[-1] != '\\')
+				s--;
+			lstrcpyA(s, "VKRNLEX.VXD");
+			h = CreateFileA(path, 0, 0, NULL, 0, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+		}
 		if (h != INVALID_HANDLE_VALUE)
 		{
 			if (DeviceIoControl(h, IOCTL_WW95, &r, sizeof(r), &info, sizeof(info), &got, NULL)
