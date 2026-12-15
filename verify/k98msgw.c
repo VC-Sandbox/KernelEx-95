@@ -10,7 +10,8 @@
  *  return first when a top-level and a message-only window share the class, EnumThreadWindows; the work area and
  *  the default (CW_USEDEFAULT) rectangle of two hidden top-level windows, to compare with the message-only ones.
  *  Windows 98 SE faults in USER.EXE on message-only windows with WS_CHILD (GP fault at 0005:280E when one is created
- *  with WS_CHILD or a child of one is destroyed): those cases only run with the argument "child", at the end.
+ *  with WS_CHILD or a child of one is destroyed - also, in one of two runs, when the message-only parent is destroyed
+ *  with its child): those cases (WS_CHILD styles, a child window) only run with the argument "child".
  *    k98msgw [child]            (log k98msgw.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i586 -mno-sse -mwindows -Wl,--subsystem,windows:4.0 -o k98msgw.exe k98msgw.c
  */
@@ -224,6 +225,14 @@ static void describe(const char* what, HWND h, GETANCESTOR ga)
 		got_post, got_bcast_sent, got_bcast_posted);
 }
 
+/* DestroyWindow, then IsWindow on the destroyed handle (two statements: as arguments of one call, gcc called
+   IsWindow first, and the old logs printed IsWindow of the live window - 9x returns an internal address there) */
+static void destroy(HWND h)
+{
+	BOOL d = DestroyWindow(h);
+	fprintf(g, "  DestroyWindow %d IsWindow after %d\n", d, IsWindow(h) != 0);
+}
+
 int main(int argc, char** argv)
 {
 	char log[MAX_PATH], *s;
@@ -259,14 +268,15 @@ int main(int argc, char** argv)
 		describe(what, h, ga);
 		if (h) {
 			fprintf(g, "  ShowWindow(SW_SHOW) %d -> IsWindowVisible %d\n", ShowWindow(h, SW_SHOW), IsWindowVisible(h));
-			/* a child window of a message-only window: only on the first one - on Windows 98 SE, destroying such a
-			   child faults in USER.EXE (GP fault at 0005:280E, measured), so it is left to the parent's DestroyWindow */
-			if (i == 0) {
+			/* a child window of a message-only window: only with "child", on the first one - on Windows 98 SE,
+			   destroying such a child faults in USER.EXE (GP fault at 0005:280E, measured), and destroying the
+			   message-only parent with the child still in it faulted there too in one of two runs (round 3) */
+			if (i == 0 && child) {
 				c = CreateWindowExA(0, "K98MW", "child", WS_CHILD | WS_VISIBLE, 0, 0, 10, 10, h, NULL, wc.hInstance, NULL);
 				fprintf(g, "  child of it: %s, GetParent==it %d, IsChild %d, IsWindowVisible %d\n", c ? "ok" : "NULL",
 					c && GetParent(c) == h, c ? IsChild(h, c) : 0, c ? IsWindowVisible(c) : 0);
 			}
-			fprintf(g, "  DestroyWindow %d IsWindow after %d\n", DestroyWindow(h), IsWindow(h));
+			destroy(h);
 		}
 	}
 	/* a normal top-level window moved to HWND_MESSAGE and back */
@@ -296,7 +306,7 @@ int main(int argc, char** argv)
 		sprintf(what, "CreateWindowEx(HWND_MESSAGE, style %08lx) err %lu", styles[i], GetLastError());
 		describe(what, h, ga);
 		if (h)
-			fprintf(g, "  DestroyWindow %d IsWindow after %d\n", DestroyWindow(h), IsWindow(h));
+			destroy(h);
 	}
 	fprintf(g, "done\n");
 	fclose(g);
