@@ -7,8 +7,8 @@
  *  kind to call (unlike DrawMenuBarTemp), and neither Wine (dlls/user32/misc.c) nor ReactOS
  *  (win32ss/user/user32/misc/stubs.c) implements it - both are stubs returning FALSE, and no public source
  *  documents its rules. So every rule here is derived from what Windows 98 SE answers to verify/k98alr.c (4816
- *  calls; its 98 log is the reference, and this code built into the probe gives the same log apart from 16 lines,
- *  see below). Nothing of 98's USER.EXE code was looked at.
+ *  calls; its 98 log is the reference, and this code built into the probe gives the same log for all of them).
+ *  Nothing of 98's USER.EXE code was looked at.
  *
  *  What 98 does (all measured):
  *    arguments   count 0: FALSE. rects NULL or 0x10 (count 1 or 2): TRUE, nothing done. A buffer that is not
@@ -36,8 +36,18 @@
  *                take one that touches (edge or corner), else one that faces (their x or y ranges overlap),
  *                else any, the smallest gap (x gap + y gap) first, equal: the earliest placed rectangle, then
  *                the lowest index; the new rectangle alone moves straight next to the placed one: along the
- *                axis of the gap, diagonally to the corner when both axes have a gap. Nothing checks the
- *                moved rectangle against the others: 98 itself leaves overlaps in some layouts (generated
+ *                axis of the gap, diagonally to the corner when both axes have a gap.
+ *                A pair that overlaps (a placed rectangle moved onto one not yet placed) counts as "any" with
+ *                gap 0, and the new rectangle goes to the right of the placed one, its y kept (generated
+ *                layout C4081: rectangle 1 moves up onto rectangle 2, which then goes right of it rather than
+ *                into the corner of rectangle 3).
+ *                A move that would leave the new rectangle deep in another one (overlapping, with the center of
+ *                one inside the other as for overlaps above; a plain overlap does not count) is not made: the
+ *                next pair is taken (generated layout C4785: rectangle 2 would cover rectangle 0, not yet
+ *                placed, so rectangles 1 and 0 are placed first and 2 then goes next to 0). Measured only
+ *                against a rectangle not yet placed; that placed ones count too, and that a touching pair
+ *                (no move) is checked as well, is this code's choice.
+ *                Other overlaps the move leaves are kept: 98 itself leaves them in some layouts (generated
  *                layout C3762: 320,1000,640,1200 over 0,0,1280,1024), and so does this code.
  *    bit 2 set   overlaps are still removed, gaps are left.
  *
@@ -46,9 +56,11 @@
  *  measured), the largest count 98 accepts (8 is measured; here the arranging stops at K95_ALR_MAX and larger
  *  arrays are only put on the grid and moved to the origin), intermediate values beyond 16 bits while arranging,
  *  and a loop limit for pushing (this code needs at most 5 pushes on the log's layouts; how many 98 makes is not
- *  measured).
- *  Known difference: two generated layouts of 4 rectangles (k98alr cases C4081.. and C4785.., 16 lines with all
- *  primaries, flags 0 and 1) where 98 closes the gaps in an order this rule does not give.
+ *  measured). The two gap rules for overlaps rest on one layout each (C4081 and C4785, with every primary and
+ *  flags 0 and 1); another rule giving the same answers there would fit the log too - for C4785, skipping deep
+ *  pairs and pushing the older rectangle out of the new one afterwards does. Which side of a placed rectangle an
+ *  overlapping one goes to when it lies further right (C4081 has it on the left) and what happens when every
+ *  move would leave a deep overlap (here: the first one is made) are not measured.
  */
 
 #include "k95.h"
@@ -180,10 +192,15 @@ static void alr_overlaps(ALRRECT* a, DWORD n, LONG u)
 	}
 }
 
-/* move b straight (or diagonally) next to a */
+/* move b straight (or diagonally) next to a; b overlapping a goes to the right of a */
 static void alr_close(const ALRRECT* a, ALRRECT* b)
 {
 	LONG dx = 0, dy = 0;
+	if (alr_overlap(a, b))
+	{
+		alr_offset(b, a->r - b->l, 0);
+		return;
+	}
 	if (b->l > a->r)
 		dx = a->r - b->l;
 	else if (b->r < a->l)
@@ -195,10 +212,37 @@ static void alr_close(const ALRRECT* a, ALRRECT* b)
 	alr_offset(b, dx, dy);
 }
 
+/* a and b overlap and the center of one lies inside the other */
+static BOOL alr_deep(const ALRRECT* a, const ALRRECT* b, LONG u)
+{
+	LONG ax, ay, bx, by;
+	if (!alr_overlap(a, b))
+		return FALSE;
+	alr_center(a, u, &ax, &ay);
+	alr_center(b, u, &bx, &by);
+	return alr_inside(ax, ay, b, u) || alr_inside(bx, by, a, u);
+}
+
+/* candidate pair (placed order[k], not placed j): kind 0 touching, 1 facing, 2 other or overlapping */
+typedef struct { int kind; LONG gap; DWORD k, j; } ALRCAND;
+
+static int alr_candcmp(const ALRCAND* x, const ALRCAND* y)
+{
+	if (x->kind != y->kind)
+		return x->kind < y->kind ? -1 : 1;
+	if (x->gap != y->gap)
+		return x->gap < y->gap ? -1 : 1;
+	if (x->k != y->k)
+		return x->k < y->k ? -1 : 1;
+	if (x->j != y->j)
+		return x->j < y->j ? -1 : 1;
+	return 0;
+}
+
 static void alr_gaps(ALRRECT* a, DWORD n, LONG u)
 {
 	BYTE placed[K95_ALR_MAX];
-	DWORD order[K95_ALR_MAX], np = 1, s = 0, k, j;
+	DWORD order[K95_ALR_MAX], np = 1, s = 0, k, j, m;
 	LONG px, py, best = -1;
 	memset(placed, 0, sizeof(placed));
 	alr_bbcenter(a, n, u, &px, &py);
@@ -217,41 +261,71 @@ static void alr_gaps(ALRRECT* a, DWORD n, LONG u)
 	placed[s] = 1;
 	while (np < n)
 	{
-		DWORD bi = 0, bj = n;
-		int bkind = 0;
-		LONG bgap = 0;
-		for (k = 0 ; k < np ; k++)
+		ALRCAND first, last, c;
+		ALRRECT nb;
+		BOOL havefirst = FALSE, havelast = FALSE;
+		/* the pairs in order of preference; a move that would leave the moved rectangle deep in another one
+		   (placed or not) is skipped for the next pair; if every move does, the first is made */
+		for (;;)
 		{
-			DWORD i = order[k];
-			for (j = 0 ; j < n ; j++)
+			ALRCAND bc;
+			BOOL have = FALSE, deep = FALSE;
+			for (k = 0 ; k < np ; k++)
 			{
-				LONG gx, gy;
-				int kind;
-				if (placed[j] || alr_overlap(&a[i], &a[j]))
-					continue;
-				gx = alr_gap(a[i].l, a[i].r, a[j].l, a[j].r);
-				gy = alr_gap(a[i].t, a[i].b, a[j].t, a[j].b);
-				if (!gx && !gy)
-					kind = 0;           /* touching */
-				else if ((a[i].l < a[j].r && a[j].l < a[i].r) || (a[i].t < a[j].b && a[j].t < a[i].b))
-					kind = 1;           /* facing: the x or the y ranges overlap */
-				else
-					kind = 2;
-				if (bj == n || kind < bkind || (kind == bkind && gx + gy < bgap))
+				DWORD i = order[k];
+				for (j = 0 ; j < n ; j++)
 				{
-					bi = i;
-					bj = j;
-					bkind = kind;
-					bgap = gx + gy;
+					LONG gx, gy;
+					if (placed[j])
+						continue;
+					gx = alr_gap(a[i].l, a[i].r, a[j].l, a[j].r);
+					gy = alr_gap(a[i].t, a[i].b, a[j].t, a[j].b);
+					if (alr_overlap(&a[i], &a[j]))
+						c.kind = 2;
+					else if (!gx && !gy)
+						c.kind = 0;     /* touching */
+					else if ((a[i].l < a[j].r && a[j].l < a[i].r) || (a[i].t < a[j].b && a[j].t < a[i].b))
+						c.kind = 1;     /* facing: the x or the y ranges overlap */
+					else
+						c.kind = 2;
+					c.gap = gx + gy;
+					c.k = k;
+					c.j = j;
+					if (havelast && alr_candcmp(&c, &last) <= 0)
+						continue;
+					if (!have || alr_candcmp(&c, &bc) < 0)
+					{
+						bc = c;
+						have = TRUE;
+					}
 				}
 			}
+			if (!have)
+			{
+				c = first;
+				break;
+			}
+			if (!havefirst)
+			{
+				first = bc;
+				havefirst = TRUE;
+			}
+			c = bc;
+			nb = a[c.j];
+			if (c.kind)
+				alr_close(&a[order[c.k]], &nb);
+			for (m = 0 ; m < n && !deep ; m++)
+				if (m != c.j && alr_deep(&nb, &a[m], u))
+					deep = TRUE;
+			if (!deep)
+				break;
+			last = c;
+			havelast = TRUE;
 		}
-		if (bj == n)
-			break;
-		if (bkind)
-			alr_close(&a[bi], &a[bj]);
-		placed[bj] = 1;
-		order[np++] = bj;
+		if (c.kind)
+			alr_close(&a[order[c.k]], &a[c.j]);
+		placed[c.j] = 1;
+		order[np++] = c.j;
 	}
 }
 
