@@ -25,6 +25,7 @@
 #include "thuni_thunk.h"
 #include "thuni_layer.h"
 #include "asmimp.h" /* clang port: imported functions used in __asm blocks */
+#include "../k95/k95.h" /* win95 port: k95_is_win95, k95_gradcap_thread */
 ASM_IMPORT(CallWindowProcA, 20)
 
 static DWORD g_LastInputTime;
@@ -119,6 +120,8 @@ BOOL WINAPI GetMessageA_NEW( LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wM
 {
 	BOOL ret;
 	if ( !lpMsg ) return -1;		//9x fails to check that
+	if ( k95_is_win95() )
+		k95_gradcap_thread(); /* win95 port: gradient title bars, this thread's hook (k95/k95_gradcap.c) */
 	ret = GetMessageA( lpMsg, hWnd, wMsgFilterMin, wMsgFilterMax );
 	if ( ret && ((lpMsg->message>=WM_KEYFIRST && lpMsg->message<=WM_KEYLAST)||(lpMsg->message>=WM_MOUSEFIRST && lpMsg->message<=WM_MOUSELAST)) )
 	{
@@ -133,6 +136,8 @@ BOOL WINAPI PeekMessageA_NEW( LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT w
 {
 	BOOL ret;
 	if ( !lpMsg ) return FALSE;		//9x fails to check that
+	if ( k95_is_win95() )
+		k95_gradcap_thread(); /* win95 port: gradient title bars, this thread's hook (k95/k95_gradcap.c) */
 	ret = PeekMessageA( lpMsg, hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg );
 	if ( ret && ((lpMsg->message>=WM_KEYFIRST && lpMsg->message<=WM_KEYLAST)||(lpMsg->message>=WM_MOUSEFIRST && lpMsg->message<=WM_MOUSELAST)) )
 	{

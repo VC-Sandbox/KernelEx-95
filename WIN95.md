@@ -972,12 +972,9 @@ brush (95: 0 and no brush); SystemParametersInfoA answers the actions from HKCU\
 SPIF_SENDCHANGE WM_SETTINGCHANGE is broadcast. `verify/k98capt.c` measured 98 SE (parity run 1) and these answers
 follow it: the defaults above, a GET with a NULL pvParam returns TRUE and writes nothing, a GET of 0x1010-0x101E
 returns FALSE (last error kept) and writes 0, 0x2004 (SPI_GETFOREGROUNDFLASHCOUNT) is 3; the SET of 0x2005 is
-reasoned like 0x2001/0x2003. Not changed, and still different: Windows 95 itself draws solid title bars, does not
-animate menus or combo boxes and does not lock the foreground, for every program - that drawing happens inside
-16-bit USER (non-client painting, DefDlgProc, menus), and doing it for KernelEx programs' windows only would mean
-patching USER.EXE's caption painting with a per-window test, or repainting captions after USER from 32-bit code,
-which misses dialogs (DefDlgProc calls USER's DefWindowProc directly). DrawCaption(DC_GRADIENT) also stays 95's
-(solid): the `[draw]` and `[title]` lines record 98's exact pixels for a later version (see the design below).
+reasoned like 0x2001/0x2003. Not changed, and still different: Windows 95 itself does not animate menus or combo
+boxes and does not lock the foreground, for every program - that drawing happens inside 16-bit USER. Title bars:
+see "Gradient title bars" below (KernelEx programs only).
 UserPreferencemask, which 98's setup writes and 95 lacks: for KernelEx programs on 95, RegQueryValueExA/W answer a
 missing UserPreferencemask of HKCU\Control Panel\Desktop with 98 SE's REG_BINARY BE 00 00 00 (`k98capt`: "type 3
 len 4: be 00 00 00"); nothing is written, so REGEDIT and programs KernelEx does not run see 95's key as it is, and a
@@ -990,29 +987,73 @@ SystemParametersInfoW is KernelEx's on both systems: kexbasen forwards it to MSL
 function, so on 98 SE with KernelEx SPI 0x1008 (W) answers 98's own A answer, TRUE with 1 - what 95 gives now (stock
 98 SE answers ERROR_CALL_NOT_IMPLEMENTED; the reference runs have KernelEx disabled).
 
-Gradient title bars for KernelEx programs only - design, not built. Windows 95 paints captions inside 16-bit USER
-for every process; changing that code is excluded. What KernelEx could do without touching 95 code: subclass each
-top-level window (and each window with WS_CAPTION) of a KernelEx process when it is created (a WH_CBT hook on
-every GUI thread of the process would see HCBT_CREATEWND, also for dialogs, which 16-bit USER creates itself; the
-Unicode window layer's CBT hook only lives during its own CreateWindowExW calls, so this is a new hook per thread),
-and after the original procedure has handled WM_NCPAINT, WM_NCACTIVATE, WM_SETTEXT, WM_SETICON
-and the system-menu changes, paint the caption bar over again: draw 95's own DrawCaption (icon and text) into a
-memory bitmap twice, once active and once inactive; pixels that show ActiveCaption in the first and
-InactiveCaption in the second are background, every other pixel is text or icon; fill the background with the
-gradient and copy the rest; the caption buttons are left out of the area (their position from the styles and
-SM_CXSIZE). Only windows of KernelEx processes would change; DrawCaption(DC_GRADIENT) for KernelEx programs could
-use the same drawing. Not built, because it cannot be done safely and correctly yet: (1) 98's gradient is not
-known exactly - the three measured pixels of the title bar (392 pixels wide, 000080 to 1084D0: green 4 at x 30, 73
-at x 196, 128 at x 332; blue 131, 172, 206) do not fit a blend over the whole bar (green would be 10, 66, 112); they
-fit roughly one from about x 19 to x 341 (after the icon, before the buttons), but red (0, 8, 14) misses that by one,
-so the start, end and rounding or banding would be a guess; a 98 SE run that prints whole caption rows for several
-widths, styles and colour pairs decides it; (2) USER repaints the
-caption outside these messages in places only a 95 run shows (FlashWindow, the minimize/restore animation, menu
-mode, a caption button pressed and released), so the solid caption would show through and flicker; (3) a subclass
-changes GWL_WNDPROC as programs see it, and the Unicode window layer keeps its own thunks in that field (the WND's
-lpfnWndProc); (4) at 256 colours or fewer 98 draws no gradient (not measured on 95's drivers); (5) nothing of
-this can be tested without a VM run on 95. A ring-3 subclass cannot crash 95 itself, but a mistake reaches every
-window of every KernelEx program, so it needs (1)-(5) first.
+**Gradient title bars for KernelEx programs** (`apilibs/kexbases/k95/k95_gradcap.c`, parity round 4; user decision:
+gradient title bars yes, after measuring 98). Windows 95 paints captions solid inside 16-bit USER, for every
+process; that code is not touched. For the windows of KernelEx processes on 95 only:
+
+* every GUI thread gets a thread-local WH_CALLWNDPROCRET hook, installed the first time the thread creates a window
+  (CreateWindowExA/W, CreateDialog(Indirect)ParamA/W, DialogBox(Indirect)ParamA/W, MessageBoxA/ExA/IndirectA - the
+  A dialog and message box functions are now K95API overrides that only add this) or reads its queue
+  (GetMessageA/W, PeekMessageA/W); a thread that found the gradient off checks again only after a change through
+  KernelEx (SPI_SETGRADIENTCAPTIONS, SetSysColors 27/28);
+* after the window procedure handled WM_NCPAINT, WM_NCACTIVATE, WM_SETTEXT or WM_SETICON of a visible top-level
+  window with a caption, the caption box (inside the frame, SM_CY(SM)CAPTION - 1 rows) is read back from the screen;
+  pixels in the caption colour - compared in the screen's own format: both caption brushes are drawn into a bitmap of
+  that format and read back the same way - become the gradient colour of their column; the caption buttons (95's
+  layout: close 2 px from the right, maximize or help 2 px further, minimize next to maximize, each SM_CXSIZE-2 x
+  SM_CYSIZE-4, 2 px from the top - reasoned, the `k98grad_off` run on 95 will show the real rectangles) are left
+  out; text and icon stay as 95 drew them. The state drawn (active/inactive) is read from the pixels (the colour
+  covering more of the box; WM_NCACTIVATE's wParam or GetActiveWindow only when both caption colours are equal); a
+  box with less than a quarter of its pixels in the caption colour (a program drawing its own caption) and a box the
+  client area reaches into are left alone. Nothing is subclassed: GWL_WNDPROC and the Unicode window layer's thunks
+  are untouched (this answers point 3 of the earlier design);
+* DrawCaption: with DC_GRADIENT (95's ignores the flag - the same pixels with and without it, u95c `k98capt`), 95's
+  DrawCaption draws into two 32-bit DIB sections over different fills; pixels it paints in the caption colour become
+  the gradient, its other pixels are copied, pixels it does not paint keep the target's. DC_INBUTTON stays 95's (98
+  draws no gradient there: `[draw] flags 0039`). Only for a screen or memory DC (DT_RASDISPLAY, MM_TEXT) of more
+  than 8 bits per pixel whose pixels read back (not a printer DC); otherwise 95's DrawCaption as before;
+* FlashWindow (now a K95API) repaints the caption after 95's; SPI_SETGRADIENTCAPTIONS and SetSysColors(26-28)
+  through KernelEx repaint every top-level caption (RedrawWindow RDW_FRAME, 95 paints solid, the hooks of KernelEx
+  programs paint over it; windows of other programs just repaint solid).
+
+Off unless SPI_GETGRADIENTCAPTIONS (KernelEx's answer: UserPreferencemask bit 10, 98's default on) is on, the two
+colours of the state differ (2/27 active, 3/28 inactive) and the display has more than 8 bits per pixel (Microsoft
+documents no gradient at 256 colours; not measured on 95's drivers). 98 SE and ME are unchanged (95-only tables and
+k95_is_win95). Native 95 programs keep solid captions.
+
+The formula, from the round-1 data (98 SE, `k98capt` `[title]`/`[draw]`, three pixels each): per column,
+v = c0 + (c1 - c0) * (x - xs) / (xe - xs) per channel, truncated, c0 left of xs and c1 from xe on, the same in every
+row (not measured). Window caption (392 px, icon and three buttons): xs = SM_CXSMICON + 1 = 17, xe = the minimize
+button's left edge = 340 (from SM_CXSIZE); 7 of the 9 measured channel values exact, green at x 30 and red at x 332
+one too high. No linear or banded model hits all nine (searched: integer and half-pixel starts, lengths 150-420,
+floor/round, 8-256 bands), so 98's exact arithmetic is open. DrawCaption (200 px, no buttons): xs = rect.left - 3,
+xe = rect.right + 5 (7 of 9 for flags 2b; flags 29's one pixel 1 off in green and blue). Only what was measured is
+on by default; the rest keeps 95's solid caption until `k98grad` has run on 98 SE:
+
+| Shapes bit | caption | default |
+|---|---|---|
+| 1 | system menu + minimize + maximize boxes, not a tool window, no WS_EX_DLGMODALFRAME/CONTEXTHELP, not minimized (the measured shape at 400 px; other widths and maximized use the same rule, not measured yet) | on |
+| 2 | every other normal caption (close only, help, no system menu, modal frame, minimized): xs = SM_CXSMICON + 1 with an icon (system menu, no modal frame), else 0; xe = leftmost button, else the right edge | off (extrapolated) |
+| 4 | tool windows (small caption), the same rule with SM_CXSMSIZE | off (extrapolated) |
+| 8 | DrawCaption(DC_GRADIENT) | on |
+
+Every number is a parameter, read once per process from HKLM\Software\KernelEx\GradientCaptions95 (REG_DWORD, all
+optional): `Enable` (0: never, the kill switch), `Shapes` (the bits above, default 9), `WinStart` / `WinEnd` (pixels
+from the box's left / right edge; -1: the icon / button rule), `DrawStart` / `DrawEnd` (offsets from rect.left /
+rect.right, -3 / 5), `Round` (0 truncate, 1 round half away from zero). The next round sets them (or the code) from
+`k98grad`'s rows.
+
+Still solid or flickering: 95 paints solid first and the gradient follows (a short flash on activation, title
+changes and repaints); USER repaints captions without one of the hooked messages where it is not measured on 95 - the
+minimize/restore animation, FlashWindowEx (KernelEx's calls 95's FlashWindow directly; `k98grad [flash]` shows
+whether 95's FlashWindow sends WM_NCACTIVATE), menu mode, a caption button pressed and released (the buttons are left
+out anyway) - those show 95's caption until the next WM_NCPAINT; MDI child windows (not top-level) and
+DrawCaptionTempA/W stay solid; at 16 bits per pixel the gradient is truncated to the screen format (98's way there is
+not measured); with 95 Plus! font smoothing, text edge pixels blended with the solid colour keep that blend; a thread
+that never creates a window or reads messages through KernelEx (MessageBoxW, MessageBoxIndirectW only) gets no hook.
+Under Wine (`tools/gradcaptest.c`: `k98grad` compiled against k95_gradcap.c, Wine's own gradient off, all shapes on)
+the hook, the colour matching in both directions, the buttons left out and the DrawCaption composition work; Wine's
+caption layout is not 95's, so this checks the mechanism, not 98's pixels. Not run on 95 yet.
 
 **DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (95 has no
 Still Image drivers, so it is a 98 SE without imaging devices: StiCreateInstanceA/W give an IStillImage object of the
@@ -1570,6 +1611,7 @@ they are repeatable; 95 gives the Windows 2000 behaviour programs expect and doe
 | `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | reference | the same except: AlignRects (was a failing stub, implemented since: above); SetMagicColors' value (1391 on 95, 1455 on 98 - GDI.EXE's own answer through the same thunk; parity round 1 showed 98's 1455 for every DC, colour, index and pass of `verify/k98gdi.c` [magic] and on two boots, 95's always 1391, so KernelEx-95 now answers 98's 1455 for every nonzero GDI.EXE answer, 0 stays 0); LoadAlterBitmap ids 38, 576, 800 (NULL: 95's COMDLG32 has no bitmap resources; since this round KernelEx's own pictures with 98's sizes - the probe now logs the corner colours too; not yet run on 95); ExtractAssociatedIconA(.txt) last error 126 where 98 leaves 87 (95's own SHELL32 4.00 function, not replaced; which call inside it sets the error was not traced; more cases added this round). Parity run 2: the eight added cases (.bmp, an unassociated extension, .ini, SHELL32.DLL index 3 and 9999, missing .txt and .exe) answer the same on both; only .txt differs, so no rule can be read from the logs (in a stock 98 SE's registry export - the 98b test VM's, not the reference's - inifile has the same kind of DefaultIcon, "shell32.dll,-151", as txtfile's "shell32.dll,-152", and .ini leaves 0 on both systems); still 95's. On 95u Explorer (the pid of Shell_TrayWnd) showed "Z:\ is not accessible" after k98stub; run 1 had no such box, the probe never names Z: (its SUBST drive is X:), not traced. Round 3 fixed SetMessageWaitingIndicator (87 everywhere), ColorCorrectPalette (no range check), ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList(NULL) and RealShellExecuteW/ExW (98's failures); `tools/k95stubtest.c` under wine gives 98's lines for all of them |
 | `verify/k98rbb.c` (rebar bands with cbSize 30h/38h/3Ch/50h/64h, A and W: insert, set, get, delete) | parity run 1 (COMCTL32 5.80) | parity run 1 on 95 OSR2 with Microsoft's updates (COMCTL32 5.81 of Internet Explorer 5.5, so KernelEx's 4.70 conversion is not active): the same up to RB_GETBANDINFOA with a NULL structure, where 5.81 faults (5.80 answers 0) - not KernelEx code; the probe now makes the NULL calls last, on a rebar of their own. cxHeader of a band with RBBS_HIDETITLE: 5.81 9, 5.80 35 (the installed COMCTL32's own answer). `tools/k95rbbtest.c` (the conversion against a model of 4.70 under wine) keeps every IE4 field. Parity run 2 (reordered probe): every line up to the NULL calls as 98 SE except that cxHeader and CreateWindowExW (98: NULL - the reference runs with KernelEx disabled, so 98's USER32 stub answers; KernelEx's Unicode layer creates the window on 98 too); 5.81 then faults in RB_SETBANDINFOA(0, NULL) on 95 (98 SE's 5.80: 1, and the band's text, ID and lParam are cleared - 98 reads through the NULL pointer). Machine state, proven: 95u's COMCTL32 is byte-identical (MD5 db0b0ace...) to the COMCTL32.DLL 5.81.4807.2300 in IE 5.5 SP2's SETUPW95.CAB, which IE 5.5 SP2 installs on 95 and 98 alike (its IESETUP.CIF: component BASEIE40_Win, Platform=Win95,Win98, from SETUPW95.CAB; iebase.INF copies COMCTL32.DLL to SYSTEM; ME gets the same file from IEMIL_1.CAB); KernelEx's rebar conversion is off for it (k95_rebar.c converts only for a COMCTL32 older than 4.71) and SendMessageA_fix touches only LB_/EM_SETTABSTOPS. Under wine 5.81 gives the same log with Windows reported as 98 and as 95, and 5.80 and 5.81 differ only in that cxHeader (39 / 9), so it is the DLL version; their NULL answers are not comparable there (wine faults on GETBANDINFOA(NULL) with 5.80 too, where 98 SE answers 0), so whether 98 SE with IE 5.5 SP2 faults in the same call is not measured |
 | `verify/k98c3d.c` (CTL3D32: every export with a real dialog) | parity run 1 (98 SE's CTL3D32 in SYSTEM) | parity run 1: the same except the module path (KernelEx folder - KnownDLLs95) and the first Ctl3dRegister's last error (98 203, fixed since). Parity run 2: only the version line and the module path differ. The path stays: 95 has no CTL3D32.DLL (only the 16-bit CTL3DV2 - the OSR2 CD's cabinets have no CTL3D32), KernelEx's copy is served from the KernelEx folder to KernelEx programs only, and reporting SYSTEM\CTL3D32.DLL would name a file that does not exist (a program reading its version from that path would fail); putting the DLL into SYSTEM would give it to 95's own programs too |
+| `verify/k98grad.c` (gradient title bars: whole caption rows for 4 widths, 10 shapes, active/inactive, 3 colour pairs; DrawCaption(DC_GRADIENT) at 4 widths with offsets; FlashWindow/SetWindowText messages) | not run yet - next VM run on 98 SE (k98grad) and on 95 (k98grad, k98grad_off) | parity round 4: written to fit k95_gradcap.c's formula exactly (98 SE) and to show 95's own caption layout and button rectangles (95, KernelEx off); checked under Wine with `tools/gradcaptest.c` |
 | `verify/k98ks.c` (KSUSER, static import, four parent handles) | parity run 1: 98 SE stopped (no log) | parity run 1 measured DirectX 9's KSUSER.DLL in SYSTEM (1, INVALID_HANDLE_VALUE, last error kept); KernelEx-95's own copy copies that answer. The probe now names the DLL's folder and version. Parity run 2: 98 SE stopped again (no log); 95u's line "KSUSER.DLL from the system folder: yes, file version 4.90.3010.900" shows DirectX 9's Microsoft DLL answered again (machine state), with the same answers as run 1 |
 | `verify/k98twn.c` + `k98twds.c` (TWAIN_32 source manager with a test source) | 98 SE's TWAIN_32 called under wine; parity run 1 on 98 SE: no TWAIN_32.DLL on that system | parity run 1 on 95 OSR2: OSR2's own TWAIN_32 1.6.0.1 (1996) answers, and faults on MSG_OPENDSM with NULL data (now the probe's last call); KernelEx-95's TWAIN_32 under wine gives 98's log (98's faults on GETFIRST with NULL data, so the lines after it are KernelEx's own). Parity run 2 (reordered probe): 95u measured the whole protocol with OSR2's TWAIN_32 (C:\WINDOWS, 1.6.0.1) and faulted in the first bad-argument call (NULL origin); 98 SE again has no TWAIN_32.DLL. Machine state: the OSR2 CD's WIN95_07.CAB holds that TWAIN_32.DLL (77312 bytes, 1996-08-24, 1.6.0.1), so it is 95's own; KnownDLLs95 rightly yields to it. Under wine, OSR2's DLL and the 98 SE CD's TWAIN_32.DLL (94208 bytes, also 1.6.0.1) give identical logs and both fault at the same place (RVA 2C36h in both, the copy of a TW_IDENTITY to the NULL data of DAT_IDENTITY MSG_GETFIRST), so a 98 SE with TWAIN_32 installed runs a source manager that faults on bad arguments too; nothing to change (a crash not to copy) |
 | `verify/k98desk.c` (DESK.CPL's 98 names) | parity run 1 | parity run 1: five names missing on 95 and the DeskSetCurrentScheme last errors differed - fixed since (above); "install" found no .SCR in 98's SYSTEM (now also WINDOWS) and on 95 closed the console window instead of Display Properties (the probe now skips console windows) |

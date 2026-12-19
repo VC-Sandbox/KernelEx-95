@@ -68,6 +68,10 @@ typedef struct
 	DWORD* esl_list;                                                          /* EnumSystemLocalesA: the same */
 	int esl_n;
 	LONG icm_on_seen;                                                         /* SetICMMode(ICM_ON) called */
+	DWORD gc_tls_hook, gc_tls_gen;                                           /* gradient captions: TLS index + 1 of */
+	                                                                          /* the thread's hook and checked generation */
+	BOOL gc_loaded;                                                           /* gradient captions: parameters read */
+	LONG gc_prm[8];                                                           /* (k95_gradcap.c) */
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
@@ -79,6 +83,11 @@ extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn);
 
 /* WININIT.INI DIRNUL lines written by KernelEx programs (k95_dirnul.c): kexbases' process attach / detach */
 extern "C" void k95_dirnul_attach(void);
+
+/* gradient title bars for KernelEx programs (k95_gradcap.c): the calling thread's caption hook, and a change of
+ * SPI_SETGRADIENTCAPTIONS or of colours 27/28 (repaints every caption) */
+extern "C" void k95_gradcap_thread(void);
+extern "C" void k95_gradcap_changed(void);
 extern "C" void k95_dirnul_detach(void);
 
 /* VirtualAlloc with MEM_WRITE_WATCH for Windows 95 (k95_kernel32.c); also used by VirtualAllocEx_new */
