@@ -986,11 +986,11 @@ K95IMP("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize
 typedef BOOL (WINAPI *tme_t)(LPTRACKMOUSEEVENT);
 
 /* TME_QUERY of one window through COMCTL32: TRUE when it tracks hover or leave there (flags, window and hover time
- * into *out) */
-static BOOL tme_query_window(tme_t tme, HWND h, LPTRACKMOUSEEVENT out)
+ * into *out); own_thread: only a window of the calling thread */
+static BOOL tme_query_window(tme_t tme, HWND h, LPTRACKMOUSEEVENT out, BOOL own_thread)
 {
 	TRACKMOUSEEVENT q;
-	if (!h || !IsWindow(h) || GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId())
+	if (!h || !IsWindow(h) || (own_thread && GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId()))
 		return FALSE;
 	memset(&q, 0, sizeof(q));
 	q.cbSize = sizeof(q);
@@ -1009,14 +1009,14 @@ typedef struct { tme_t tme; LPTRACKMOUSEEVENT out; BOOL found; } tme_find_t;
 static BOOL CALLBACK tme_find_child(HWND h, LPARAM l)
 {
 	tme_find_t* f = (tme_find_t*) l;
-	f->found = tme_query_window(f->tme, h, f->out);
+	f->found = tme_query_window(f->tme, h, f->out, TRUE);
 	return !f->found;
 }
 
 static BOOL CALLBACK tme_find_top(HWND h, LPARAM l)
 {
 	tme_find_t* f = (tme_find_t*) l;
-	f->found = tme_query_window(f->tme, h, f->out);
+	f->found = tme_query_window(f->tme, h, f->out, TRUE);
 	if (!f->found)
 		EnumChildWindows(h, tme_find_child, l);
 	return !f->found;
@@ -1025,19 +1025,19 @@ static BOOL CALLBACK tme_find_top(HWND h, LPARAM l)
 /* TME_QUERY as 98 SE answers it: the tracking of the calling thread, whatever hwndTrack says (k98win2: hwndTrack
  * NULL after TME_LEAVE of the probe's window gives TME_LEAVE, that window, hover 0). COMCTL32's emulation (5.81 on
  * the measured 95, read from its code) keeps the tracking per window and its TME_QUERY only looks at the window in
- * hwndTrack - with NULL it answers "nothing tracked". So the thread's windows are asked one by one: hwndTrack, the
- * window under the cursor and its parents, then every window of the thread. Nothing tracked: flags 0, hwnd NULL,
- * hover 0, TRUE (98 and COMCTL32 alike). */
+ * hwndTrack - with NULL it answers "nothing tracked". So the windows are asked one by one: hwndTrack (any thread's,
+ * as COMCTL32 answered it before), then the calling thread's: the window under the cursor and its parents, then
+ * every window of the thread. Nothing tracked: flags 0, hwnd NULL, hover 0, TRUE (98 and COMCTL32 alike). */
 static BOOL tme_query(tme_t tme, LPTRACKMOUSEEVENT t)
 {
 	tme_find_t f;
 	POINT pt;
 	HWND h;
-	if (tme_query_window(tme, t->hwndTrack, t))
+	if (tme_query_window(tme, t->hwndTrack, t, FALSE))
 		return TRUE;
 	if (GetCursorPos(&pt))
 		for (h = WindowFromPoint(pt) ; h ; h = (GetWindowLongA(h, GWL_STYLE) & WS_CHILD) ? GetParent(h) : NULL)
-			if (tme_query_window(tme, h, t))
+			if (tme_query_window(tme, h, t, TRUE))
 				return TRUE;
 	f.tme = tme;
 	f.out = t;
@@ -1057,17 +1057,20 @@ static BOOL tme_query(tme_t tme, LPTRACKMOUSEEVENT t)
  * (COMCTL32 writes 400 over HOVER_DEFAULT) - except for TME_QUERY, which fills it (tme_query above). */
 K95IMP("USER32", BOOL, TrackMouseEvent, 4, (LPTRACKMOUSEEVENT lpEventTrack), (lpEventTrack))
 {
-	static tme_t tme;
+	/* looked up in every call: this DLL's data is shared by every process (shared arena), and a process that has
+	 * not loaded COMCTL32 must load it before calling into it (it stays loaded, as after the program's own call) */
+	tme_t tme;
+	HMODULE h;
 	DWORD le = GetLastError();
 	TRACKMOUSEEVENT copy;
 	BOOL r;
 	if (!lpEventTrack || lpEventTrack->cbSize != sizeof(TRACKMOUSEEVENT))
 		return FALSE;
-	if (!tme)
-	{
-		HMODULE h = LoadLibraryA("COMCTL32.DLL");
-		tme = h ? (tme_t) GetProcAddress(h, "_TrackMouseEvent") : NULL;
-	}
+	h = GetModuleHandleA("COMCTL32.DLL");
+	if (!h)
+		h = LoadLibraryA("COMCTL32.DLL");
+	tme = h ? (tme_t) GetProcAddress(h, "_TrackMouseEvent") : NULL;
+	SetLastError(le);
 	if (!tme)
 	{
 		not_implemented();
