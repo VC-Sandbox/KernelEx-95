@@ -29,7 +29,7 @@ FAIL = {
     'STI':      ('0x80004001', None),                  # E_NOTIMPL (DllRegisterServer, DllUnregisterServer)
     'STREAMCI': ('0', 'ERROR_CALL_NOT_IMPLEMENTED'),   # all four exports are implemented
     'CTL3D32':  ('0', None),                           # all 25 exports are implemented
-    'KSUSER':   ('6', None),                           # ERROR_INVALID_HANDLE; all four exports are implemented
+    'KSUSER':   ('1', None),                           # ERROR_INVALID_FUNCTION; all four exports are implemented
     'TWAIN_32': ('1', None),                           # TWRC_FAILURE; all five exports are implemented
 }
 # argument counts the import libraries lack (or have wrong), measured by calling Windows 98 SE's DLL (16 zero arguments pushed,

@@ -988,14 +988,6 @@ static void t_extract(void)
 	ex_show("DeleteExtractedFiles", hr, &s);
 	ex_clean("EXB\\SUB");
 	ex_clean("EXB");
-	/* everything, no list given */
-	memset(&s, 0, sizeof(s));
-	s.Operation = 2;
-	sprintf(s.Destination, "%sEXA", dir);
-	hr = ex(&s, cab);
-	ex_show("Extract EXTRACTFILES (no list)", hr, &s);
-	ex_files("EXA");
-	ex_clean("EXA");
 	/* a cabinet name without a folder (current folder = the probe's) */
 	SetCurrentDirectoryA(dir);
 	memset(&s, 0, sizeof(s));
@@ -1019,7 +1011,18 @@ static void t_extract(void)
 	ex_show("Extract on the EXE", hr, &s);
 	P("  destination %s", GetFileAttributesA(s.Destination) == (DWORD) -1 ? "missing" : "exists");
 	ex_clean("EXA");
+	/* everything, no list given: last. In parity run 1 CABINET 5.00.2134.1 faulted on 98 SE and on 95 alike right
+	   after the second DeleteExtractedFiles, where this case came next, and the lines after it were never measured;
+	   now they come first, and the line before the call shows whether the fault is in this Extract */
 	sprintf(cab, "%sEXTRACT.CAB", dir);
+	memset(&s, 0, sizeof(s));
+	s.Operation = 2;
+	sprintf(s.Destination, "%sEXA", dir);
+	P(" Extract EXTRACTFILES (no list): calling");
+	hr = ex(&s, cab);
+	ex_show("Extract EXTRACTFILES (no list)", hr, &s);
+	ex_files("EXA");
+	ex_clean("EXA");
 	DeleteFileA(cab);
 }
 

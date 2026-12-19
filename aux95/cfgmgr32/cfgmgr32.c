@@ -513,24 +513,33 @@ X95 CONFIGRET WINAPI x95_CM_Open_DevNode_Key_Ex(DEVINST dn, REGSAM sam, ULONG pr
 X95 WORD WINAPI x95_CM_Get_Version_Ex(HMACHINE m) { return x95_CM_Get_Version(); }
 
 /* CM_Reset_Children_Marks and CM_Remove_Unmarked_Children (the Configuration Manager services of the same names,
-   (DEVNODE, ULONG flags); the _Ex forms add the machine handle - argument counts reasoned from the Windows 95/98
-   DDK's CONFIGMG services, verify/k98auxp.c measures them on 98 SE). They are for bus enumerators marking the
-   children they still find; a program cannot reach CONFIGMG's marks on Windows 95, so a valid call fails like the
-   other device-changing functions here, with CR_CALL_NOT_IMPLEMENTED. */
+   (DEVNODE, ULONG flags); the _Ex forms add the machine handle). Measured on Windows 98 SE (verify/k98auxp.c,
+   parity run 1): 8 and 12 argument bytes; devnode 0 or an unknown one CR_INVALID_DEVNODE, flags 0x80
+   CR_INVALID_FLAG, a devnode without children CR_SUCCESS (nothing to mark or remove), each with the last error
+   set to 0; the _Ex forms answer as the plain ones, and with a machine handle CR_CALL_NOT_IMPLEMENTED with the last
+   error left alone. A devnode with children (98 marks or removes them in CONFIGMG) is out of a program's reach on
+   Windows 95 and still fails with CR_CALL_NOT_IMPLEMENTED (not measured). */
 static CONFIGRET marks(DEVINST dn, ULONG f)
 {
+	DEVINST c;
 	HKEY k;
+	CONFIGRET r;
 	if (f)
-		return CR_INVALID_FLAG;
-	if (!(k = open_node(dn)))
-		return CR_INVALID_DEVNODE;
-	RegCloseKey(k);
-	return CR_CALL_NOT_IMPLEMENTED;
+		r = CR_INVALID_FLAG;
+	else if (!(k = open_node(dn)))
+		r = CR_INVALID_DEVNODE;
+	else
+	{
+		RegCloseKey(k);
+		r = relative(&c, dn, "Child") == CR_SUCCESS ? CR_CALL_NOT_IMPLEMENTED : CR_SUCCESS;
+	}
+	SetLastError(0);   /* after the registry reads, so whatever they leave is not seen */
+	return r;
 }
 X95 CONFIGRET WINAPI x95_CM_Reset_Children_Marks(DEVINST dn, ULONG f) { return marks(dn, f); }
-X95 CONFIGRET WINAPI x95_CM_Reset_Children_Marks_Ex(DEVINST dn, ULONG f, HMACHINE m) { return marks(dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Reset_Children_Marks_Ex(DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : marks(dn, f); }
 X95 CONFIGRET WINAPI x95_CM_Remove_Unmarked_Children(DEVINST dn, ULONG f) { return marks(dn, f); }
-X95 CONFIGRET WINAPI x95_CM_Remove_Unmarked_Children_Ex(DEVINST dn, ULONG f, HMACHINE m) { return marks(dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Remove_Unmarked_Children_Ex(DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : marks(dn, f); }
 
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {

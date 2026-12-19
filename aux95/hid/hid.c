@@ -64,10 +64,10 @@ X95 BOOLEAN WINAPI x95_HidD_GetPreparsedData(HANDLE h, void** pp)
 	return TRUE;
 }
 
-/* nothing this DLL hands out can be freed: preparsed data never exists here */
+/* nothing this DLL hands out can be freed: preparsed data never exists here. Windows 98 SE answers a block that is
+   not preparsed data with FALSE and leaves the last error alone (measured, verify/k98auxp.c) */
 X95 BOOLEAN WINAPI x95_HidD_FreePreparsedData(void* p)
 {
-	SetLastError(ERROR_INVALID_PARAMETER);
 	return FALSE;
 }
 
@@ -76,13 +76,25 @@ X95 BOOLEAN WINAPI x95_HidD_FlushQueue(HANDLE h)
 	return (BOOLEAN) ioctl(h, IOCTL_HID_FLUSH_QUEUE, NULL, 0, NULL, 0);
 }
 
-X95 BOOLEAN WINAPI x95_HidD_GetConfiguration(HANDLE h, void* c, ULONG len)
+/* HIDD_CONFIGURATION (hidsdi.h): the cookie is for the DLL. Windows 98 SE writes the caller's structure even when
+   the handle is no HID collection, and refuses a structure GetConfiguration did not fill without touching the
+   last error (measured with verify/k98auxp.c: GetConfiguration "out written" with err 87/6, SetConfiguration of a
+   0x55-filled structure FALSE, last error unchanged). The cookie's value on 98 is not measured yet (the probe
+   prints whether it points into HID.DLL); here it is the address of a variable of this DLL. */
+typedef struct { void* cookie; ULONG size, RingBufferSize; } k95_HIDD_CONFIGURATION;
+static const BYTE config_cookie = 1;
+
+X95 BOOLEAN WINAPI x95_HidD_GetConfiguration(HANDLE h, k95_HIDD_CONFIGURATION* c, ULONG len)
 {
+	if (c && len >= sizeof(*c))
+		c->cookie = (void*) &config_cookie;
 	return (BOOLEAN) ioctl(h, IOCTL_HID_GET_DRIVER_CONFIG, NULL, 0, c, len);
 }
 
-X95 BOOLEAN WINAPI x95_HidD_SetConfiguration(HANDLE h, void* c, ULONG len)
+X95 BOOLEAN WINAPI x95_HidD_SetConfiguration(HANDLE h, k95_HIDD_CONFIGURATION* c, ULONG len)
 {
+	if (!c || len < sizeof(*c) || c->cookie != (void*) &config_cookie)
+		return FALSE;
 	return (BOOLEAN) ioctl(h, IOCTL_HID_SET_DRIVER_CONFIG, c, len, NULL, 0);
 }
 

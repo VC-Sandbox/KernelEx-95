@@ -29,6 +29,36 @@ DWORD WINAPI KsCreateTopologyNode(HANDLE, KSNODE_CREATE*, ACCESS_MASK, HANDLE*);
 
 static FILE* g;
 
+/* which KSUSER.DLL answers: the system folder's (98 SE's own, or one DirectX installed on 95) or another one (on 95
+   KernelEx-95's from its own folder), and its file version (VERSION.DLL loaded at run time: the build line stays) */
+static void which_dll(void)
+{
+	char path[MAX_PATH], sys[MAX_PATH], *s;
+	HMODULE k = GetModuleHandleA("KSUSER.DLL"), v = LoadLibraryA("VERSION.DLL");
+	DWORD (WINAPI* size)(LPCSTR, DWORD*) = v ? (void*) GetProcAddress(v, "GetFileVersionInfoSizeA") : NULL;
+	BOOL (WINAPI* info)(LPCSTR, DWORD, DWORD, void*) = v ? (void*) GetProcAddress(v, "GetFileVersionInfoA") : NULL;
+	BOOL (WINAPI* query)(const void*, LPCSTR, void**, UINT*) = v ? (void*) GetProcAddress(v, "VerQueryValueA") : NULL;
+	static BYTE buf[8192];
+	VS_FIXEDFILEINFO* fi;
+	UINT len;
+	DWORD h, zero;
+	if (!k || !GetModuleFileNameA(k, path, MAX_PATH))
+		return;
+	GetSystemDirectoryA(sys, MAX_PATH);
+	s = strrchr(path, '\\');
+	if (s)
+		*s = 0;
+	fprintf(g, "KSUSER.DLL from the system folder: %s\n", !lstrcmpiA(path, sys) ? "yes" : "no");
+	if (s)
+		*s = '\\';
+	if (size && info && query && (h = size(path, &zero)) && h <= sizeof(buf) && info(path, 0, h, buf)
+			&& query(buf, "\\", (void**) &fi, &len) && fi)
+		fprintf(g, "KSUSER.DLL file version %lu.%lu.%lu.%lu\n", fi->dwFileVersionMS >> 16, fi->dwFileVersionMS & 0xffff,
+				fi->dwFileVersionLS >> 16, fi->dwFileVersionLS & 0xffff);
+	else
+		fprintf(g, "KSUSER.DLL file version: none\n");
+}
+
 static void line(const char* fn, const char* parent, DWORD r, HANDLE out)
 {
 	DWORD e = GetLastError();
@@ -56,6 +86,7 @@ int main(void)
 	setvbuf(g, 0, _IONBF, 0);
 	fprintf(g, "k98ks version %08lx\n", GetVersion());
 	fprintf(g, "KSUSER.DLL loaded: %s\n", GetModuleHandleA("KSUSER.DLL") ? "yes" : "no");
+	which_dll();
 	GetTempPathA(MAX_PATH, tmp);
 	strcat(tmp, "k98ks.tmp");
 	parents[0] = NULL;

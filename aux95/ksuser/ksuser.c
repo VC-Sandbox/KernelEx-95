@@ -11,18 +11,21 @@
  *  (98's KSUSER imports NTDLL's NtCreateFile and RtlNtStatusToDosError) and returns a Win32 error code (0 on
  *  success, then *Handle is the new object). Windows 95 has no NTKERN and no kernel streaming device, so no handle a
  *  program can pass is a kernel streaming object: every call fails and never claims success.
- *  Reasoned, not measured on 98 SE yet (verify/k98ks.c decides): ERROR_INVALID_HANDLE (6) as the answer for NULL,
- *  INVALID_HANDLE_VALUE, a file handle and any other parent (NTKERN does not know the handle); the output handle is
- *  left as it is and the last error is not changed. 98's KSUSER faults on NULL structure pointers (measured: calling
- *  it with zero arguments writes to address 0); here a NULL pointer gives ERROR_INVALID_PARAMETER instead.
+ *  98 SE itself could not be measured: verify/k98ks.c stopped the 98 SE test machine (parity run 1, no log). The
+ *  answer is the one Microsoft's KSUSER.DLL (installed by DirectX 9 into SYSTEM) gave on Windows 95 in that run for
+ *  NULL, INVALID_HANDLE_VALUE, a file and an event as the parent: ERROR_INVALID_FUNCTION (1), the output handle set
+ *  to INVALID_HANDLE_VALUE and the last error left alone - so a program sees the same with and without DirectX 9.
+ *  98's KSUSER faults on NULL structure pointers (measured: calling it with zero arguments writes to address 0);
+ *  here a NULL pointer gives ERROR_INVALID_PARAMETER and nothing is written instead.
  */
 #include "../aux95.h"
 
-static DWORD fail(const void* create, const HANDLE* out)
+static DWORD fail(const void* create, HANDLE* out)
 {
 	if (!create || !out)
 		return ERROR_INVALID_PARAMETER;
-	return ERROR_INVALID_HANDLE;
+	*out = INVALID_HANDLE_VALUE;
+	return ERROR_INVALID_FUNCTION;
 }
 
 X95 DWORD WINAPI x95_KsCreatePin(HANDLE FilterHandle, void* Connect, ACCESS_MASK DesiredAccess, HANDLE* ConnectionHandle)
