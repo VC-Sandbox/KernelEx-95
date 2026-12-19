@@ -57,6 +57,11 @@ LONG WINAPI RegSetValueExA_fix(
 	 * for data written again unchanged (k95/k95_regnotify.c) */
 	LONG r = RegSetValueExA(hKey, lpValueName, Reserved, dwType, lpData, cbData);
 	if (r == ERROR_SUCCESS)
+	{
 		k95_rn_written(hKey, FALSE);
+		/* RunOnce values with names Windows 95's start-up pass skips (k95/k95_runonce.c) */
+		if (lpValueName && lstrlenA(lpValueName) >= 32)
+			k95_runonce_written(hKey, lpValueName, dwType, lpData, cbData);
+	}
 	return r;
 }

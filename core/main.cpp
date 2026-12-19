@@ -169,9 +169,12 @@ static DWORD WINAPI clip_thread(LPVOID)
 }
 
 void dirnul95_boot();   /* dirnul95.cpp */
+void runonce95_boot();  /* runonce95.cpp */
 
 static DWORD WINAPI dirnul95_thread(LPVOID)
 {
+	/* first the RunOnce names: the shell's RunOnce pass must find them renamed */
+	runonce95_boot();
 	dirnul95_boot();
 	return 0;
 }
@@ -180,11 +183,13 @@ extern "C" _KEXCOREIMP
 DWORD WINAPI MprStart(LPVOID)
 {
 	static LONG started;
-	/* win95 port: folders KernelEx programs listed as DIRNUL= in WININIT.INI, once per start (dirnul95.cpp) */
+	/* win95 port: RunOnce values with long names KernelEx programs wrote (runonce95.cpp) and folders they listed as
+	 * DIRNUL= in WININIT.INI (dirnul95.cpp), once per start */
 	if (is_win95 && !InterlockedExchange(&started, 1))
 	{
 		/* on a thread of its own: MPREXE gives this entry point a 4 KB stack (KernelEx.nsi); waited for, so the
-		 * folders are gone before the shell starts, as with Windows 98's WININIT */
+		 * folders are gone before the shell starts, as with Windows 98's WININIT, and the RunOnce names are short
+		 * when the shell's RunOnce pass reads them */
 		DWORD tid;
 		HANDLE t = CreateThread(NULL, 0, dirnul95_thread, NULL, 0, &tid);
 		if (t)
