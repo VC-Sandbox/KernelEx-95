@@ -28,13 +28,23 @@
  *  Measured: the k98loc log of 98 SE for every one of these values and the formatted lines (a model of the number
  *  and currency composition gives 98's 96 lines exactly). Reasoned: the buffer-too-small answer (0,
  *  ERROR_INSUFFICIENT_BUFFER, nothing written), the user-override test, the installed rule for the new locales.
- *  Not covered: locales the 98 SE runs could not dump. In the first run (one process) 98's GetLocaleInfoA answered
- *  nothing after Spanish 040C in the probe's order; in the rerun (s98r, each locale dumped by a child process of its
- *  own) it answered every locale of a primary language up to 10h (Italian) and nothing for any of 11h and up
- *  (Japanese, Dutch, Russian, ... - also their 08xx/0Cxx variants), so the limit is not per process. Those locales
- *  keep 95's answers. French Monaco 180C is left to 95 too: IsValidLocale accepted it in the rerun only, and
- *  EnumSystemLocalesA listed it in neither run. The W functions MSLU serves (date, time, number, currency,
- *  EnumSystemLocalesW) keep 95's data.
+ *  Locales of a primary language from 11h up (Japanese, Dutch, Polish, Russian, Macedonian 042F, Serbian 0C1A, ...):
+ *  98 SE answers nothing for any of them - GetLocaleInfoA 0 with ERROR_INVALID_PARAMETER for every LCTYPE (also the
+ *  language name and LOCALE_FONTSIGNATURE), GetLocaleInfoW 0, and 0 from the four format functions without a
+ *  caller's format - while IsValidLocale accepts them. Measured: the rerun (s98r, each locale dumped by a child
+ *  process of its own) and the range runs of parity round 4 (k98loc_r11/r13/r19/r20: one fresh process per range,
+ *  the same after Sleep(3000), in a child with CREATE_NEW_PROCESS_GROUP and in one with CREATE_NEW_CONSOLE, before
+ *  and after the dumps); r40 (40h-7Fh) has no valid locale. Windows 95 answers some of them itself (Russian 0419
+ *  in full, Japanese 0411 in part) and KernelEx gave 042F/0C1A Russian's font signature and formats; for the
+ *  programs KernelEx runs these now answer as 98 SE (silent98 below). The measured 98 SE ran with system and user
+ *  locale 0409; how 98 SE answers a locale of the language its user or system locale has is not measured, so a
+ *  locale of that language keeps 95's answers (a 95 set up for Russian keeps its own locale's data). The last
+ *  error of the format functions is not in the log (ERROR_INVALID_PARAMETER, as GetLocaleInfoA's), and their
+ *  answers with a caller's format are 95's (not measured).
+ *  Not covered: French Monaco 180C is left to 95: IsValidLocale accepted it in the rerun (s98r) and in the range run
+ *  k98loc_r01 but not in the first run (s98), and EnumSystemLocalesA listed it in none; 98 SE's
+ *  IsValidLocale(LCID_INSTALLED) also changed between those runs for Icelandic 040F. The W functions MSLU serves
+ *  (date, time, number, currency, EnumSystemLocalesW) keep 95's data.
  *  Windows 98/ME: none of this (Windows 95 tables only).
  */
 
@@ -144,6 +154,23 @@ static BOOL user_changed(WORD id, DWORD type)
 
 static UINT ansi_cp(WORD id);
 
+/* a locale 98 SE answers nothing for (see the top): primary language 11h and up, unless the system or the user
+ * locale has that language (not measured on 98 SE: 95's answers stay) */
+static BOOL silent98(WORD id)
+{
+	WORD lang = PRIMARYLANGID(id);
+	if (!id || lang < 0x11)
+		return FALSE;
+	return lang != PRIMARYLANGID(LOWORD(GetSystemDefaultLCID())) && lang != PRIMARYLANGID(LOWORD(GetUserDefaultLCID()));
+}
+
+/* 98 SE's answer for such a locale: 0 with ERROR_INVALID_PARAMETER */
+static int silent_answer(void)
+{
+	SetLastError(ERROR_INVALID_PARAMETER);
+	return 0;
+}
+
 K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR lpLCData, int cchData))
 {
 	WORD id = loc_id(Locale);
@@ -154,6 +181,8 @@ K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR l
 	int i, n, len;
 	if (!id)
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
+	if (silent98(id))
+		return silent_answer();
 	if (type == K95LOC_FONTSIG && (LCType & LOCALE_RETURN_NUMBER))
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);   /* binary: not a number, 95 answers */
 	i = val_find(id, type);
@@ -405,6 +434,8 @@ K95API("KERNEL32", int, GetNumberFormatA, 24, (LCID Locale, DWORD dwFlags, LPCST
 	char d[128], r[160];
 	BOOL isneg;
 	int o;
+	if (!lpFormat && silent98(id))
+		return silent_answer();
 	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, num_types, 6)
 			|| !own_args(lpValue, lpNumberStr, cchNumber))
 		return GetNumberFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpNumberStr, cchNumber);
@@ -425,6 +456,8 @@ K95API("KERNEL32", int, GetCurrencyFormatA, 24, (LCID Locale, DWORD dwFlags, LPC
 	char d[128], sym[16], r[192];
 	BOOL isneg;
 	int o;
+	if (!lpFormat && silent98(id))
+		return silent_answer();
 	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, cur_types, 8)
 			|| !own_args(lpValue, lpCurrencyStr, cchCurrency))
 		return GetCurrencyFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpCurrencyStr,
@@ -445,6 +478,8 @@ K95API("KERNEL32", int, GetDateFormatA, 24, (LCID Locale, DWORD dwFlags, CONST S
 	WORD id = loc_id(Locale);
 	char fmt[128];
 	DWORD kind = dwFlags & ~LOCALE_NOUSEROVERRIDE;
+	if (!lpFormat && silent98(id))
+		return silent_answer();
 	if (lpFormat || (kind != 0 && kind != DATE_SHORTDATE && kind != DATE_LONGDATE) || !uses(id, date_types, 2))
 		return GetDateFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpDate, lpFormat, lpDateStr, cchDate);
 	if (!get_val(id, kind == DATE_LONGDATE ? LOCALE_SLONGDATE : LOCALE_SSHORTDATE, dwFlags, fmt, sizeof(fmt)))
@@ -463,6 +498,8 @@ K95API("KERNEL32", int, GetTimeFormatA, 24, (LCID Locale, DWORD dwFlags, CONST S
 	const char* f;
 	BOOL quoted = FALSE;
 	int o = 0;
+	if (!lpFormat && silent98(id))
+		return silent_answer();
 	if (!uses(id, time_types, 3) || (lpFormat && (dwFlags & TIME_NOTIMEMARKER))
 			|| (lpTime && IsBadReadPtr(lpTime, sizeof(SYSTEMTIME))) || (lpFormat && IsBadStringPtrA(lpFormat, 0x7fffffff)))
 		return GetTimeFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpTime, lpFormat, lpTimeStr, cchTime);

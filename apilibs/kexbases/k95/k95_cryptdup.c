@@ -27,10 +27,12 @@
  *  and what changed its state since (CryptSetKeyParam, and the data CryptEncrypt/CryptDecrypt ran through it - an
  *  RC4 key's position in its key stream); the copy is made again from that and fed the same data. 98 SE
  *  (verify/k98cdup.c, parity run 1): CryptDuplicateKey on an RC4 key derived from an MD5 hash succeeds and the copy
- *  decrypts what the original encrypts. Keys from CryptGenKey (random) or CryptGetUserKey, keys whose record broke
+ *  decrypts what the original encrypts. Keys from CryptGenKey and CryptGetUserKey (parity round 5, 98 SE duplicates
+ *  them all - verify/k98cdup.c [genkey]/[userkey], s98r3): a CryptGetUserKey pair is copied by asking for it again,
+ *  a CryptGenKey session key by a SIMPLEBLOB export/import through its container's key exchange pair (dup_generated);
+ *  one that is not exportable or lives in a CRYPT_VERIFYCONTEXT handle (no exchange pair), keys whose record broke
  *  (more than K95_HLOG_MAX bytes, a key parameter not listed in key_param_size, the hash's record broken) and keys
- *  of a provider without CPDuplicateKey still fail with ERROR_CALL_NOT_IMPLEMENTED, as before (98 SE's answers for
- *  them are not measured yet: verify/k98cdup.c [genkey]/[userkey] prints them). Argument errors for keys as 98 SE
+ *  of a provider without CPDuplicateKey still fail with ERROR_CALL_NOT_IMPLEMENTED. Argument errors for keys as 98 SE
  *  (parity run s98r2): reserved pointer and key handle 0 ERROR_INVALID_PARAMETER, flags NTE_BAD_FLAGS, a NULL
  *  output pointer TRUE with the last error untouched for a key with a record. An imported key
  *  needs its import key (hPubKey) still to exist. Data a hash takes in through CryptEncrypt/CryptDecrypt (their
@@ -456,17 +458,17 @@ K95API("ADVAPI32", BOOL, CryptDuplicateHash, 16, (HCRYPTHASH hHash, DWORD* pdwRe
 /* ---- CryptDuplicateKey: a record of each derived or imported key, replayed ---- */
 
 enum { KOP_PARAM = 1, KOP_ENCRYPT = 2, KOP_DECRYPT = 3 };
-enum { KEY_DERIVED = 1, KEY_IMPORTED = 2 };
+enum { KEY_DERIVED = 1, KEY_IMPORTED = 2, KEY_GENERATED = 3, KEY_USER = 4 };
 
 typedef struct k95_klog
 {
 	HCRYPTKEY k;
 	HCRYPTPROV prov;
 	int kind;
-	ALG_ID alg;             /* derived: CryptDeriveKey's Algid */
-	DWORD flags;            /* CryptDeriveKey's / CryptImportKey's dwFlags */
+	ALG_ID alg;             /* derived: CryptDeriveKey's Algid; generated: CryptGenKey's; user: the key spec */
+	DWORD flags;            /* CryptDeriveKey's / CryptImportKey's / CryptGenKey's dwFlags */
 	k95_hlog hash;          /* derived: the hash's record when the key was made (its own copy of ops) */
-	BYTE* blob;             /* imported: the key blob */
+	BYTE* blob;             /* imported: the key blob; generated: the key's salt when it was made (KP_SALT) */
 	DWORD bloblen;
 	HCRYPTKEY pub;          /* imported: hPubKey */
 	BOOL broken;
@@ -565,7 +567,8 @@ static void krecord(HCRYPTKEY k, BYTE op, DWORD a, DWORD b, DWORD c, const BYTE*
 		return;
 	EnterCriticalSection(&p->cs);
 	l = kfind(p, k);
-	if (l && !l->broken)
+	/* a CryptGetUserKey pair has no state data changes: only its parameters are kept (a copy is the pair again) */
+	if (l && !l->broken && !(l->kind == KEY_USER && op != KOP_PARAM))
 	{
 		need = l->len + 1 + 4 * sizeof(DWORD) + n;
 		if (breaks || n > K95_HLOG_MAX || need > K95_HLOG_MAX)
@@ -726,7 +729,7 @@ static BOOL wants_data(k95_proc* p, HCRYPTKEY k, HCRYPTHASH h)
 	EnterCriticalSection(&p->cs);
 	kl = kfind(p, k);
 	hl = h ? find(p, h) : NULL;
-	r = (kl && !kl->broken) || (hl && !hl->broken);
+	r = (kl && !kl->broken && kl->kind != KEY_USER) || (hl && !hl->broken);
 	LeaveCriticalSection(&p->cs);
 	return r;
 }
@@ -821,17 +824,133 @@ static void key_unknown(BOOL r, HCRYPTKEY* phKey)
 	}
 }
 
+/* a record of a key from CryptGenKey (a session key: its algorithm, flags and salt) or CryptGetUserKey (its spec);
+ * other keys (CryptGenKey's key pairs) are not known */
+static void key_made(BOOL r, HCRYPTPROV prov, int kind, ALG_ID alg, DWORD flags, HCRYPTKEY* phKey)
+{
+	k95_proc* p;
+	if (!r || !phKey)
+		return;
+	if (kind == KEY_GENERATED && GET_ALG_CLASS(alg) != ALG_CLASS_DATA_ENCRYPT)
+	{
+		key_unknown(r, phKey);
+		return;
+	}
+	if ((p = k95_get_proc()) != NULL)
+	{
+		DWORD e = GetLastError(), n = 0;
+		BYTE salt[256];
+		k95_klog* l;
+		/* the salt the key was made with (CRYPT_CREATE_SALT gives a random one): the copy gets the same */
+		if (kind == KEY_GENERATED && (!CryptGetKeyParam(*phKey, KP_SALT, NULL, &n, 0) || n > sizeof(salt) ||
+				!CryptGetKeyParam(*phKey, KP_SALT, salt, &n, 0)))
+			n = 0;
+		EnterCriticalSection(&p->cs);
+		l = knew(p, *phKey, prov, kind, n);
+		if (l)
+		{
+			l->alg = alg;
+			l->flags = flags;
+			/* a session key made without CRYPT_EXPORTABLE can never be copied (dup_generated exports it): its
+			 * record only answers the NULL output pointer as 98 SE, it keeps no data */
+			if (kind == KEY_GENERATED && !(flags & CRYPT_EXPORTABLE))
+				l->broken = TRUE;
+			else if (n)
+			{
+				if ((l->blob = (BYTE*) HeapAlloc(GetProcessHeap(), 0, n)) != NULL)
+				{
+					memcpy(l->blob, salt, n);
+					l->bloblen = n;
+				}
+				else
+					l->broken = TRUE;
+			}
+		}
+		LeaveCriticalSection(&p->cs);
+		SetLastError(e);
+	}
+}
+
 K95API("ADVAPI32", BOOL, CryptGenKey, 16, (HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey))
 {
 	BOOL r = CryptGenKey(hProv, Algid, dwFlags, phKey);
-	key_unknown(r, phKey);
+	key_made(r, hProv, KEY_GENERATED, Algid, dwFlags, phKey);
 	return r;
 }
 
 K95API("ADVAPI32", BOOL, CryptGetUserKey, 12, (HCRYPTPROV hProv, DWORD dwKeySpec, HCRYPTKEY* phUserKey))
 {
 	BOOL r = CryptGetUserKey(hProv, dwKeySpec, phUserKey);
-	key_unknown(r, phUserKey);
+	key_made(r, hProv, KEY_USER, dwKeySpec, 0, phUserKey);
+	return r;
+}
+
+/* a new key with a generated key's value: exported as a SIMPLEBLOB with the key exchange pair of its container and
+ * imported again with it (the provider's own functions; a key that is not exportable or a provider handle without an
+ * exchange pair - CRYPT_VERIFYCONTEXT - cannot be copied so). The copy gets the original's record (salt included) */
+static BOOL dup_generated(k95_proc* p, const k95_klog* src, HCRYPTKEY k, HCRYPTKEY* out)
+{
+	HCRYPTKEY x, nk;
+	BYTE* blob;
+	DWORD n = 0;
+	BOOL ok = FALSE;
+	if (!CryptGetUserKey(src->prov, AT_KEYEXCHANGE, &x))
+		return FALSE;
+	if (CryptExportKey(k, x, SIMPLEBLOB, 0, NULL, &n) && n && (blob = (BYTE*) HeapAlloc(GetProcessHeap(), 0, n)) != NULL)
+	{
+		if (CryptExportKey(k, x, SIMPLEBLOB, 0, blob, &n) &&
+				CryptImportKey(src->prov, blob, n, x, src->flags & (CRYPT_EXPORTABLE | CRYPT_NO_SALT), &nk))
+		{
+			ok = !src->bloblen || CryptSetKeyParam(nk, KP_SALT, src->blob, 0);
+			if (ok)
+			{
+				k95_klog* l;
+				EnterCriticalSection(&p->cs);
+				l = knew(p, nk, src->prov, KEY_GENERATED, src->bloblen);
+				if (l)
+				{
+					l->alg = src->alg;
+					l->flags = src->flags;
+					if (src->bloblen)
+					{
+						if ((l->blob = (BYTE*) HeapAlloc(GetProcessHeap(), 0, src->bloblen)) != NULL)
+						{
+							memcpy(l->blob, src->blob, src->bloblen);
+							l->bloblen = src->bloblen;
+						}
+						else
+							l->broken = TRUE;
+					}
+				}
+				LeaveCriticalSection(&p->cs);
+				*out = nk;
+			}
+			else
+				CryptDestroyKey(nk);
+		}
+		HeapFree(GetProcessHeap(), 0, blob);
+	}
+	CryptDestroyKey(x);
+	return ok;
+}
+
+/* do two key pairs have the same public key (their PUBLICKEYBLOBs are equal)? FALSE when either cannot be exported */
+static BOOL same_public_key(HCRYPTKEY a, HCRYPTKEY b)
+{
+	DWORD na = 0, nb = 0;
+	BYTE *ba, *bb;
+	BOOL r = FALSE;
+	if (!CryptExportKey(a, 0, PUBLICKEYBLOB, 0, NULL, &na) || !CryptExportKey(b, 0, PUBLICKEYBLOB, 0, NULL, &nb) ||
+			!na || na != nb)
+		return FALSE;
+	ba = (BYTE*) HeapAlloc(GetProcessHeap(), 0, na);
+	bb = (BYTE*) HeapAlloc(GetProcessHeap(), 0, nb);
+	if (ba && bb && CryptExportKey(a, 0, PUBLICKEYBLOB, 0, ba, &na) && CryptExportKey(b, 0, PUBLICKEYBLOB, 0, bb, &nb))
+		r = na == nb && !memcmp(ba, bb, na);
+	if (ba)
+		HeapFree(GetProcessHeap(), 0, ba);
+	if (bb)
+		HeapFree(GetProcessHeap(), 0, bb);
 	return r;
 }
 
@@ -861,9 +980,10 @@ K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReser
 	BOOL ok, have = FALSE;
 	/* 98 SE's argument answers for a key (verify/k98cdup.c, parity run s98r2, an RC4 key from CryptDeriveKey):
 	 * a reserved pointer ERROR_INVALID_PARAMETER, flags NTE_BAD_FLAGS, key handle 0 ERROR_INVALID_PARAMETER, each
-	 * FALSE; a NULL output pointer TRUE with the last error untouched (nothing is created). The order of the checks
-	 * when several are wrong at once is CryptDuplicateHash's (not measured for keys) */
-	if (pdwReserved)
+	 * FALSE; a NULL output pointer TRUE with the last error untouched (nothing is created). Several wrong at once
+	 * (parity run s98r3, [genkey]/[userkey]): handle 0 with flags, reserved with flags -> ERROR_INVALID_PARAMETER, so
+	 * the reserved pointer and the handle are checked before the flags */
+	if (pdwReserved || !hKey)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -871,11 +991,6 @@ K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReser
 	if (dwFlags)
 	{
 		SetLastError(NTE_BAD_FLAGS);
-		return FALSE;
-	}
-	if (!hKey)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
 	if (!p)
@@ -890,8 +1005,13 @@ K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReser
 	l = kfind(p, hKey);
 	if (l && !phKey)
 	{
-		/* a key with a record (derived or imported, as the measured one): 98's TRUE, last error untouched */
+		/* a key with a record (derived, imported, a CryptGenKey session key, a CryptGetUserKey pair): 98's TRUE,
+		 * last error untouched - except the key exchange pair from CryptGetUserKey, for which 98 SE sets NTE_FAIL
+		 * and still answers TRUE (parity run s98r3, [userkey] exchange pair; a signature pair is not measured) */
+		BOOL keyx = l->kind == KEY_USER && l->alg == AT_KEYEXCHANGE;
 		LeaveCriticalSection(&p->cs);
+		if (keyx)
+			SetLastError(NTE_FAIL);
 		return TRUE;
 	}
 	if (!phKey)
@@ -916,10 +1036,25 @@ K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReser
 			if (blob)
 				memcpy(blob, l->blob, copy.bloblen);
 		}
+		copy.blob = blob;     /* the record's own may go while the lock is not held */
 	}
 	LeaveCriticalSection(&p->cs);
 	ok = have && provider_has(copy.prov, "CPDuplicateKey");
-	if (ok && copy.kind == KEY_DERIVED)
+	if (ok && copy.kind == KEY_GENERATED)
+		ok = dup_generated(p, &copy, hKey, &nk);
+	else if (ok && copy.kind == KEY_USER)
+	{
+		/* the same pair of the container once more (98 SE: "public key of the copy = original"); if the container
+		 * has a new pair of that kind since (CryptGenKey/CryptImportKey of AT_KEYEXCHANGE or AT_SIGNATURE), the pair
+		 * asked for now is not the original's: no copy then */
+		ok = k95_CryptGetUserKey(copy.prov, copy.alg, &nk);
+		if (ok && !same_public_key(hKey, nk))
+		{
+			k95_CryptDestroyKey(nk);
+			ok = FALSE;
+		}
+	}
+	else if (ok && copy.kind == KEY_DERIVED)
 	{
 		HCRYPTHASH h;
 		ok = replay_hash(copy.prov, copy.hash.alg, copy.hash.key, hops, copy.hash.len, &h);

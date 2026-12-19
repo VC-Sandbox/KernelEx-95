@@ -19,7 +19,9 @@
  *
  */
 
+#include <windows.h>
 #include "unifwd.h"
+#include "kexcoresdk.h"
 
 FORWARD_TO_UNICOWS(BuildCommDCBAndTimeoutsW);
 FORWARD_TO_UNICOWS(BuildCommDCBW);
@@ -39,7 +41,6 @@ FORWARD_TO_UNICOWS(EnumDateFormatsW);
 FORWARD_TO_UNICOWS(EnumSystemCodePagesW);
 FORWARD_TO_UNICOWS(EnumSystemLocalesW);
 FORWARD_TO_UNICOWS(EnumTimeFormatsW);
-FORWARD_TO_UNICOWS(ExpandEnvironmentStringsW);
 FORWARD_TO_UNICOWS(FatalAppExitW);
 FORWARD_TO_UNICOWS(FillConsoleOutputCharacterW);
 FORWARD_TO_UNICOWS(FormatMessageW);
@@ -92,3 +93,20 @@ FORWARD_TO_UNICOWS(WritePrivateProfileStringW);
 FORWARD_TO_UNICOWS(WritePrivateProfileStructW);
 FORWARD_TO_UNICOWS(WriteProfileSectionW);
 FORWARD_TO_UNICOWS(WriteProfileStringW);
+
+/* win95 port (W NULLBUF): MSLU's ExpandEnvironmentStringsW calls the system's ExpandEnvironmentStringsA directly,
+ * not KernelEx's, with the caller's NULL buffer and size. Windows 98's ExpandEnvironmentStringsA answers a NULL
+ * buffer with the size the result needs, whatever the size (verify/k98env.c: A rows "NULL size 100" on 98 SE);
+ * Windows 95's refuses a NULL buffer with a size other than 0 (ERROR_INVALID_PARAMETER) and answers as 98 for size 0
+ * (u95d: W "NULL size 0" = the A rows, W "NULL size 100" 0 with error 87). So on 95 a NULL buffer is passed with
+ * size 0: the size query then gets 98's answer. Windows 98/ME: the arguments are passed unchanged. */
+/* MAKE_EXPORT ExpandEnvironmentStringsW_new=ExpandEnvironmentStringsW */
+DWORD WINAPI ExpandEnvironmentStringsW_new(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize)
+{
+	static DWORD (WINAPI* fwd)(LPCWSTR, LPWSTR, DWORD);
+	if (!fwd)
+		fwd = (DWORD (WINAPI*)(LPCWSTR, LPWSTR, DWORD)) GetUnicowsAddress("ExpandEnvironmentStringsW");
+	if (!lpDst && (kexGetVersion() & 0x8000ffff) == 0x80000004)
+		nSize = 0;
+	return fwd(lpSrc, lpDst, nSize);
+}
