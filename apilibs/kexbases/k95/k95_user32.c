@@ -1199,14 +1199,19 @@ extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, L
 	return h;
 }
 
+extern "C" void k95_rebar_created(HWND h);
+
 K95API("USER32", HWND, CreateWindowExA, 48, (DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
 	int x, int y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam))
 {
+	HWND h;
 	if (hWndParent == K95_HWND_MESSAGE)
 		return k95_create_message_window(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hMenu,
 			hInstance, lpParam);
-	return CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu,
+	h = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu,
 		hInstance, lpParam);
+	k95_rebar_created(h);   /* IE4-size rebar bands on COMCTL32 4.70 (k95_rebar.c) */
+	return h;
 }
 
 /* SetParent(hwnd, HWND_MESSAGE) (User32/SetParent_fix.c, Windows 95): as on 98 (verify/k98msgw.c) the window

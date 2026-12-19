@@ -612,16 +612,16 @@ static const apilib_named_api k95_comctl32_named_apis[] =
 static const char k95_comctl32_kinds[] = "ffffffffffffffoffff";
 
 extern "C" void k95sym_LoadAlterBitmap(void) __asm__("_k95_LoadAlterBitmap@12");
-UNIMPL_FUNC(COMDLG32_WantArrows, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(COMDLG32_dwLBSubclass, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(COMDLG32_dwOKSubclass, 4); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_WantArrows(void) __asm__("_k95_WantArrows@16");
+extern "C" void k95sym_dwLBSubclass(void) __asm__("_k95_dwLBSubclass@16");
+extern "C" void k95sym_dwOKSubclass(void) __asm__("_k95_dwOKSubclass@16");
 
 static const apilib_named_api k95_comdlg32_named_apis[] =
 {
 	DECL_API("LoadAlterBitmap", k95sym_LoadAlterBitmap),
-	DECL_API("WantArrows", COMDLG32_WantArrows_stub),
-	DECL_API("dwLBSubclass", COMDLG32_dwLBSubclass_stub),
-	DECL_API("dwOKSubclass", COMDLG32_dwOKSubclass_stub),
+	DECL_API("WantArrows", k95sym_WantArrows),
+	DECL_API("dwLBSubclass", k95sym_dwLBSubclass),
+	DECL_API("dwOKSubclass", k95sym_dwOKSubclass),
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
@@ -1941,6 +1941,30 @@ static const apilib_named_api k95_cfgmgr32_named_apis[] =
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_cfgmgr32_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
+extern "C" void k95sym_DeskSetCurrentScheme(void) __asm__("_k95_DeskSetCurrentScheme@4");
+extern "C" void k95sym_DeskSetCurrentSchemeA(void) __asm__("_k95_DeskSetCurrentSchemeA@4");
+extern "C" void k95sym_DeskSetCurrentSchemeW(void) __asm__("_k95_DeskSetCurrentSchemeW@4");
+extern "C" void k95sym_DisplayClassInstaller(void) __asm__("_k95_DisplayClassInstaller@12");
+extern "C" void k95sym_DllInitialize(void) __asm__("_k95_DllInitialize@12");
+extern "C" void k95sym_DoAdvancedProperties(void) __asm__("_k95_DoAdvancedProperties@16");
+extern "C" void k95sym_InstallScreenSaverA(void) __asm__("_k95_InstallScreenSaverA@16");
+extern "C" void k95sym_InstallScreenSaverW(void) __asm__("_k95_InstallScreenSaverW@16");
+
+static const apilib_named_api k95_desk_cpl_named_apis[] =
+{
+	DECL_API("DeskSetCurrentScheme", k95sym_DeskSetCurrentScheme),
+	DECL_API("DeskSetCurrentSchemeA", k95sym_DeskSetCurrentSchemeA),
+	DECL_API("DeskSetCurrentSchemeW", k95sym_DeskSetCurrentSchemeW),
+	DECL_API("DisplayClassInstaller", k95sym_DisplayClassInstaller),
+	DECL_API("DllInitialize", k95sym_DllInitialize),
+	DECL_API("DoAdvancedProperties", k95sym_DoAdvancedProperties),
+	DECL_API("InstallScreenSaverA", k95sym_InstallScreenSaverA),
+	DECL_API("InstallScreenSaverW", k95sym_InstallScreenSaverW),
+};
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_desk_cpl_kinds[] = "ffffffff";
+
 static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };
 
 /* the tables, terminated by an empty entry; fill_apitable() appends them on Windows 95 */
@@ -1960,6 +1984,7 @@ extern "C" const apilib_api_table k95_api_tables[] =
 	{ "WININET.DLL", k95_wininet_named_apis, sizeof(k95_wininet_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "SETUPAPI.DLL", k95_setupapi_named_apis, sizeof(k95_setupapi_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "CFGMGR32.DLL", k95_cfgmgr32_named_apis, sizeof(k95_cfgmgr32_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
+	{ "DESK.CPL", k95_desk_cpl_named_apis, sizeof(k95_desk_cpl_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ NULL, NULL, 0, NULL, 0 }
 };
 
@@ -1980,13 +2005,14 @@ extern "C" const char* const k95_api_kinds[] =
 	k95_wininet_kinds,
 	k95_setupapi_kinds,
 	k95_cfgmgr32_kinds,
+	k95_desk_cpl_kinds,
 	NULL
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[913];
-apilib_named_api k95_kept_apis[913];
-extern "C" const int k95_kept_apis_size = 913;
+extern "C" apilib_named_api k95_kept_apis[921];
+apilib_named_api k95_kept_apis[921];
+extern "C" const int k95_kept_apis_size = 921;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2178,9 +2204,9 @@ extern "C" const int k95_kept_apis_size = 913;
  *   COMCTL32.InitializeFlatSB: k95/*.c
  *   COMCTL32.UninitializeFlatSB: k95/*.c
  *   COMDLG32.LoadAlterBitmap: k95/*.c
- *   COMDLG32.WantArrows: not implemented on 95
- *   COMDLG32.dwLBSubclass: not implemented on 95
- *   COMDLG32.dwOKSubclass: not implemented on 95
+ *   COMDLG32.WantArrows: k95/*.c
+ *   COMDLG32.dwLBSubclass: k95/*.c
+ *   COMDLG32.dwOKSubclass: k95/*.c
  *   IMM32.ImmAssociateContextEx: k95/*.c
  *   IMM32.ImmDisableIME: k95/*.c
  *   IMM32.ImmGetImeMenuItemsA: k95/*.c
@@ -2680,4 +2706,17 @@ extern "C" const int k95_kept_apis_size = 913;
  *   CFGMGR32.CM_Remove_Unmarked_Children_Ex: left out (not in aux95)
  *   CFGMGR32.CM_Reset_Children_Marks: left out (not in aux95)
  *   CFGMGR32.CM_Reset_Children_Marks_Ex: left out (not in aux95)
+ *   DESK.CPL.DeskSetCurrentScheme: k95/*.c
+ *   DESK.CPL.DeskSetCurrentSchemeA: k95/*.c
+ *   DESK.CPL.DeskSetCurrentSchemeW: k95/*.c
+ *   DESK.CPL.DisplayClassInstaller: k95/*.c
+ *   DESK.CPL.DllCanUnloadNow: left out (no argument count)
+ *   DESK.CPL.DllGetClassObject: left out (no argument count)
+ *   DESK.CPL.DllInitialize: k95/*.c
+ *   DESK.CPL.DllRegisterServer: left out (no argument count)
+ *   DESK.CPL.DllUnregisterServer: left out (no argument count)
+ *   DESK.CPL.DoAdvancedProperties: k95/*.c
+ *   DESK.CPL.InstallGraphicsDriver: left out (no argument count)
+ *   DESK.CPL.InstallScreenSaverA: k95/*.c
+ *   DESK.CPL.InstallScreenSaverW: k95/*.c
  */

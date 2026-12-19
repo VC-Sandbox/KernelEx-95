@@ -28,6 +28,8 @@ static FARPROC k95_lookup(const char* dll, const char* name)
 		{ "DrawMenuBarTemp", (FARPROC) k95_DrawMenuBarTemp },
 		{ "AlignRects", (FARPROC) k95_AlignRects },
 		{ "LoadAlterBitmap", (FARPROC) k95_LoadAlterBitmap },
+		{ "WantArrows", (FARPROC) k95_WantArrows }, { "dwLBSubclass", (FARPROC) k95_dwLBSubclass },
+		{ "dwOKSubclass", (FARPROC) k95_dwOKSubclass },
 		{ "DllInstall", (FARPROC) k95_DllInstall },
 		{ "Control_RunDLLA", (FARPROC) k95_Control_RunDLLA }, { "Control_RunDLLW", (FARPROC) k95_Control_RunDLLW },
 		{ "Control_FillCache_RunDLLA", (FARPROC) k95_Control_FillCache_RunDLLA },
