@@ -447,6 +447,7 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int* count, WCHA
 static void dte_underscore(dte_ctx* c, int x, int y, const WCHAR* str, int offset, const RECT* rect)
 {
 	SIZE size;
+	POINT cp;
 	int px, pend;
 	HPEN pen, old;
 	dte_extent(c, str, offset, &size);
@@ -464,8 +465,11 @@ static void dte_underscore(dte_ctx* c, int x, int y, const WCHAR* str, int offse
 	}
 	pen = CreatePen(PS_SOLID, 1, GetTextColor(c->hdc));
 	old = (HPEN) SelectObject(c->hdc, pen);
-	MoveToEx(c->hdc, px, y, NULL);
+	/* the line moves the DC's current position: put the caller's back (a program's own LineTo or TA_UPDATECP text
+	 * after DrawText must not start at the underline; verify/k98dtxt.c [cp] logs 98's) */
+	MoveToEx(c->hdc, px, y, &cp);
 	LineTo(c->hdc, pend, y);
+	MoveToEx(c->hdc, cp.x, cp.y, NULL);
 	SelectObject(c->hdc, old);
 	DeleteObject(pen);
 }
