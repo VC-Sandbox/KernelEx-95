@@ -15,7 +15,8 @@
  *               lines are expected to differ (documented in WIN95.md, not closed); they record 98's exact pixels.
  *    [drawa]    (round 6, after every older line) DrawCaption flags 000d and 002d again (200x18, 0x77 fill): checksum
  *               of the RGB bytes only, then per row of the first 24 columns the alpha bytes and the RGB pixels
- *               (run-length) - settles where [draw] 002d's checksum differs when left/middle/right are equal
+ *               (run-length), the alpha of every row and the RGB of every row (run-length, whole width) - settles
+ *               where [draw] 002d's checksum differs when left/middle/right are equal
  *    [title]    the probe's own active title bar: left, middle and right pixel (gradient on 98, solid on 95)
  *  The colour depth is printed first: 98 draws no gradient at 256 colours or fewer.
  *    k98capt > k98capt.log
@@ -309,6 +310,14 @@ static void draw_alpha(HWND hwnd)
 		{
 			printf("[drawa] flags %04x arow %d:", flags[i], y);
 			rle24("alpha", bits + y * w, w, 1);
+			printf("\n");
+		}
+		/* RGB of the whole row, run-length: the caption text ("k98capt caption") differs from k98grad's, so its
+		 * pixels (column 21 and on) are not covered by k98grad's rows */
+		for (y = 0; y < h; y++)
+		{
+			printf("[drawa] flags %04x rrow %d:", flags[i], y);
+			rle24("rgb", bits + y * w, w, 0);
 			printf("\n");
 		}
 	}

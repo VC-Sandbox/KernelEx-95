@@ -1194,9 +1194,11 @@ Parameters, read once per process from HKLM\Software\KernelEx\GradientCaptions95
 `UnitMaxHeight`, default 2).
 
 `k98capt [draw]` flags 002d (DC_ICON|DC_GRADIENT, 200x18) still has a different checksum on 95 while its
-left/middle/right pixels and every RGB pixel of `k98grad`'s same case are equal: the difference lies in bytes the
-logs do not show (alpha bytes, most likely, or the icon area); `k98capt` now prints `[drawa]` lines (RGB-only
-checksum, alpha and RGB of the icon columns per row, alpha of every row) for the next 98 and 95 runs.
+left/middle/right pixels and every RGB pixel of `k98grad`'s same case are equal. `k98grad` draws for a window titled
+"k98grad Wg", `k98capt` for "k98capt caption", so the text pixels (column 21 on) are not covered by `k98grad`; uniform
+alpha or RGB differences over rectangles of the icon area and over full-width bands are ruled out by the checksums.
+`k98capt` now prints `[drawa]` lines (RGB-only checksum, alpha and RGB of the icon columns per row, alpha of every
+row, RGB of every row) for the next 98 and 95 runs.
 
 Still solid or flickering: 95 paints solid first and the gradient follows (a short flash on activation, title
 changes and repaints); USER repaints captions without one of the hooked messages where it is not measured on 95 - the
