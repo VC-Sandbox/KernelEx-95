@@ -22,6 +22,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 
 static FILE* g;
@@ -197,7 +198,7 @@ static void t_gdi(void)
 	lp.lp.palNumEntries = 16;
 	for (i = 0 ; i < 16 ; i++)
 	{
-		PALETTEENTRY* e = &lp.lp.palPalEntry[i];
+		PALETTEENTRY* e = (PALETTEENTRY*) ((BYTE*) &lp + offsetof(LOGPALETTE, palPalEntry)) + i;   /* palPalEntry[1]: no UB */
 		e->peRed = (BYTE) (i * 16); e->peGreen = (BYTE) (255 - i * 16); e->peBlue = (BYTE) (i * 5); e->peFlags = 0;
 	}
 	hp = CreatePalette(&lp.lp);
