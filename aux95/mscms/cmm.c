@@ -118,7 +118,7 @@ static BOOL curve_from_tag(CURVE* c, const BYTE* d, DWORD len)
 	if (len >= 12 && be32(d) == 'curv')
 	{
 		DWORD n = be32(d + 8);
-		if (len < 12 + 2 * n)
+		if (n > (len - 12) / 2)                 /* 2 * n can wrap */
 			return FALSE;
 		for (i = 0 ; i <= CURVE_N ; i++)
 		{
@@ -157,8 +157,10 @@ static BOOL curve_from_tag(CURVE* c, const BYTE* d, DWORD len)
 			switch (type)
 			{
 			case 0: y = k95_pow(x, g[0]); break;
-			case 1: y = x >= -g[2] / g[1] ? k95_pow(g[1] * x + g[2], g[0]) : 0; break;
-			case 2: y = x >= -g[2] / g[1] ? k95_pow(g[1] * x + g[2], g[0]) + g[3] : g[3]; break;
+			/* a = 0 would divide by zero (a program may run with x87 exceptions unmasked): the curve is then
+			 * its lower part, as in Little CMS */
+			case 1: y = g[1] != 0 && x >= -g[2] / g[1] ? k95_pow(g[1] * x + g[2], g[0]) : 0; break;
+			case 2: y = g[1] != 0 && x >= -g[2] / g[1] ? k95_pow(g[1] * x + g[2], g[0]) + g[3] : g[3]; break;
 			case 3: y = x >= g[4] ? k95_pow(g[1] * x + g[2], g[0]) : g[3] * x; break;
 			default: y = x >= g[4] ? k95_pow(g[1] * x + g[2], g[0]) + g[5] : g[3] * x + g[6]; break;
 			}
@@ -222,7 +224,6 @@ struct K95XFORM
 	DWORD grid_n;
 	WORD* tab1;                              /* one input channel: 256 points */
 	BYTE* gam3;                              /* gamut answers on the grid */
-	BOOL clipped;                            /* set by eval when a value had to be clipped */
 };
 
 static DWORD space_channels(DWORD s)
@@ -375,7 +376,7 @@ static void lab2xyz(const double* l, double* x)
 	x[2] = d50[2] * lab_finv(fz);
 }
 
-static void stage_eval(K95XFORM* x, const STAGE* s, double* v)
+static void stage_eval(BOOL* clipped, const STAGE* s, double* v)
 {
 	double t[MAXCH], u[MAXCH];
 	DWORD i;
@@ -385,7 +386,7 @@ static void stage_eval(K95XFORM* x, const STAGE* s, double* v)
 		for (i = 0 ; i < s->in ; i++)
 		{
 			if (s->inv && (v[i] < -1.0 / 1024 || v[i] > 1 + 1.0 / 1024))
-				x->clipped = TRUE;
+				*clipped = TRUE;
 			v[i] = curve_eval(s->inv ? s->curves[i]->inv : s->curves[i]->f, v[i]);
 		}
 		break;
@@ -443,20 +444,20 @@ static void stage_eval(K95XFORM* x, const STAGE* s, double* v)
 static void eval(K95XFORM* x, double* v, BYTE* gamut)
 {
 	DWORD i;
-	x->clipped = FALSE;
+	BOOL clipped = FALSE;
 	for (i = 0 ; i < x->nst ; i++)
 	{
 		if (gamut && (int) i == x->gamut_stage && x->has_gamt)
 		{
 			double g[MAXCH];
 			memcpy(g, v, sizeof(g));
-			stage_eval(x, &x->gamt, g);
+			stage_eval(&clipped, &x->gamt, g);
 			*gamut = to8(g[0]);
 		}
-		stage_eval(x, &x->st[i], v);
+		stage_eval(&clipped, &x->st[i], v);
 	}
 	if (gamut && !x->has_gamt)
-		*gamut = x->gray_out ? to8(v[0]) : x->clipped ? 255 : 0;
+		*gamut = x->gray_out ? to8(v[0]) : clipped ? 255 : 0;
 }
 
 /******************************** building a transform ********************************/
@@ -527,11 +528,12 @@ static BOOL lut_stage(K95XFORM* x, STAGE* s, const K95PROF* p, DWORD sig, BOOL p
 		s->nin_tab = s->nout_tab = 256;
 		n = 48;
 	}
-	if (s->nin_tab < 2 || s->nout_tab < 2)
+	if (s->nin_tab < 2 || s->nout_tab < 2 || (pcs_in && s->in != 3) || (pcs_out && s->out != 3))
 		return FALSE;
 	for (pts = 1, i = 0 ; i < s->in ; i++)
-		pts *= s->grid;
-	if (pts > 0x1000000 || len < n + (s->in * s->nin_tab + pts * s->out + s->out * s->nout_tab) * (s->lut16 ? 2 : 1))
+		if ((pts *= s->grid) > 0x1000000)       /* checked each step: 255^8 wraps a DWORD */
+			return FALSE;
+	if (len < n + (s->in * s->nin_tab + pts * s->out + s->out * s->nout_tab) * (s->lut16 ? 2 : 1))
 		return FALSE;
 	if (!(d = keep(x, d, len)))
 		return FALSE;
@@ -1032,17 +1034,28 @@ static BOOL make_grid(K95XFORM* x)
 {
 	DWORD g = x->in_ch == 3 ? 33 : x->in_ch == 4 ? 9 : 256, pts = 1, i, k, o;
 	double v[MAXCH];
+	WORD* grid;
+	BYTE* gam;
+	/* made once under the lock and published complete: other threads may translate with this transform */
+	k95_lock();
 	if (x->grid3)
+	{
+		k95_unlock();
 		return TRUE;
+	}
 	for (i = 0 ; i < x->in_ch ; i++)
 		pts *= g;
 	if (x->in_ch == 1)
 		pts = 256;
-	x->grid_n = g;
-	x->grid3 = (WORD*) k95_alloc(pts * x->out_ch * sizeof(WORD));
-	x->gam3 = (BYTE*) k95_alloc(pts);
-	if (!x->grid3 || !x->gam3)
+	grid = (WORD*) k95_alloc(pts * x->out_ch * sizeof(WORD));
+	gam = (BYTE*) k95_alloc(pts);
+	if (!grid || !gam)
+	{
+		k95_free(grid);
+		k95_free(gam);
+		k95_unlock();
 		return FALSE;
+	}
 	for (k = 0 ; k < pts ; k++)
 	{
 		DWORD r = k;
@@ -1052,7 +1065,7 @@ static BOOL make_grid(K95XFORM* x)
 			v[i] = (double) (r % g) / (g - 1);
 			r /= g;
 		}
-		eval(x, v, x->gam3 + k);
+		eval(x, v, gam + k);
 		if (x->out_space == 'XYZ ' || x->out_space == 'Lab ')
 		{
 			double e[3];
@@ -1060,8 +1073,12 @@ static BOOL make_grid(K95XFORM* x)
 			memcpy(v, e, sizeof(e));
 		}
 		for (o = 0 ; o < x->out_ch ; o++)
-			x->grid3[k * x->out_ch + o] = to16(v[o]);
+			grid[k * x->out_ch + o] = to16(v[o]);
 	}
+	x->grid_n = g;
+	x->gam3 = gam;
+	x->grid3 = grid;
+	k95_unlock();
 	return TRUE;
 }
 
@@ -1159,6 +1176,7 @@ BOOL k95_cmm_bits(K95XFORM* x, const void* src, BMFORMAT sf, DWORD w, DWORD h, D
                   PBMCALLBACKFN cb, LPARAM lp, BOOL check)
 {
 	DWORD sb, sch, db = 0, dch = 0, xx, y;
+	unsigned long long sext, dext;
 	WORD in[MAXCH], out[MAXCH];
 	BYTE gam;
 	sb = fmt_info(sf, &sch);
@@ -1183,7 +1201,10 @@ BOOL k95_cmm_bits(K95XFORM* x, const void* src, BMFORMAT sf, DWORD w, DWORD h, D
 		ss = (w * sb + 3) & ~3;
 	if (!ds)
 		ds = check ? w : (w * db + 3) & ~3;
-	if (IsBadReadPtr(src, ss * (h ? h - 1 : 0) + w * sb) || IsBadWritePtr(dst, ds * (h ? h - 1 : 0) + w * (check ? 1 : db)))
+	sext = (unsigned long long) ss * (h ? h - 1 : 0) + (unsigned long long) w * sb;
+	dext = (unsigned long long) ds * (h ? h - 1 : 0) + (unsigned long long) w * (check ? 1 : db);
+	if (sext > 0x7fffffff || dext > 0x7fffffff || (unsigned long long) w * sb > 0x7fffffff
+	    || IsBadReadPtr(src, (UINT) sext) || IsBadWritePtr(dst, (UINT) dext))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;

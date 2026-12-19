@@ -1139,6 +1139,14 @@ so wine gives the same answers as 98 for everything but devices (below).
   sampled RenderTable from the B2A table of the intent - measured: no fallback, a matrix/TRC RGB profile is
   ERROR_INVALID_PROFILE), GetPS2ColorRenderingIntent (a ps2i tag, else ERROR_TAG_NOT_PRESENT); a profile's own
   ps2s/psd0..3 tags are passed on. 98 SE's text differs; a size query is TRUE with the exact size (98: an upper bound).
+- Hostile input (review of ICM2): every profile length, table count and tag size is checked without wrap-around
+  (curv point counts, lut8/lut16 grid points checked per input channel - 255^8 wraps a DWORD -, the PCS side of a
+  LUT must have three channels, GetColorProfileElementTag indexes), as are caller sizes (colour counts,
+  profile lists, bitmap extents - stride times height - in 64 bits before IsBadRead/WritePtr); a parametric curve
+  with a = 0 takes its lower part instead of dividing by zero (programs may run with x87 exceptions unmasked).
+  Threads: a transform may be used by several threads at once (the bitmap grid is built once under the lock and
+  published complete, the clipped flag of the gamut answer is per call); handles are looked up under the lock.
+  Closing a handle while another thread still uses it is the caller's error, as with any Win32 handle.
 - The rest with 98's answers: named colour functions (ERROR 2302 for profiles that are not named; ncl2 read for
   named ones), InternalGet/SetDeviceConfig (20 argument bytes; ERROR_INVALID_PARAMETER), GenerateCopyFilePaths (FALSE,
   last error left), SpoolerCopyFileEvent (TRUE).

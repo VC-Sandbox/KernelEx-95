@@ -406,14 +406,25 @@ K95API("ICMUI", BOOL, SetupColorMatchingA, 4, (PCOLORMATCHSETUPA cms))
 	return setup(&s);
 }
 
-/* the W structure's strings as A ones for the dialog; the answers go back into the W buffers */
+/* the W structure's strings as A ones for the dialog; the answers go back into the W buffers. A profile buffer
+ * is only read when its CMS_SET... flag says it holds a name (otherwise it is an output buffer that may hold
+ * anything, without a terminating zero) */
 static char* w2a(LPCWSTR w, char* buf)
 {
+	buf[0] = 0;
 	if (!w)
 		return NULL;
 	if (!WideCharToMultiByte(CP_ACP, 0, w, -1, buf, MAX_PATH, NULL, NULL))
 		buf[0] = 0;
 	return buf;
+}
+
+static char* w2a_if(LPCWSTR w, char* buf, BOOL given)
+{
+	buf[0] = 0;
+	if (!w)
+		return NULL;
+	return given ? w2a(w, buf) : buf;
 }
 
 K95API("ICMUI", BOOL, SetupColorMatchingW, 4, (PCOLORMATCHSETUPW cms))
@@ -437,11 +448,11 @@ K95API("ICMUI", BOOL, SetupColorMatchingW, 4, (PCOLORMATCHSETUPW cms))
 		s.a.pPrinterName = w2a(cms->pPrinterName, prn);
 		s.a.dwRenderIntent = cms->dwRenderIntent;
 		s.a.dwProofingIntent = cms->dwProofingIntent;
-		s.a.pMonitorProfile = w2a(cms->pMonitorProfile, mon);
+		s.a.pMonitorProfile = w2a_if(cms->pMonitorProfile, mon, cms->dwFlags & CMS_SETMONITORPROFILE);
 		s.a.ccMonitorProfile = cms->ccMonitorProfile;
-		s.a.pPrinterProfile = w2a(cms->pPrinterProfile, pr);
+		s.a.pPrinterProfile = w2a_if(cms->pPrinterProfile, pr, cms->dwFlags & CMS_SETPRINTERPROFILE);
 		s.a.ccPrinterProfile = cms->ccPrinterProfile;
-		s.a.pTargetProfile = w2a(cms->pTargetProfile, tg);
+		s.a.pTargetProfile = w2a_if(cms->pTargetProfile, tg, cms->dwFlags & CMS_SETTARGETPROFILE);
 		s.a.ccTargetProfile = cms->ccTargetProfile;
 		s.a.lpfnHook = cms->lpfnHook;
 		s.a.lParam = cms->lParam;

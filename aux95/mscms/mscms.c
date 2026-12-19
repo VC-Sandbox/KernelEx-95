@@ -620,7 +620,7 @@ X95 BOOL WINAPI x95_GetColorProfileElementTag(HPROFILE h, DWORD index, PTAGTYPE 
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	if (132 + 12 * index > p->size)
+	if (index > (p->size - 132) / 12)          /* 12 * index can wrap */
 	{
 		SetLastError(ERROR_INVALID_PROFILE);
 		return FALSE;
@@ -1187,7 +1187,8 @@ X95 HTRANSFORM WINAPI x95_CreateMultiProfileTransform(PHPROFILE list, DWORD n, P
 	DWORD i;
 	HTRANSFORM x;
 	/* measured: a colour matching module other than the default one is refused (none is registered on 98 SE) */
-	if (!list || !n || !intents || !ni || ni > n || cmm != INDEX_DONT_CARE || IsBadReadPtr(list, n * sizeof(HPROFILE))
+	if (!list || !n || n > 0x0fffffff || !intents || !ni || ni > n || cmm != INDEX_DONT_CARE
+	    || IsBadReadPtr(list, n * sizeof(HPROFILE))
 	    || IsBadReadPtr(intents, ni * sizeof(DWORD)))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
@@ -1222,7 +1223,8 @@ X95 BOOL WINAPI x95_TranslateColors(HTRANSFORM h, PCOLOR in, DWORD n, COLORTYPE 
 	if (!x)
 		return FALSE;
 	/* measured: the colour types are not looked at, the transform's own spaces are used */
-	if (!in || !out || !n || IsBadReadPtr(in, n * sizeof(COLOR)) || IsBadWritePtr(out, n * sizeof(COLOR)))
+	if (!in || !out || !n || n > 0x0fffffff || IsBadReadPtr(in, n * sizeof(COLOR))
+	    || IsBadWritePtr(out, n * sizeof(COLOR)))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -1235,7 +1237,7 @@ X95 BOOL WINAPI x95_CheckColors(HTRANSFORM h, PCOLOR in, DWORD n, COLORTYPE ti, 
 	K95XFORM* x = (K95XFORM*) k95_handle_get(h, K95H_TRANSFORM);
 	if (!x)
 		return FALSE;
-	if (!in || !result || !n || IsBadReadPtr(in, n * sizeof(COLOR)) || IsBadWritePtr(result, n))
+	if (!in || !result || !n || n > 0x0fffffff || IsBadReadPtr(in, n * sizeof(COLOR)) || IsBadWritePtr(result, n))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -1292,7 +1294,7 @@ X95 BOOL WINAPI x95_CreateDeviceLinkProfile(PHPROFILE list, DWORD n, PDWORD inte
 	K95XFORM* x;
 	DWORD i, err = 0, size;
 	BYTE* d;
-	if (!list || n < 2 || !intents || !ni || ni > n || cmm != INDEX_DONT_CARE || !out
+	if (!list || n < 2 || n > 0x0fffffff || !intents || !ni || ni > n || cmm != INDEX_DONT_CARE || !out
 	    || IsBadReadPtr(list, n * sizeof(HPROFILE)) || IsBadWritePtr(out, sizeof(*out)))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);

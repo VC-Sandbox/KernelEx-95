@@ -94,7 +94,7 @@ static BOOL curve_samples(const K95PROF* p, DWORD sig, WORD* t)
 	if (!d || len < 12 || be32(d) != 'curv')
 		return FALSE;
 	n = be32(d + 8);
-	if (len < 12 + 2 * n)
+	if (n > (len - 12) / 2)                     /* 2 * n can wrap */
 		return FALSE;
 	for (i = 0 ; i < 256 ; i++)
 	{
@@ -270,9 +270,17 @@ static BOOL csa(HPROFILE h, K95PROF* p, DWORD intent, DWORD type, PSOUT* o)
 static const BYTE* xyz_profile(DWORD* n)
 {
 	static BYTE d[132 + 9 * 12 + 4 * 20 + 5 * 12];
+	static DWORD size;
 	static const DWORD sigs[9] = { 'rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC', 'wtpt', 'desc', 'cprt' };
 	DWORD i, off = 132 + 9 * 12;
-	memset(d, 0, sizeof(d));
+	/* built once under the lock: another thread may be reading it */
+	k95_lock();
+	if (size)
+	{
+		k95_unlock();
+		*n = size;
+		return d;
+	}
 	put32(d + 4, 'K95X');
 	put32(d + 8, 0x02100000);
 	put32(d + 12, 'mntr');
@@ -303,6 +311,8 @@ static const BYTE* xyz_profile(DWORD* n)
 		off += len;
 	}
 	put32(d, off);
+	size = off;
+	k95_unlock();
 	*n = off;
 	return d;
 }

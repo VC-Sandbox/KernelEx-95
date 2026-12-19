@@ -755,8 +755,8 @@ static char* device_list(const char* device, int* kind, char* where, DWORD* err)
 		RegCloseKey(k);
 		return NULL;
 	}
-	if (n)
-		RegQueryValueExA(k, value, NULL, &type, (BYTE*) list, &n);
+	if (n && RegQueryValueExA(k, value, NULL, &type, (BYTE*) list, &n))
+		n = 0;                               /* changed in between (n may now be larger than the buffer) */
 	RegCloseKey(k);
 	list[n] = list[n + 1] = 0;
 	if (n && type == REG_SZ)
