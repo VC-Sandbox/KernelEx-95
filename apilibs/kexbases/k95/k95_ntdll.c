@@ -44,3 +44,16 @@ K95API("NTDLL", LONG, NtCreateFile, 44, (PHANDLE FileHandle, ULONG DesiredAccess
 {
 	return K95_STATUS_NOT_IMPLEMENTED;
 }
+
+/* NTDLLWDM: two of 98's NTDLL services that call NTKERN (int 2Eh); 98's CFGMGR32 imports the first. Argument counts
+ * from 98 SE's exports (ret 4, ret 8). Windows 95 has no NTKERN: STATUS_NOT_IMPLEMENTED, as the services above
+ * (reasoned; verify/k98k32i.c prints 98's answers for bogus arguments). */
+K95API("NTDLL", LONG, IoUnregisterDeviceInterface, 4, (PVOID SymbolicLinkName))
+{
+	return K95_STATUS_NOT_IMPLEMENTED;
+}
+
+K95API("NTDLL", LONG, NtGetDevnodeFromFileHandle, 8, (HANDLE FileHandle, PVOID Devnode))
+{
+	return K95_STATUS_NOT_IMPLEMENTED;
+}

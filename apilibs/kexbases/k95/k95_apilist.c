@@ -30,12 +30,15 @@ extern "C" void k95sym_InterlockedExchangeAdd(void) __asm__("_InterlockedExchang
 extern "C" void k95sym_IsDebuggerPresent(void) __asm__("_IsDebuggerPresent@0");
 extern "C" void k95sym_IsSystemResumeAutomatic(void) __asm__("_IsSystemResumeAutomatic@0");
 extern "C" void k95sym_IsValidCodePage(void) __asm__("_k95_IsValidCodePage@4");
+extern "C" void k95sym_K32_NtCreateFile(void) __asm__("_k95_K32_NtCreateFile@44");
 extern "C" void k95sym_K32_RtlNtStatusToDosError(void) __asm__("_K32_RtlNtStatusToDosError@4");
 extern "C" void k95sym_OpenWaitableTimerA(void) __asm__("_OpenWaitableTimerA@12");
 UNIMPL_FUNC(KERNEL32_ReadDirectoryChangesW, 0x08); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_ReadFileScatter, 0x05); /* as on Windows 98 */
+extern "C" void k95sym_RegisterSysMsgHandler(void) __asm__("_k95_RegisterSysMsgHandler@20");
 extern "C" void k95sym_RequestDeviceWakeup(void) __asm__("_k95_RequestDeviceWakeup@4");
 extern "C" void k95sym_RequestWakeupLatency(void) __asm__("_RequestWakeupLatency@4");
+extern "C" void k95sym_ResetNLSUserInfoCache(void) __asm__("_k95_ResetNLSUserInfoCache@0");
 extern "C" void k95sym_ResetWriteWatch(void) __asm__("_k95_ResetWriteWatch@8");
 extern "C" void k95sym_SetCalendarInfoA(void) __asm__("_k95_SetCalendarInfoA@16");
 UNIMPL_FUNC(KERNEL32_SetCriticalSectionSpinCount, 0x02); /* as on Windows 98 */
@@ -47,6 +50,7 @@ UNIMPL_FUNC(KERNEL32_SetThreadIdealProcessor, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_SetThreadPriorityBoost, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetWaitableTimer(void) __asm__("_SetWaitableTimer@24");
 UNIMPL_FUNC(KERNEL32_SignalObjectAndWait, 0x14); /* as on Windows 98 */
+extern "C" void k95sym_SignalSysMsgHandlers(void) __asm__("_k95_SignalSysMsgHandlers@16");
 UNIMPL_FUNC(KERNEL32_SwitchToFiber, 1); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(KERNEL32_SwitchToThread, 0x00); /* as on Windows 98 */
 extern "C" void k95sym_VirtualAlloc(void) __asm__("_k95_VirtualAlloc@16");
@@ -85,12 +89,15 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("IsDebuggerPresent", k95sym_IsDebuggerPresent),
 	DECL_API("IsSystemResumeAutomatic", k95sym_IsSystemResumeAutomatic),
 	DECL_API("IsValidCodePage", k95sym_IsValidCodePage),
+	DECL_API("K32_NtCreateFile", k95sym_K32_NtCreateFile),
 	DECL_API("K32_RtlNtStatusToDosError", k95sym_K32_RtlNtStatusToDosError),
 	DECL_API("OpenWaitableTimerA", k95sym_OpenWaitableTimerA),
 	DECL_API("ReadDirectoryChangesW", KERNEL32_ReadDirectoryChangesW_stub),
 	DECL_API("ReadFileScatter", KERNEL32_ReadFileScatter_stub),
+	DECL_API("RegisterSysMsgHandler", k95sym_RegisterSysMsgHandler),
 	DECL_API("RequestDeviceWakeup", k95sym_RequestDeviceWakeup),
 	DECL_API("RequestWakeupLatency", k95sym_RequestWakeupLatency),
+	DECL_API("ResetNLSUserInfoCache", k95sym_ResetNLSUserInfoCache),
 	DECL_API("ResetWriteWatch", k95sym_ResetWriteWatch),
 	DECL_API("SetCalendarInfoA", k95sym_SetCalendarInfoA),
 	DECL_API("SetCriticalSectionSpinCount", KERNEL32_SetCriticalSectionSpinCount_stub),
@@ -102,6 +109,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("SetThreadPriorityBoost", KERNEL32_SetThreadPriorityBoost_stub),
 	DECL_API("SetWaitableTimer", k95sym_SetWaitableTimer),
 	DECL_API("SignalObjectAndWait", KERNEL32_SignalObjectAndWait_stub),
+	DECL_API("SignalSysMsgHandlers", k95sym_SignalSysMsgHandlers),
 	DECL_API("SwitchToFiber", KERNEL32_SwitchToFiber_stub),
 	DECL_API("SwitchToThread", KERNEL32_SwitchToThread_stub),
 	DECL_API("VirtualAlloc", k95sym_VirtualAlloc),
@@ -113,7 +121,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_kernel32_kinds[] = "ffffffsfffooooffffffffffffofffffffffffffffffffoosfss";
+static const char k95_kernel32_kinds[] = "ffffffsfffooooffffffffffffofffffffffffffffffffffffoosfss";
 
 extern "C" void k95sym_AlignRects(void) __asm__("_k95_AlignRects@16");
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -977,7 +985,9 @@ static const apilib_named_api k95_shlwapi_named_apis[] =
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_shlwapi_kinds[] = "ffffffffffffffoooooooffooooffoffffffooffffoooffffffoffoooooooooooffffffffffffffffffffofffffffofffffffffffffffffffffffffffoffffffoffoffofffffffffffffffffffffffffffffffffffff";
 
+extern "C" void k95sym_IoUnregisterDeviceInterface(void) __asm__("_k95_IoUnregisterDeviceInterface@4");
 extern "C" void k95sym_NtCreateFile(void) __asm__("_k95_NtCreateFile@44");
+extern "C" void k95sym_NtGetDevnodeFromFileHandle(void) __asm__("_k95_NtGetDevnodeFromFileHandle@8");
 extern "C" void k95sym_NtInitiatePowerAction(void) __asm__("_k95_NtInitiatePowerAction@16");
 extern "C" void k95sym_NtPowerInformation(void) __asm__("_k95_NtPowerInformation@20");
 extern "C" void k95sym_NtRequestWakeupLatency(void) __asm__("_k95_NtRequestWakeupLatency@4");
@@ -986,7 +996,9 @@ extern "C" void k95sym_RtlNtStatusToDosError(void) __asm__("_k95_RtlNtStatusToDo
 
 static const apilib_named_api k95_ntdll_named_apis[] =
 {
+	DECL_API("IoUnregisterDeviceInterface", k95sym_IoUnregisterDeviceInterface),
 	DECL_API("NtCreateFile", k95sym_NtCreateFile),
+	DECL_API("NtGetDevnodeFromFileHandle", k95sym_NtGetDevnodeFromFileHandle),
 	DECL_API("NtInitiatePowerAction", k95sym_NtInitiatePowerAction),
 	DECL_API("NtPowerInformation", k95sym_NtPowerInformation),
 	DECL_API("NtRequestWakeupLatency", k95sym_NtRequestWakeupLatency),
@@ -995,7 +1007,7 @@ static const apilib_named_api k95_ntdll_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_ntdll_kinds[] = "ffffff";
+static const char k95_ntdll_kinds[] = "ffffffff";
 
 UNIMPL_FUNC(WININET_CreateUrlCacheContainerA, 8); /* real on Windows 98 - not implemented on 95 */
 UNIMPL_FUNC(WININET_CreateUrlCacheContainerW, 8); /* real on Windows 98 - not implemented on 95 */
@@ -1946,9 +1958,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[894];
-apilib_named_api k95_kept_apis[894];
-extern "C" const int k95_kept_apis_size = 894;
+extern "C" apilib_named_api k95_kept_apis[900];
+apilib_named_api k95_kept_apis[900];
+extern "C" const int k95_kept_apis_size = 900;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -1976,19 +1988,19 @@ extern "C" const int k95_kept_apis_size = 894;
  *   KERNEL32.IsDebuggerPresent: k95imp.c
  *   KERNEL32.IsSystemResumeAutomatic: k95imp.c
  *   KERNEL32.IsValidCodePage: k95/*.c
- *   KERNEL32.K32_NtCreateFile: left out (no argument count)
+ *   KERNEL32.K32_NtCreateFile: k95/*.c
  *   KERNEL32.K32_RtlNtStatusToDosError: k95imp.c
  *   KERNEL32.OpenWaitableTimerA: k95imp.c
- *   KERNEL32.RegisterSysMsgHandler: left out (no argument count)
+ *   KERNEL32.RegisterSysMsgHandler: k95/*.c
  *   KERNEL32.RequestDeviceWakeup: k95/*.c
  *   KERNEL32.RequestWakeupLatency: k95imp.c
- *   KERNEL32.ResetNLSUserInfoCache: left out (no argument count)
+ *   KERNEL32.ResetNLSUserInfoCache: k95/*.c
  *   KERNEL32.ResetWriteWatch: k95/*.c
  *   KERNEL32.SetCalendarInfoA: k95/*.c
  *   KERNEL32.SetMessageWaitingIndicator: k95/*.c
  *   KERNEL32.SetThreadExecutionState: k95imp.c
  *   KERNEL32.SetWaitableTimer: k95imp.c
- *   KERNEL32.SignalSysMsgHandlers: left out (no argument count)
+ *   KERNEL32.SignalSysMsgHandlers: k95/*.c
  *   KERNEL32.SwitchToFiber: not implemented on 95
  *   KERNEL32.VirtualAlloc: k95/*.c
  *   KERNEL32.VirtualFree: k95/*.c
@@ -2318,9 +2330,9 @@ extern "C" const int k95_kept_apis_size = 894;
  *   SHLWAPI.wnsprintfW: k95/*.c
  *   SHLWAPI.wvnsprintfA: k95/*.c
  *   SHLWAPI.wvnsprintfW: k95/*.c
- *   NTDLL.IoUnregisterDeviceInterface: left out (no argument count)
+ *   NTDLL.IoUnregisterDeviceInterface: k95/*.c
  *   NTDLL.NtCreateFile: k95/*.c
- *   NTDLL.NtGetDevnodeFromFileHandle: left out (no argument count)
+ *   NTDLL.NtGetDevnodeFromFileHandle: k95/*.c
  *   NTDLL.NtInitiatePowerAction: k95/*.c
  *   NTDLL.NtPowerInformation: k95/*.c
  *   NTDLL.NtRequestWakeupLatency: k95/*.c

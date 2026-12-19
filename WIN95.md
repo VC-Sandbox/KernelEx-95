@@ -67,6 +67,17 @@ and `Control_FillCache_RunDLLA/W` stayed failing stubs on 95 although `k95_shell
 RUNDLL_PAIR macro): they are now written out one by one, and `tools/k95gen.py` stops with an error when a file has a
 K95API it cannot read. One function may serve several DLLs (`K95API("SHELL32|COMCTL32", ..., DllInstall, ...)`).
 
+Names the import libraries give no argument count for are left out by the generator (listed in the generated file).
+Six of them are internal exports other Windows 98 modules import, so such a module did not load on 95: KERNEL32's
+K32_NtCreateFile (98's NTDLL), RegisterSysMsgHandler, SignalSysMsgHandlers and ResetNLSUserInfoCache (98's MPRSERV),
+NTDLL's IoUnregisterDeviceInterface (98's CFGMGR32) and NtGetDevnodeFromFileHandle. They are now K95API functions
+with Windows 98 SE's argument counts (11, 5, 4, 0, 1, 2 - the "ret N" of 98's exports; `k95_k32int.c`,
+`k95_ntdll.c`). Their answers are reasoned, not measured: the NTKERN calls give STATUS_NOT_IMPLEMENTED (Windows 95
+has no NTKERN), the message-handler functions FALSE with ERROR_CALL_NOT_IMPLEMENTED, ResetNLSUserInfoCache 0.
+`verify/k98k32i.c` calls each with bogus arguments in a child process; its 98 SE log decides. USER32's
+GetMouseMovePoints, HasSystemSleepStarted, UserIsSystemResumeAutomatic, UserSetDeviceHoldState, UserTickleTimer and
+RASAPI32's RnaConfigureServer are still left out.
+
 These tables are only added on Windows 95; Windows 98/ME never see them. Core merges every table an API library
 gives for a module (it used to stop at the first one).
 
