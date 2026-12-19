@@ -564,8 +564,11 @@ conversion in the layout) and drawn and measured with ExtTextOutA_new and GetTex
 W text with ExtTextOutW_new and GetTextExtentPoint32W (95's GetTextExtentExPointW is a stub and is not used), and in
 a raster font of ANSI_CHARSET as the bytes 98's 1252 gives (98 draws U+20AC in MS Sans Serif as the font's glyph 80h,
 `k98euro` "W own"; 95 draws its default character). TabbedTextOutA and GetTabbedTextExtentA lay out a string the euro
-conversion applies to with Wine's TabbedTextOut algorithm (negative stops right-align) and leave every other call to
-95. Switch: `HKLM\Software\KernelEx`, DWORD `K95DrawText` = 0 turns KernelEx's DrawText off (read once per process;
+conversion applies to with 98 SE's measured TabbedTextOut rules (k98dtxt [tab], round 5: each tab on its own to the
+first stop beyond the position; a negative stop right-aligns the text after it only when that text fits before the
+stop, else the next stop counts; past the last stop and without stops the default tab width of 95's own
+TabbedTextOutA for the font, which equals 98's - Arial at 13 pixels 56, not 8 * tmAveCharWidth = 48) and leave every
+other call to 95. Replayed with 98's Arial and Courier New widths, all 80 [tab] lines of those fonts match 98 SE. Switch: `HKLM\Software\KernelEx`, DWORD `K95DrawText` = 0 turns KernelEx's DrawText off (read once per process;
 DrawTextA/ExA are then 95's own, DrawTextW/ExW MSLU's); it is off as well on a double-byte ANSI code page, where a
 Far East USER breaks lines between double-byte characters, which this layout does not. Windows 98/ME: unchanged
 (95 tables only; `k95_text_api` answers NULL there). Not covered: text that Windows 95 draws itself - static
@@ -597,8 +600,9 @@ underline (a MoveToEx/LineTo); KernelEx's DrawText puts the caller's position ba
 TA_UPDATECP text does not start at the underline (review of round 4; reasoned, not measured - k98dtxt [cp] logs 98's
 position after DrawText of prefixed strings). The probe's DrawTextA/W calls with a NULL string run in child processes
 (`k98dtxt -c`), so a fault in USER costs one line, not the run.
-`tools/tabtest.c` holds the TabbedTextOut layout against Wine's TabbedTextOutW/GetTabbedTextExtentW: 0 of 180 cases
-(6 strings with tabs and the euro, 5 stop sets, 2 origins, 3 fonts; extents and pixels) differ.
+`tools/tabtest.c` holds the TabbedTextOut layout against Wine's TabbedTextOutW/GetTabbedTextExtentW (round 4: 0 of 180
+cases differed; since round 5 the layout follows 98 SE where Wine differs - consecutive tabs, a negative stop the text
+does not fit, the default tab width - so those cases now differ from Wine by design).
 
 Parity run s98r2 vs u95c (reviewed in round 4): k98euro's MS Sans Serif line "euro missing (W =unassigned, A 80h
 =euro)" on 95 is that font file: 95's SSERIFE.FON has dfDefaultChar 80h (read from both disks for k98uspk, see

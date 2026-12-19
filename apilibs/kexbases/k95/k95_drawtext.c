@@ -143,6 +143,20 @@ K95API("USER32", int, DrawTextA, 20, (HDC hDC, LPCSTR lpString, int nCount, LPRE
 	return dte_DrawTextExA(&k95_dtgdi, hDC, (LPSTR) lpString, nCount, lpRect, uFormat, &d);
 }
 
+/* the default tab width of 95's own TabbedTextOutA for the DC's font (k98dtxt [tab]: 95's and 98 SE's are the same
+ * for every font, and not 8 * tmAveCharWidth: Arial at 13 pixels 56, not 48): what 95 measures for "\tA" less the
+ * 'A' (0: not known) */
+static int native_deftab(HDC hdc)
+{
+	SIZE s;
+	DWORD e = GetLastError(), r = GetTabbedTextExtentA(hdc, "\tA", 2, 0, NULL);
+	int t = 0;
+	if (r && GetTextExtentPoint32A(hdc, "A", 1, &s))
+		t = (int) LOWORD(r) - s.cx;
+	SetLastError(e);
+	return t > 0 ? t : 0;
+}
+
 /* TabbedTextOutA/GetTabbedTextExtentA: a string the euro conversion applies to is laid out by dte_tabbed with the
  * converted W text; any other goes to 95's own */
 K95API("USER32", LONG, TabbedTextOutA, 32, (HDC hDC, int X, int Y, LPCSTR lpString, int nCount, int nTabPositions,
@@ -153,7 +167,8 @@ K95API("USER32", LONG, TabbedTextOutA, 32, (HDC hDC, int X, int Y, LPCSTR lpStri
 	LONG r;
 	if (!w)
 		return TabbedTextOutA(hDC, X, Y, lpString, nCount, nTabPositions, lpnTabStopPositions, nTabOrigin);
-	r = dte_tabbed(hDC, X, Y, w, nCount, nTabPositions, lpnTabStopPositions, nTabOrigin, ExtTextOutW_new);
+	r = dte_tabbed(hDC, X, Y, w, nCount, nTabPositions, lpnTabStopPositions, nTabOrigin, ExtTextOutW_new,
+		native_deftab(hDC));
 	if (w != buf)
 		HeapFree(GetProcessHeap(), 0, w);
 	return r;
@@ -167,7 +182,7 @@ K95API("USER32", DWORD, GetTabbedTextExtentA, 20, (HDC hDC, LPCSTR lpString, int
 	DWORD r;
 	if (!w)
 		return GetTabbedTextExtentA(hDC, lpString, nCount, nTabPositions, lpnTabStopPositions);
-	r = (DWORD) dte_tabbed(hDC, 0, 0, w, nCount, nTabPositions, lpnTabStopPositions, 0, NULL);
+	r = (DWORD) dte_tabbed(hDC, 0, 0, w, nCount, nTabPositions, lpnTabStopPositions, 0, NULL, native_deftab(hDC));
 	if (w != buf)
 		HeapFree(GetProcessHeap(), 0, w);
 	return r;

@@ -4,6 +4,8 @@
  *  stops of verify/k98dtxt.c [tab] (W text, euro included; no stops, one stop, three stops, a negative stop, one
  *  negative stop, tab origin 0 and 10) in Arial, Courier New and MS Sans Serif: returned extents and pixels.
  *    wine tabtest.exe        (prints each difference and "tabbed: N of M differ")
+ *  Since parity round 5 dte_tabbed follows 98 SE's measured layout (consecutive tabs one by one, a negative stop
+ *  only when the text fits), where Wine's differs: such differences are expected.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o tabtest.exe tabtest.c -luser32 -lgdi32
  */
 #pragma GCC diagnostic ignored "-Wunused-function"
@@ -53,10 +55,10 @@ int main(void)
 					a = TabbedTextOutW(dc, 4 + org, 4, ts[i], n, stops[k].n, (int*) stops[k].p, org);
 					ha = hashbm(bm);
 					FillRect(dc, &rc, (HBRUSH) GetStockObject(WHITE_BRUSH));
-					b = dte_tabbed(dc, 4 + org, 4, ts[i], n, stops[k].n, stops[k].p, org, ExtTextOutW);
+					b = dte_tabbed(dc, 4 + org, 4, ts[i], n, stops[k].n, stops[k].p, org, ExtTextOutW, 0);
 					hb = hashbm(bm);
 					ea = GetTabbedTextExtentW(dc, ts[i], n, stops[k].n, (int*) stops[k].p);
-					eb = (DWORD) dte_tabbed(dc, 0, 0, ts[i], n, stops[k].n, stops[k].p, 0, NULL);
+					eb = (DWORD) dte_tabbed(dc, 0, 0, ts[i], n, stops[k].n, stops[k].p, 0, NULL, 0);
 					tot++;
 					if (a != b || ha != hb || ea != eb) {
 						bad++;

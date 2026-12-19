@@ -1027,11 +1027,15 @@ static void dte_tabparams(UINT* flags, DRAWTEXTPARAMS* d)
 	}
 }
 
-/* ---- TabbedTextOut of W text (Wine's TEXT_TabbedTextOut algorithm) ----
- * Tabs to the given stops (one stop: every multiple of it; none: every 8 average character widths) from org; a
- * negative stop right-aligns the text after it. Returns MAKELONG(width, height). draw: ExtTextOutW or the like; NULL only measures (GetTabbedTextExtent). */
+/* ---- TabbedTextOut of W text (Wine's TEXT_TabbedTextOut brought to 98 SE's measured rules) ----
+ * Tabs to the given stops (one stop: every multiple of it; none: every deftab units, 0: 8 average character widths)
+ * from org; a negative stop right-aligns the text after it. 98 SE (verify/k98dtxt.c [tab], log s98r3) takes each tab
+ * on its own: the first stop beyond the current position; a negative stop only when the text after it fits between
+ * the position and the stop (else the next stop); past the last stop the next multiple of the default tab width
+ * (not of the last stop). Returns MAKELONG(width, height). draw: ExtTextOutW or the like; NULL only measures
+ * (GetTabbedTextExtent). */
 static LONG dte_tabbed(HDC hdc, int x, int y, LPCWSTR s, int count, int nstops, const INT* stops, int org,
-	BOOL (WINAPI* draw)(HDC, int, int, UINT, const RECT*, LPCWSTR, UINT, const INT*))
+	BOOL (WINAPI* draw)(HDC, int, int, UINT, const RECT*, LPCWSTR, UINT, const INT*), int deftab)
 {
 	TEXTMETRICA tm;
 	SIZE ext;
@@ -1047,11 +1051,11 @@ static LONG dte_tabbed(HDC hdc, int x, int y, LPCWSTR s, int count, int nstops, 
 		nstops = 0;
 	}
 	else
-		defw = 8 * tm.tmAveCharWidth;
+		defw = deftab > 0 ? deftab : 8 * tm.tmAveCharWidth;
 	while (count > 0)
 	{
 		RECT r;
-		int x0 = x, i, j;
+		int x0 = x, i, j, k;
 		r.left = x0;
 		for (i = 0 ; i < count && s[i] == '\t' ; i++)
 			;
@@ -1061,38 +1065,37 @@ static LONG dte_tabbed(HDC hdc, int x, int y, LPCWSTR s, int count, int nstops, 
 		ext.cy = tm.tmHeight;
 		if (j > i)
 			GetTextExtentPoint32W(hdc, s + i, j - i, &ext);
-		if (i)
+		for (k = 0 ; k < i ; k++)
 		{
-			for ( ; nstops >= i ; stops++, nstops--)
+			/* the text after this tab: the segment after the last of consecutive tabs, nothing after the others */
+			int e = k == i - 1 ? ext.cx : 0, n, done = 0;
+			for (n = 0 ; n < nstops ; n++)
 			{
-				if (org + (*stops < 0 ? -*stops : *stops) > x)
+				int st = stops[n];
+				if (org + (st < 0 ? -st : st) <= x)
+					continue;
+				if (st >= 0)
 				{
-					if (stops[i - 1] >= 0)
-					{
-						x0 = org + stops[i - 1];
-						x = x0 + ext.cx;
-						break;
-					}
-					else if (org - stops[i - 1] - ext.cx > x)
-					{
-						x = org - stops[i - 1];
-						x0 = x - ext.cx;
-						break;
-					}
+					x0 = org + st;
+					done = 1;
+					break;
+				}
+				if (org - st - e > x)
+				{
+					x0 = org - st - e;
+					done = 1;
+					break;
 				}
 			}
-			if (nstops < i && defw > 0)
-			{
-				x0 = org + ((x - org) / defw + i) * defw;
-				x = x0 + ext.cx;
-			}
-			else if (nstops < i && defw < 0)
-			{
-				x = org + ((x - org + ext.cx) / -defw + i) * -defw;
-				x0 = x - ext.cx;
-			}
+			if (!done && defw > 0)
+				x0 = org + ((x - org) / defw + 1) * defw;
+			else if (!done && defw < 0)
+				x0 = org + ((x - org + e) / -defw + 1) * -defw - e;
+			else if (!done)
+				x0 = x;
+			x = x0 + e;
 		}
-		else
+		if (!i)
 			x += ext.cx;
 		if (draw)
 		{
