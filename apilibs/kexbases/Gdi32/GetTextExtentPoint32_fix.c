@@ -20,6 +20,7 @@
  */
 
 #include "common.h"
+#include "../k95/k95.h"
 
 /* MAKE_EXPORT GetTextExtentPoint32A_fix=GetTextExtentPoint32A */
 BOOL WINAPI GetTextExtentPoint32A_fix(HDC hdc, LPCSTR str, int count, LPSIZE size)
@@ -29,7 +30,10 @@ BOOL WINAPI GetTextExtentPoint32A_fix(HDC hdc, LPCSTR str, int count, LPSIZE siz
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	return GetTextExtentPoint32A(hdc, str, count, size);
+	/* win95 port: a string with byte 80h (8Eh, 9Eh) in a TrueType ANSI font is drawn as the euro by 98 SE's GDI and
+	 * by KernelEx's TextOutA on 95 (k95/k95_eurotext.c): its extent is that of the converted W text. Elsewhere
+	 * (98/ME, other strings and fonts) GetTextExtentPoint32A as before. */
+	return k95_extent32A(hdc, str, count, size);
 }
 
 /* MAKE_EXPORT GetTextExtentPoint32W_fix=GetTextExtentPoint32W */

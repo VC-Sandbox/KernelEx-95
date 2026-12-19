@@ -22,6 +22,57 @@
 #include <windows.h>
 #include <commctrl.h>
 #include "unifwd.h"
+#include "kexcoresdk.h"
+
+/* win95 port: on Windows 95 KernelEx draws DrawTextW/DrawTextExW with its own layout and code page tables
+ * (kexbases k95/k95_drawtext.c, which answers k95_text_api with the two functions, or NULL on 98/ME, when switched
+ * off or on a double-byte code page); otherwise MSLU's, as before */
+typedef struct
+{
+	int (WINAPI* DrawTextW)(HDC, LPCWSTR, int, LPRECT, UINT);
+	int (WINAPI* DrawTextExW)(HDC, LPWSTR, int, LPRECT, UINT, LPDRAWTEXTPARAMS);
+} k95_textapi;
+
+static const k95_textapi* k95_text(void)
+{
+	/* kexbasen is a private DLL: these statics are per process, as kexbases' answer is */
+	static const k95_textapi* api;
+	static BOOL asked;
+	if (!asked)
+	{
+		HMODULE kb = GetModuleHandleA("KEXBASES.DLL");
+		const void* (*get)(void) = kb ? (const void* (*)(void)) kexGetProcAddress(kb, "k95_text_api") : NULL;
+		api = get ? (const k95_textapi*) get() : NULL;
+		asked = TRUE;
+	}
+	return api;
+}
+
+/* MAKE_EXPORT DrawTextW_new=DrawTextW */
+int WINAPI DrawTextW_new(HDC hDC, LPCWSTR lpString, int nCount, LPRECT lpRect, UINT uFormat)
+{
+	const k95_textapi* t = k95_text();
+	if (t)
+		return t->DrawTextW(hDC, lpString, nCount, lpRect, uFormat);
+	static unsigned long ref;
+	if (!ref)
+		ref = GetUnicowsAddress("DrawTextW");
+	return ((int (WINAPI*)(HDC, LPCWSTR, int, LPRECT, UINT)) ref)(hDC, lpString, nCount, lpRect, uFormat);
+}
+
+/* MAKE_EXPORT DrawTextExW_new=DrawTextExW */
+int WINAPI DrawTextExW_new(HDC hdc, LPWSTR lpchText, int cchText, LPRECT lprc, UINT dwDTFormat,
+	LPDRAWTEXTPARAMS lpDTParams)
+{
+	const k95_textapi* t = k95_text();
+	if (t)
+		return t->DrawTextExW(hdc, lpchText, cchText, lprc, dwDTFormat, lpDTParams);
+	static unsigned long ref;
+	if (!ref)
+		ref = GetUnicowsAddress("DrawTextExW");
+	return ((int (WINAPI*)(HDC, LPWSTR, int, LPRECT, UINT, LPDRAWTEXTPARAMS)) ref)(hdc, lpchText, cchText, lprc,
+		dwDTFormat, lpDTParams);
+}
 
 FORWARD_TO_UNICOWS(BroadcastSystemMessageW);
 FORWARD_TO_UNICOWS(ChangeDisplaySettingsExW);
@@ -34,8 +85,6 @@ FORWARD_TO_UNICOWS(DlgDirListW);
 FORWARD_TO_UNICOWS(DlgDirSelectComboBoxExW);
 FORWARD_TO_UNICOWS(DlgDirSelectExW);
 FORWARD_TO_UNICOWS(DrawStateW);
-FORWARD_TO_UNICOWS(DrawTextExW);
-FORWARD_TO_UNICOWS(DrawTextW);
 FORWARD_TO_UNICOWS(EnumDisplayDevicesW);
 FORWARD_TO_UNICOWS(EnumDisplaySettingsExW);
 FORWARD_TO_UNICOWS(EnumDisplaySettingsW);
