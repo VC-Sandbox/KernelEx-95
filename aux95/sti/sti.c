@@ -2,14 +2,16 @@
  *  KernelEx - Windows 95 port (GPL v2)
  *
  *  STI.DLL for Windows 95 (Windows 98 SE has it, the Still Image architecture for scanners and cameras).
- *  Windows 95 has no Still Image drivers, so this is Windows 98 SE without imaging devices: StiCreateInstance(A/W)
- *  give an IStillImage object whose device list is empty; every call that names a device fails with
- *  STIERR_INVALID_DEVICE_NAME (no device of that name). Applications register for device events as on 98: the
- *  name and command line go to HKLM\Software\Microsoft\Windows\CurrentVersion\StillImage\Registered Applications
- *  (the key Windows 98 SE's Still Image control panel lists; Wine's sti.dll uses the same key). The interface and
- *  its method order are the public sti.h. Answers that cannot be measured without the service are reasoned;
- *  verify/k98auxp.c prints them all for a comparison with 98 SE. Picasa 3's setup plug-in imports
- *  StiCreateInstanceW to register itself for camera events.
+ *  Windows 95 has no Still Image drivers and no Still Image monitor, so this is Windows 98 SE without imaging
+ *  devices: StiCreateInstance(A/W) give an IStillImage object whose device list is empty. Applications register
+ *  for device events as on 98: the name and command line go to
+ *  HKLM\Software\Microsoft\Windows\CurrentVersion\StillImage\Registered Applications (the key Windows 98 SE's
+ *  Still Image control panel lists). The interface and its method order are the public sti.h. The answers for an
+ *  unknown device, the registration value and the object identities were measured on Windows 98 SE with
+ *  verify/k98auxp.c (parity run 1): StiCreateInstance without a suffix makes the Unicode object; a Unicode object
+ *  answers QueryInterface(IUnknown) with a separate IUnknown; the ANSI and Unicode objects differ in
+ *  GetDeviceInfo/SetDeviceValue; the methods that need the Still Image monitor answer RPC_S_SERVER_UNAVAILABLE.
+ *  Picasa 3's setup plug-in imports StiCreateInstanceW to register itself for camera events.
  */
 #include "../aux95.h"
 #include <objbase.h>
@@ -20,6 +22,10 @@
 #define STIERR_INVALID_PARAM       ((HRESULT) 0x80070057)   /* E_INVALIDARG */
 #define STIERR_OLD_VERSION         ((HRESULT) 0x8007047E)   /* HRESULT_FROM_WIN32(ERROR_OLD_WIN_VERSION) */
 #define STIERR_NOT_INITIALIZED     ((HRESULT) 0x80070015)   /* HRESULT_FROM_WIN32(ERROR_NOT_READY) */
+#define STI_E_NO_MONITOR           ((HRESULT) 0x800706BA)   /* HRESULT_FROM_WIN32(RPC_S_SERVER_UNAVAILABLE) */
+/* appended to every registered command line (measured on 98 SE: "C:\X.EXE /sti" is stored as
+   "C:\X.EXE /sti /StiDevice:%1 /StiEvent:%2") */
+static const char launch_args[] = " /StiDevice:%1 /StiEvent:%2";
 
 static const GUID IID_IStillImageW_ = { 0x641bd880, 0x2dc8, 0x11d0, { 0x90, 0xea, 0x00, 0xaa, 0x00, 0x60, 0xf8, 0x6c } };
 static const GUID IID_IStillImageA_ = { 0xa7b1f740, 0x1d7f, 0x11d1, { 0xac, 0xa9, 0x00, 0xa0, 0x24, 0x38, 0xad, 0x48 } };
@@ -34,6 +40,7 @@ static LONG objects;
 typedef struct sti
 {
 	const void* vtbl;
+	const void* unk_vtbl;   /* the Unicode object's own IUnknown (98 SE gives a pointer other than the object) */
 	LONG ref;
 	BOOL unicode, initialized;
 } sti;
@@ -44,7 +51,7 @@ static HRESULT WINAPI s_QueryInterface(sti* s, REFIID riid, void** ppv)
 		return E_POINTER;
 	if (IsEqualGUID(riid, &IID_IUnknown_) || IsEqualGUID(riid, s->unicode ? &IID_IStillImageW_ : &IID_IStillImageA_))
 	{
-		*ppv = s;
+		*ppv = s->unicode && IsEqualGUID(riid, &IID_IUnknown_) ? (void*) &s->unk_vtbl : (void*) s;
 		InterlockedIncrement(&s->ref);
 		return S_OK;
 	}
@@ -86,18 +93,22 @@ static HRESULT WINAPI s_GetDeviceList(sti* s, DWORD type, DWORD flags, DWORD* co
 	return S_OK;
 }
 
+/* no device has that name: the ANSI object leaves the buffer alone (E_INVALIDARG), the Unicode one sets it to
+   NULL (E_FAIL) - measured on 98 SE */
 static HRESULT WINAPI s_GetDeviceInfo(sti* s, void* name, void** buf)
 {
+	if (!s->unicode)
+		return STIERR_INVALID_PARAM;
 	if (buf)
 		*buf = NULL;
-	return STIERR_INVALID_DEVICE_NAME;
+	return E_FAIL;
 }
 
 static HRESULT WINAPI s_CreateDevice(sti* s, void* name, DWORD mode, void** dev, LPUNKNOWN outer)
 {
 	if (dev)
 		*dev = NULL;
-	return STIERR_INVALID_DEVICE_NAME;
+	return STIERR_INVALID_PARAM;
 }
 
 static HRESULT WINAPI s_GetDeviceValue(sti* s, void* name, void* value, DWORD* type, BYTE* data, DWORD* cb)
@@ -107,13 +118,14 @@ static HRESULT WINAPI s_GetDeviceValue(sti* s, void* name, void* value, DWORD* t
 
 static HRESULT WINAPI s_SetDeviceValue(sti* s, void* name, void* value, DWORD type, BYTE* data, DWORD cb)
 {
-	return STIERR_INVALID_DEVICE_NAME;
+	return s->unicode ? E_FAIL : STIERR_INVALID_PARAM;
 }
 
-/* a program started by the Still Image monitor for an event asks this; no device ever starts one here */
+/* a program started by the Still Image monitor for an event asks this; no device ever starts one here (98 SE:
+   E_FAIL, nothing written) */
 static HRESULT WINAPI s_GetSTILaunchInformation(sti* s, void* name, DWORD* code, void* event)
 {
-	return STIERR_INVALID_DEVICE_NAME;
+	return E_FAIL;
 }
 
 static HRESULT reg_open(HKEY* k, BOOL create)
@@ -141,8 +153,9 @@ static HRESULT WINAPI s_RegisterLaunchApplication(sti* s, void* app, void* cmd)
 	HKEY k;
 	HRESULT hr;
 	LONG e;
-	if (!to_ansi(s, app, a, sizeof(a)) || !to_ansi(s, cmd, c, sizeof(c)) || !a[0])
+	if (!to_ansi(s, app, a, sizeof(a)) || !to_ansi(s, cmd, c, sizeof(c) - sizeof(launch_args)) || !a[0])
 		return STIERR_INVALID_PARAM;
+	lstrcatA(c, launch_args);
 	if (FAILED(hr = reg_open(&k, TRUE)))
 		return hr;
 	e = RegSetValueExA(k, a, 0, REG_SZ, (const BYTE*) c, lstrlenA(c) + 1);
@@ -150,6 +163,7 @@ static HRESULT WINAPI s_RegisterLaunchApplication(sti* s, void* app, void* cmd)
 	return e ? HRESULT_FROM_WIN32(e) : S_OK;
 }
 
+/* an application that is not registered is no error (98 SE: S_OK for a second call) */
 static HRESULT WINAPI s_UnregisterLaunchApplication(sti* s, void* app)
 {
 	char a[MAX_PATH];
@@ -159,31 +173,33 @@ static HRESULT WINAPI s_UnregisterLaunchApplication(sti* s, void* app)
 	if (!to_ansi(s, app, a, sizeof(a)) || !a[0])
 		return STIERR_INVALID_PARAM;
 	if (FAILED(hr = reg_open(&k, FALSE)))
-		return hr;
+		return hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) ? S_OK : hr;
 	e = RegDeleteValueA(k, a);
 	RegCloseKey(k);
-	return e ? HRESULT_FROM_WIN32(e) : S_OK;
+	return e && e != ERROR_FILE_NOT_FOUND ? HRESULT_FROM_WIN32(e) : S_OK;
 }
 
+/* these go to the Still Image monitor, which Windows 95 does not have (98 SE without it running: RPC server
+   unavailable) */
 static HRESULT WINAPI s_EnableHwNotifications(sti* s, const void* name, BOOL state)
 {
-	return STIERR_INVALID_DEVICE_NAME;
+	return STI_E_NO_MONITOR;
 }
 
 static HRESULT WINAPI s_GetHwNotificationState(sti* s, const void* name, BOOL* state)
 {
-	return STIERR_INVALID_DEVICE_NAME;
+	return STI_E_NO_MONITOR;
 }
 
-/* no device bus to look at again */
+/* no device bus to look at again (98 SE: S_OK for an unknown device too) */
 static HRESULT WINAPI s_RefreshDeviceBus(sti* s, const void* name)
 {
-	return name ? STIERR_INVALID_DEVICE_NAME : S_OK;
+	return S_OK;
 }
 
 static HRESULT WINAPI s_LaunchApplicationForDevice(sti* s, void* name, void* app, void* notify)
 {
-	return STIERR_INVALID_DEVICE_NAME;
+	return STI_E_NO_MONITOR;
 }
 
 static HRESULT WINAPI s_SetupDeviceParameters(sti* s, void* info)
@@ -204,6 +220,26 @@ static const void* const sti_vtbl[] = {
 	s_LaunchApplicationForDevice, s_SetupDeviceParameters, s_WriteToErrorLog
 };
 
+/* the Unicode object's separate IUnknown: the same object and reference count */
+#define UNK_OBJ(u) ((sti*) ((BYTE*) (u) - FIELD_OFFSET(sti, unk_vtbl)))
+static HRESULT WINAPI u_QueryInterface(void* u, REFIID riid, void** ppv) { return s_QueryInterface(UNK_OBJ(u), riid, ppv); }
+static ULONG WINAPI u_AddRef(void* u) { return s_AddRef(UNK_OBJ(u)); }
+static ULONG WINAPI u_Release(void* u) { return s_Release(UNK_OBJ(u)); }
+static const void* const unk_vtbl[] = { u_QueryInterface, u_AddRef, u_Release };
+
+static sti* new_object(BOOL unicode)
+{
+	sti* s = (sti*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*s));
+	if (!s)
+		return NULL;
+	s->vtbl = sti_vtbl;
+	s->unk_vtbl = unk_vtbl;
+	s->ref = 1;
+	s->unicode = unicode;
+	InterlockedIncrement(&objects);
+	return s;
+}
+
 static HRESULT create(HINSTANCE hinst, DWORD ver, void** ppSti, LPUNKNOWN outer, BOOL unicode)
 {
 	sti* s;
@@ -212,14 +248,9 @@ static HRESULT create(HINSTANCE hinst, DWORD ver, void** ppSti, LPUNKNOWN outer,
 		return STIERR_INVALID_PARAM;
 	*ppSti = NULL;
 	if (outer)
-		return CLASS_E_NOAGGREGATION;
-	s = (sti*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*s));
-	if (!s)
+		return STIERR_INVALID_PARAM;   /* 98 SE: E_INVALIDARG, object NULL */
+	if (!(s = new_object(unicode)))
 		return E_OUTOFMEMORY;
-	s->vtbl = sti_vtbl;
-	s->ref = 1;
-	s->unicode = unicode;
-	InterlockedIncrement(&objects);
 	hr = s_Initialize(s, hinst, ver);
 	if (FAILED(hr))
 	{
@@ -230,10 +261,11 @@ static HRESULT create(HINSTANCE hinst, DWORD ver, void** ppSti, LPUNKNOWN outer,
 	return S_OK;
 }
 
-/* StiCreateInstance without a suffix is the ANSI one (sti.h maps it by UNICODE) */
+/* StiCreateInstance without a suffix makes the Unicode object on 98 SE (measured: the W object's GetDeviceInfo,
+   SetDeviceValue and separate IUnknown) */
 X95 HRESULT WINAPI x95_StiCreateInstance(HINSTANCE hinst, DWORD dwVer, void** ppSti, LPUNKNOWN punkOuter)
 {
-	return create(hinst, dwVer, ppSti, punkOuter, FALSE);
+	return create(hinst, dwVer, ppSti, punkOuter, TRUE);
 }
 
 X95 HRESULT WINAPI x95_StiCreateInstanceA(HINSTANCE hinst, DWORD dwVer, void** ppSti, LPUNKNOWN punkOuter)
@@ -272,13 +304,8 @@ static HRESULT WINAPI cf_CreateInstance(void* cf, LPUNKNOWN outer, REFIID riid, 
 	if (outer)
 		return CLASS_E_NOAGGREGATION;
 	unicode = !IsEqualGUID(riid, &IID_IStillImageA_);
-	s = (sti*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*s));
-	if (!s)
+	if (!(s = new_object(unicode)))
 		return E_OUTOFMEMORY;
-	s->vtbl = sti_vtbl;
-	s->ref = 1;
-	s->unicode = unicode;
-	InterlockedIncrement(&objects);
 	hr = s_QueryInterface(s, riid, ppv);
 	s_Release(s);
 	return hr;
