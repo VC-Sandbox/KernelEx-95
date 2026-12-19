@@ -1,7 +1,8 @@
 /*
  *  k98stes - SetThreadExecutionState as Windows 98 SE answers it (GPL v2). Windows 95 has none; KernelEx-95 keeps a
- *  state per thread and restarts the screen-saver countdown while a thread holds ES_DISPLAY_REQUIRED or
- *  ES_SYSTEM_REQUIRED (apilibs/kexbases/k95/k95_kernel32.c). Run on 98 SE and on 95 + KernelEx and diff.
+ *  state per thread and restarts the screen-saver countdown while a thread holds ES_DISPLAY_REQUIRED (98 SE starts
+ *  the saver under ES_SYSTEM_REQUIRED, measured with sys/none) (apilibs/kexbases/k95/k95_kernel32.c). Run on 98 SE
+ *  and on 95 + KernelEx and diff.
  *    k98stes seq            the return sequence: first call of a thread, each flag combination, invalid flags,
  *                           one-shot calls (no ES_CONTINUOUS), a second thread's own state, IsSystemResumeAutomatic
  *    k98stes hold SECONDS   holds ES_CONTINUOUS|ES_DISPLAY_REQUIRED, then logs every 5 s whether a screen saver runs
@@ -70,6 +71,16 @@ static void seq(void)
 	{
 		SetLastError(0xDEAD);
 		P("IsSystemResumeAutomatic() = %d err %lu", isra(), GetLastError());
+	}
+	/* added later: SPI_GETSCREENSAVERRUNNING with a NULL pvParam and with a buffer (no saver running) */
+	{
+		BOOL r, v = 0x55;
+		SetLastError(0xDEAD);
+		r = SystemParametersInfoA(SPI_GETSCREENSAVERRUNNING, 0, NULL, 0);
+		P("SPI_GETSCREENSAVERRUNNING(NULL) = %d err %lu", r, GetLastError());
+		SetLastError(0xDEAD);
+		r = SystemParametersInfoA(SPI_GETSCREENSAVERRUNNING, 0, &v, 0);
+		P("SPI_GETSCREENSAVERRUNNING(&v) = %d v %d err %lu", r, v, GetLastError());
 	}
 }
 
