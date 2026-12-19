@@ -790,10 +790,13 @@ K95API("USER32", int, GetMouseMovePoints, 20, (UINT cbSize, LPMOUSEMOVEPOINT lpp
 
 /* 98's USER32 exports four thunks into 16-bit USER's OnNow power code (argument counts from their export entries:
  * 0, 0, 2 and 1). Windows 95 has no OnNow power management: no sleep has started, no resume was automatic, and
- * there is no device hold state or idle timer to touch - 0 for each. Measured on 98 SE (verify/k98u32n.c):
- * HasSystemSleepStarted and UserIsSystemResumeAutomatic 0, as here; UserSetDeviceHoldState 5863 and UserTickleTimer
- * 16120, 16124, 0, 0 for 0..3 - what the 16-bit power code leaves in a register (the value moves from call to call),
- * no answer a program can use; not copied. None of them changes the last error. */
+ * there is no idle timer to touch. Measured on 98 SE (verify/k98u32n.c): HasSystemSleepStarted and
+ * UserIsSystemResumeAutomatic 0, as here. UserSetDeviceHoldState answers 5863 (16E7h) for (0, 0) and (0, 1) in
+ * every 98 SE run (two fresh boots), again after Sleep(1000), from a 4 KB deeper stack and on a new thread - a
+ * repeatable answer, so it is given here for every argument (other arguments not measured). UserTickleTimer(0) and
+ * (1) answer a millisecond clock on 98 SE (16120/16124 in one boot, 30181/30186 in another, 1010 more after
+ * Sleep(1000), the same value for 0 and 1 a moment apart) and 0 for 2 and 3: which clock is not known yet (the
+ * probe's "clock:" lines measure it), so 0 stays here for every argument. None of them changes the last error. */
 K95API("USER32", BOOL, HasSystemSleepStarted, 0, (void))
 {
 	return FALSE;
@@ -806,7 +809,7 @@ K95API("USER32", BOOL, UserIsSystemResumeAutomatic, 0, (void))
 
 K95API("USER32", DWORD, UserSetDeviceHoldState, 8, (DWORD a, DWORD b))
 {
-	return 0;
+	return 5863;
 }
 
 K95API("USER32", DWORD, UserTickleTimer, 4, (DWORD a))
