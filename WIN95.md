@@ -596,13 +596,28 @@ the W functions MSLU serves (RegDeleteValueW, RegQueryInfoKeyW, RegSetValueW, Re
 RegQueryMultipleValuesW) are not covered; a string default that such a program writes later leaves the named value,
 which still wins.
 
-**DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (no Still
-Image service on 95: StiCreateInstance gives no object and STIERR_UNSUPPORTED; enough for programs that only import it,
-such as Picasa 3's setup plug-in, whose failed load made the setup say the user may not install), SENSAPI,
-POWRPROF (APM standby, no schemes), IPHLPAPI (the TCP/IP tables from 95's MSTCP through WsControl, as 98's
-IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), and:
+**DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (95 has no
+Still Image drivers, so it is a 98 SE without imaging devices: StiCreateInstanceA/W give an IStillImage object of the
+public sti.h interface with an empty device list, every device name is unknown (STIERR_INVALID_DEVICE_NAME), launch
+applications are registered under `StillImage\Registered Applications`, versions below 2 fail with
+STIERR_OLD_VERSION, DllGetClassObject serves CLSID_Sti - reasoned, `verify/k98auxp.c` compares; Picasa 3's setup
+plug-in imports it), SENSAPI, POWRPROF (APM standby, no schemes; see the limits below), IPHLPAPI (the TCP/IP tables
+from 95's MSTCP through WsControl, as 98's IPHLPAPI asks for them; DHCP data from the VxD's registry;
+GetAdapterIndex by the names GetInterfaceInfo lists, GetRTTAndHopCount with ICMP echoes through 95's ICMP.DLL - both
+reasoned), HID (95 has no HID class driver: the HidD_* functions send the HID class IOCTLs the DDK documents to the
+handle they get, so they fail with the error DeviceIoControl gives for it; the HidP_* parser functions answer
+HIDP_STATUS_INVALID_PREPARSED_DATA because no preparsed data can exist on 95, HidP_UsageListDifference works in full;
+HidD_Hello and HidP_TranslateUsagesToI8042ScanCodes stay stubs - reasoned, `verify/k98auxp.c` compares), and:
 - CFGMGR32 - the device tree from Configuration Manager's dynamic registry (`HKEY_DYN_DATA\Config Manager\Enum`),
-  device properties from `HKLM\Enum`, class GUIDs from a table (95 has none in the registry);
+  device properties from `HKLM\Enum`, class GUIDs from a table (95 has none in the registry). All 179 exports of
+  98 SE's CFGMGR32 exist: CM_Reset_Children_Marks(_Ex) and CM_Remove_Unmarked_Children(_Ex) (before: left out, so a
+  module importing them did not load) take the argument counts of the DDK's CONFIGMG services (reasoned; 
+  `verify/k98auxp.c` measures the stack bytes on 98 SE) and answer CR_INVALID_FLAG, CR_INVALID_DEVNODE or, for a
+  valid call, CR_CALL_NOT_IMPLEMENTED like the other device-changing functions (a program cannot reach CONFIGMG's
+  marks on 95); the _Ex list functions, CM_Open_DevNode_Key_Ex and CM_Get_Version_Ex forward to the plain ones.
+  Still stubs (CR_CALL_NOT_IMPLEMENTED): the class functions (CM_Enumerate_Classes, CM_Get_Class_Name,
+  CM_Open_Class_Key and their _Ex forms), log configurations and resource descriptors, range lists, hardware
+  profiles, device interfaces and every function that changes devices;
 - SETUPAPI - device information sets over that tree (SetupDiGetClassDevs, ...Enum/Get/SetDeviceRegistryProperty,
   class keys) and INF files (SetupOpenInfFile & the Setup*Line/Field functions, with 98's parsing quirks). 242 of
   the 350 exports of Windows 98 SE's SETUPAPI (5.00.1671.1) are implemented (`aux95/setupapi`), the others are
@@ -820,16 +835,24 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   libmspack, LGPL 2.1, notice in `aux95/cabinet/quantum.c`); FCI makes cabinets with every compression type 98's
   does: none, MSZIP, LZX (window 2^15..2^21) and Quantum (level 1..7, memory 2^10..2^21), with KernelEx's own
   compressors (`lzxc.c`, `qtmc.c`, match finder `lzmatch.c`; another compressor than Microsoft's, so the
-  compressed bytes and sizes differ from 98's, the files in them do not); FDITruncateCabinet removes a folder and
-  the ones after it with their files. Checked on the build machine (`tools/cabtest.c`): all 6949 files of the
+  compressed bytes and sizes differ from 98's, the files in them do not - byte-identical output would need
+  Microsoft's encoder); LZX folders carry the E8 call translation with a translation size of 12000000, as every LZX
+  folder of the Windows 98 SE CD's cabinets does (their first frame header, measured; about 3.5% smaller on program
+  files); FDITruncateCabinet removes a folder and the ones after it with their files. Extract and
+  DeleteExtractedFiles (the helpers ADVPACK's ExtractFiles uses) work on the SESSION structure of the public cabinet
+  headers (Wine's cabinet.h as the layout reference): the file list filled in cabinet order, extraction filtered by
+  FilterList or the list's DoExtract flags, destination folders created, CurrentFile, FileSize/FileCount and the
+  ERF set; DeleteExtractedFiles frees the list and leaves the files (reasoned; `verify/k98cab.c` prints every SESSION
+  field). Checked on the build machine (`tools/cabtest.c`): all 6949 files of the
   Windows 98 SE CD cabinets come out byte-identical to 7-Zip's extraction; `cabtest -r` makes cabinets of 626
   files (59 MB: 161 kinds of files from the CD, plus empty, 1-byte, random, zero, pattern and far-repeat files at
   every window size) with none, MSZIP, LZX 15..21 and Quantum 10..21 (levels 1..7) and FDI, 7-Zip 25.01 and
   libmspack give back every file byte for byte, also after FDITruncateCabinet at each folder (the compressors
   keep the window plus hash chains in memory: about 13 MB for a 2 MB LZX or Quantum window, under 1 MB for
   32 KB). `verify/k98cab.c` with the aux95 DLL under Wine gives every file back with the expected CRC, the
-  LZX/Quantum cabinets made on the build machine included. Still differing or
-  unmeasured: the compressed sizes; LZX without the E8 call translation (a little larger on program files);
+  LZX/Quantum cabinets made on the build machine included, and EMBE8.CAB (x86-like code full of E8 calls, LZX
+  with the translation). Still differing or
+  unmeasured: the compressed sizes; Extract/DeleteExtractedFiles details;
   what 98's FCI does with a Quantum level or memory out of range (taken like a bad LZX window, FCIERR_MCI_FAIL)
   and how 98's FDITruncateCabinet lays out the file it leaves (here: header and names kept, the remaining
   folders' data moved up, the file written again; a folder number past the last leaves the cabinet as it is) -
@@ -884,17 +907,27 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   (S_FALSE) are its default character. ScriptGetGlyphABCWidth and ScriptPlace keep A at zero or more but leave
   C negative, as 98 reports Arial 48's extenders (0,11,-1). ScriptBreak: Windows 98 breaks Thai words with a
   dictionary (`verify/k98uspt.c`: "สวัสดี|ครับ", "ใจ|ดี|มาก", "การ|ทดสอบ|การ|ตัด|คำ|ภาษา|ไทย|ใน|คอมพิวเตอร์",
-  nothing inside "ประเทศ", "โรงเรียน", "กรุงเทพ"); without one, 95 breaks where the log and the Thai character
-  cluster rules agree: before sara ai maimuan and sara ai maimalai after a Thai letter, before a consonant after
-  sara a, sara am, mai yamok or paiyannoi, before digits after Thai. Measured details that now match: after
+  nothing inside "ประเทศ", "โรงเรียน", "กรุงเทพ"). Microsoft's word list cannot be used; KernelEx's USP10 has
+  libthai's (25110 words from libthai-data 0.1.29's thbrk.tri, LGPL 2.1 or later, notice and licence in
+  `aux95/usp10/THAIDICT_LICENCE.txt`, converted by `tools/k95thaidict.py`) and splits each Thai run by maximal
+  matching (fewest characters outside known words, then fewest words); a known word starts a word. The rules from
+  the 98 log apply as well (libthai keeps compounds such as "ทำงาน" whole, which 98 splits): before a consonant
+  after sara a, sara am, mai yamok or paiyannoi, before digits after Thai; before sara ai maimuan and sara ai
+  maimalai after a Thai letter only where the words say so (98 does not break the nonsense "เเกไ"). No word ends
+  before a mark or sara am, mai yamok and paiyannoi stay with the word before them. Under Wine against 98 SE's
+  `k98uspt` log: 4 differing lines (only "แม่น้ำ", which 98's list splits and libthai's keeps whole), 20 with the
+  rules alone; `k98uspt ... corpus` makes seeded sentences of libthai words for a wider comparison with 98 (3591
+  of 5000 come out exactly as generated, 59 with the rules alone). Measured details that now match: after
   white space a Thai item marks a soft break without word stop; an item of more than one character starts a word
   whatever comes first (a mark there is invalid), a single character does not; sara am is no character stop; a
   tone mark or vowel mark after a tone mark and the same vowel mark twice are invalid; in Indic items a letter
   after a virama is no stop and the same mark twice is invalid; a mark that starts a combining item is no stop.
   Compared with 98's logs (integration build on the updated 95 OSR2 machine against stock 98 SE, same TrueType
   fonts and code pages, and under wine against the 98 logs of `verify/k98usp.c` and the `verify/k98uspf.c`
-  fuzz/real-text runs): `verify/k98uspt.c` matches line for line (all 20 texts, every ScriptBreak attribute) and
-  every ScriptItemize line of `verify/k98uspd.c` matches. Still different, with the cause: `k98uspd` record 0439
+  fuzz/real-text runs): every ScriptItemize line of `verify/k98uspd.c` matches. (The 95 logs of `verify/k98uspt.c`
+  that matched 98's line for line were taken on a 95 with Microsoft's USP10.DLL in SYSTEM - all95u has one, and
+  KnownDLLs95 yields to it - so they measured Microsoft's code: KernelEx's rules alone cannot break "สวัสดี|ครับ".
+  KernelEx's own DLL is compared above.) Still different, with the cause: `k98uspd` record 0439
   (Windows 95's NLS has no Hindi, so KERNEL32's IsValidLocale(0x439, LCID_INSTALLED) is 0 on 95 and 1 on 98 -
   the line's own `valid=` column, the probe's own call of KERNEL32's IsValidLocale (not hooked by KernelEx on 95), differs too; USP10
   answers for an installed locale what 98 does and fails like 98 for one that is not, as 98 does for 0401);
@@ -907,9 +940,37 @@ IPHLPAPI asks for them; DHCP data from the VxD's registry), HID (no devices), an
   matches). In the fuzz logs two lines still differ where the old code matched (right-to-left runs of one Indic
   digit script separated by neutrals: 98 puts the neutral right-to-left, which contradicts the measured Thai
   digit-space-Devanagari digit case; no single rule fits both), plus the older differences: a few bidirectional
-  itemizations with overrides, fNumericOverride/fNeutralOverride and format characters, Thai words a dictionary
-  splits, and the reserved U+09E4 (98 marks it invalid like a mark). Windows 95's own
+  itemizations with overrides, fNumericOverride/fNeutralOverride and format characters, and Thai words where 98's
+  list and libthai's differ. The reserved U+09E4 is now a Bengali mark as on 98 (`tools/k95usptab.py`; 57 more
+  fuzz lines match under Wine, none lost). UspAllocCache/UspAllocTemp/UspFreeMem and the _GetOtl*/_*Otl* helpers
+  stay E_NOTIMPL stubs (their behaviour is undocumented; `verify/k98auxp.c` calls the allocators guarded on 98 SE),
+  UspDllControl is left out (no argument count; `k98auxp args` measures it). Windows 95's own
   fonts have no Hebrew, Arabic or Greek, so those scripts fail as on a 98 without such fonts.
+
+Still open in these DLLs (each with what it needs):
+- POWRPROF: the power scheme functions (Read/Write/Enum/DeletePwrScheme, Get/SetActivePwrScheme,
+  Read/WriteGlobalPwrPolicy, GetCurrentPowerPolicies, ValidatePowerPolicies, GetPwrDiskSpindownRange,
+  IsAdminOverrideActive, CallNtPowerInformation) still fail with ERROR_CALL_NOT_IMPLEMENTED. Windows 98 SE keeps
+  its schemes under `HKCU\Control Panel\PowerCfg` and `HKLM\...\Controls Folder\PowerCfg`, filled by its setup;
+  a 95 has neither key, so a store that answers as 98 does needs 98's default schemes as data and the structures'
+  exact layout. `verify/k98auxp.c` now prints every scheme function's answer and dumps both keys on 98 SE (and on 95)
+  for that. DllInitialize, GetAlarmRunPrograms and SetAlarmRunPrograms are still not exported (no argument count;
+  `k98auxp args` on 98 SE measures them).
+- DHCPCSVC: no DLL yet, and IpReleaseAddress/IpRenewAddress stay ERROR_NOT_SUPPORTED. Releasing and renewing a lease
+  on 95 goes through the VDHCP VxD's DeviceIoControl interface (what WINIPCFG uses), which is not documented; it has
+  to be measured (WINIPCFG's calls traced on 95 with a VxD-call log, then the lease change checked with WINIPCFG
+  under QEMU user-net) before an own DHCPCSVC can implement DhcpAcquire/Release and IPHLPAPI can use it. Not
+  implemented by guessing.
+- IPHLPAPI: SendARP, the Set*/Create*/Delete* entry functions, SetIpTTL, Add/DeleteIPAddress, NotifyAddrChange/
+  NotifyRouteChange and the NTP time conversions stay ERROR_NOT_SUPPORTED stubs; the 28 internal *FromStack/*ToStack
+  exports are left out (no argument count).
+- SETUPAPI/CFGMGR32 with Microsoft's SETUPAPI 4.00 installed (DirectX and other updates bring it): KnownDLLs95
+  yields to it, so programs get 4.00 plus the fill-in table above, not aux95's 98 SE behaviour. Whether KernelEx
+  programs should keep getting aux95's SETUPAPI/CFGMGR32 while 95's own components keep 4.00 is a decision that
+  needs `verify/k98dev.c` on such a 95 against 98 SE and USBView's tree first; not changed in this round.
+- MDAC 2.8's setup (DASETUP) faulted on 95 with updates in a run from an older build; the FreeLibrary fix in
+  core (section above) came later. No new code: the program-list run of MDAC_2.8 on 95u has to be repeated (98 SE:
+  exit code 0xBC2 and the ODBC Administrator).
 
 Exports keep Windows 98's names and ordinals; what is not implemented fails cleanly (`tools/k95dll.py` generates
 those stubs). Core loads them from the KernelEx folder
@@ -994,6 +1055,9 @@ with this build:
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
+| `verify/k98auxp.c` (parity round: CFGMGR32 mark functions, POWRPROF schemes and PowerCfg keys, USP10 allocators, HID, STI, IPHLPAPI GetAdapterIndex/GetRTTAndHopCount; `k98auxp args` on 98 SE only) | not run yet | not run yet (under Wine with the aux95 DLLs: CFGMGR32 mark functions 8/12 argument bytes, HID/STI as described above; IPHLPAPI cannot run under Wine - aux95's WsControl path overflows Wine's stack, also before this round) |
+| `verify/k98cab.c` LZX E8 header lines, EMBE8.CAB, Extract/DeleteExtractedFiles | not run yet | not run yet (under Wine with the aux95 DLL: E8 on with 12000000 for KernelEx's LZX folders, EMBE8.CAB extracted with CRC 25b0d09a, the Extract lines as reasoned) |
+| `verify/k98uspt.c corpus` (5000 seeded sentences of libthai words) | not run yet | not run yet |
 | `verify/k98cab.c` new parts (FCI with LZX/Quantum: layout and files; LZX/Quantum cabinets from KernelEx's FCI extracted by FDI, also with a Quantum memory outside 10..21; FDITruncateCabinet with every file callback logged; `k98cab qbad 0..3`) | not run yet | not run yet (under Wine with the aux95 DLL: every file extracted with the expected CRC; `qbad` 0..3 FCIERR_MCI_FAIL) |
 | `verify/k98acc.c` (OLEACC: texts, standard objects of 11 control types, WM_GETOBJECT in and between processes) | reference (4.02.2209) | identical |
 | `verify/k98kn.c` (KernelEx-served DLLs vs the program's own copy, own and current folder) | reference | identical |
