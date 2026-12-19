@@ -385,7 +385,8 @@ Unchanged: with SHLWAPI 5.0 installed (on 98/ME, or IE5 on 95) Microsoft's funct
 as "not implemented" stubs (error 120) are real on 98. `lstrcpyW` and `lstrcatW` are now implemented for 95 (and
 used for KernelEx's own calls - CommandLineToArgvW, SysLink, LookupAccountSidW): Unicode NSIS installers build
 strings with them (Firefox 8's setup failed its version check). Measured with `verify/k98lstr.c`; one deliberate
-difference: `lstrcpyW` with a NULL source gives an empty string, where 98 copies whatever it finds. KERNEL32
+difference: `lstrcpyW` with a NULL source gives an empty string, where 98 copies whatever it finds at address 0 -
+an unbounded copy of unknown length into the caller's buffer, which can overrun it, so it is not copied. KERNEL32
 `VirtualUnlock` and `DefineDosDeviceA`, ADVAPI32 `RegNotifyChangeKeyValue` and SHELL32's icon helpers (DuplicateIcon,
 ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList, InternalExtractIconListA/W) and
 `RealShellExecute*` (as 98's SHELL32 4.72 answers them) are implemented too (`apilibs/kexbases/k95/k95_stubs98.c`,
@@ -418,7 +419,11 @@ watch for an empty subkey's deletion (under wine, `tools/k95rntest.c`; 98 does n
 (whatever nSize says); Windows 95 fails with ERROR_INVALID_PARAMETER, so MSLU's ExpandEnvironmentStringsW failed too
 and Firefox 8 did not add its folder to PATH. On 95 the size is asked with an empty buffer, which 95 already answers
 as 98. `verify/k98env.c` (both functions, sizes 0 to result+2, unknown variables, lone and doubled '%') gives 98's
-log on 95; only a NULL source differs - 98 expands whatever lies at address 0.
+log on 95. A NULL source: 98 expands whatever lies at linear address 0 (12, ERROR_ENVVAR_NOT_FOUND on the 98 SE test
+machine); 95 refused it with ERROR_INVALID_PARAMETER. Since the function writes at most nSize bytes this is harmless,
+so on 95 the string at address 0 is now expanded too (read under an exception guard; 95's answer stays if the page is
+not readable). Reasoned that 95's page 0 holds the same kind of data; the probe's two new "(null) buf" lines and the
+NULL-buffer line decide (not yet run).
 
 **Unloading order (FreeLibrary).** When FreeLibrary unloads a DLL, Windows 98 SE calls its DLL_PROCESS_DETACH while
 the DLLs it imports still hold its references and detaches them after it. Windows 95 drops those references first,

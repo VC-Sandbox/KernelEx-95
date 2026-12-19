@@ -15,6 +15,7 @@
 
 #include "k95.h"
 #include "../../../vxd/ww95_ioctl.h"
+#include "kexseh.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -943,9 +944,53 @@ K95API("KERNEL32", LPWSTR, lstrcatW, 8, (LPWSTR lpString1, LPCWSTR lpString2))
  * (Firefox 8 asks so, through MSLU's ExpandEnvironmentStringsW, before it puts its folder on PATH); Windows 95 fails
  * with ERROR_INVALID_PARAMETER. With a buffer, a buffer of size 0 included, 95 already answers as 98 (result, last
  * error, bytes written), so the size is asked that way. Measured with verify/k98env.c. ---- */
+/* NULLSRC: a NULL source. Windows 98 does not check it and expands the string at linear address 0 (readable on 9x:
+ * the real-mode interrupt table), so the answer depends on those bytes (98 SE measured: 12 with ERROR_ENVVAR_NOT_FOUND
+ * for a NULL buffer); Windows 95's function refuses NULL with ERROR_INVALID_PARAMETER. ExpandEnvironmentStrings
+ * writes at most nSize bytes, so doing what 98 does is harmless: the string at address 0 (up to 32 KB, the limit of
+ * an expansion) is copied and expanded. Should address 0 not be readable, 95's answer stays. */
+#define K95_NULLSRC_MAX 32768
+static DWORD expand_null_src(LPSTR lpDst, DWORD nSize, BOOL* done)
+{
+	char* copy = (char*) HeapAlloc(GetProcessHeap(), 0, K95_NULLSRC_MAX);
+	const char* volatile zero = (const char*) 0;
+	DWORD i = 0, r;
+	char none;
+	BOOL ok = TRUE;
+	*done = FALSE;
+	if (!copy)
+		return 0;
+	__try
+	{
+		while (i < K95_NULLSRC_MAX - 1 && (copy[i] = zero[i]) != 0)
+			i++;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		ok = FALSE;
+	}
+	if (!ok)
+	{
+		HeapFree(GetProcessHeap(), 0, copy);
+		return 0;
+	}
+	copy[i] = 0;
+	r = lpDst ? ExpandEnvironmentStringsA(copy, lpDst, nSize) : ExpandEnvironmentStringsA(copy, &none, 0);
+	HeapFree(GetProcessHeap(), 0, copy);
+	*done = TRUE;
+	return r;
+}
+
 K95API("KERNEL32", DWORD, ExpandEnvironmentStringsA, 12, (LPCSTR lpSrc, LPSTR lpDst, DWORD nSize))
 {
 	char none;
+	if (!lpSrc)
+	{
+		BOOL done;
+		DWORD r = expand_null_src(lpDst, nSize, &done);
+		if (done)
+			return r;
+	}
 	if (!lpDst)
 		return ExpandEnvironmentStringsA(lpSrc, &none, 0);
 	return ExpandEnvironmentStringsA(lpSrc, lpDst, nSize);

@@ -70,6 +70,20 @@ int main(void)
 		for (k = 0; k <= (int) n + 2; k++) testW(srcs[i], 0, k);
 	}
 	testA(NULL, 1, 0);
+	/* NULL source with a buffer: 98 expands the bytes at address 0 (machine-dependent content, so only the result
+	 * and the last error are printed; NULLSRC) */
+	{
+		static char nb[400];
+		DWORD r, e;
+		SetLastError(0);
+		r = ExpandEnvironmentStringsA(NULL, nb, 300);
+		e = GetLastError();
+		fprintf(g, "A (null) buf size 300 -> %lu err %lx\n", r, e);
+		SetLastError(0);
+		r = ExpandEnvironmentStringsA(NULL, nb, 0);
+		e = GetLastError();
+		fprintf(g, "A (null) buf size 0 -> %lu err %lx\n", r, e);
+	}
 	fprintf(g, "end\n");
 	fclose(g);
 	return 0;
