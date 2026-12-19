@@ -182,6 +182,51 @@ static void wndprocs(void)
 		r = SendMessageA(combo, WM_GETTEXTLENGTH, 0, 0);
 		fprintf(g, "SendMessageA(combo, WM_GETTEXTLENGTH) -> %ld (%lu)\n", (long) r, LE());
 	}
+	/* round 6: the same through the other ways a program asks (GetWindowTextLengthA, SendDlgItemMessageA,
+	 * DefWindowProcA), and the COMBOBOX procedure for combo boxes of other states, each a new control of the dialog
+	 * (destroyed again): a drop-down list with an item selected, an empty CBS_DROPDOWN, a CBS_DROPDOWN with text.
+	 * Run with KernelEx disabled on 95 too: tells whether 95's own USER sets the last error 0 there */
+	{
+		static const struct { DWORD style; const char* text; const char* name; } cb[] = {
+			{ CBS_DROPDOWNLIST, NULL, "drop-down list, item 0 selected" }, { CBS_DROPDOWN, "", "empty drop-down" },
+			{ CBS_DROPDOWN, "abc", "drop-down with text abc" } };
+		WNDPROC cp = class_proc("COMBOBOX");
+		LRESULT r;
+		unsigned i;
+		PRE();
+		r = GetWindowTextLengthA(combo);
+		fprintf(g, "[r6] GetWindowTextLengthA(combo) -> %ld (%lu)\n", (long) r, LE());
+		PRE();
+		r = SendDlgItemMessageA(dlg, 104, WM_GETTEXTLENGTH, 0, 0);
+		fprintf(g, "[r6] SendDlgItemMessageA(dialog, combo, WM_GETTEXTLENGTH) -> %ld (%lu)\n", (long) r, LE());
+		PRE();
+		r = DefWindowProcA(combo, WM_GETTEXTLENGTH, 0, 0);
+		fprintf(g, "[r6] DefWindowProcA(combo, WM_GETTEXTLENGTH) -> %ld (%lu)\n", (long) r, LE());
+		for (i = 0 ; i < sizeof(cb) / sizeof(cb[0]) ; i++)
+		{
+			HWND c = CreateWindowExA(0, "COMBOBOX", "", WS_CHILD | cb[i].style, 0, 0, 80, 60, dlg, (HMENU) 199,
+				GetModuleHandleA(NULL), NULL);
+			if (!c)
+			{
+				fprintf(g, "[r6] %s: no control\n", cb[i].name);
+				continue;
+			}
+			if (!cb[i].text)
+			{
+				SendMessageA(c, CB_ADDSTRING, 0, (LPARAM) "item");
+				SendMessageA(c, CB_SETCURSEL, 0, 0);
+			}
+			else
+				SetWindowTextA(c, cb[i].text);
+			PRE();
+			r = cp ? CallWindowProcA(cp, c, WM_GETTEXTLENGTH, 0, 0) : -1;
+			fprintf(g, "[r6] COMBOBOX class procedure(%s, WM_GETTEXTLENGTH) -> %ld (%lu)\n", cb[i].name, (long) r, LE());
+			PRE();
+			r = SendMessageA(c, WM_GETTEXTLENGTH, 0, 0);
+			fprintf(g, "[r6] SendMessageA(%s, WM_GETTEXTLENGTH) -> %ld (%lu)\n", cb[i].name, (long) r, LE());
+			DestroyWindow(c);
+		}
+	}
 	{
 		WNDPROC f = (WNDPROC) fn("Ctl3dDlgProc");
 		if (f)
