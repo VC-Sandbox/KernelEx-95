@@ -4,6 +4,10 @@
  *  sequences, mixed Thai and Latin), itemized with and without SCRIPT_CONTROL/SCRIPT_STATE. ScriptBreak needs no
  *  font, so a Windows 98 without Thai fonts answers too. One line per item; the 95 log is compared line by line.
  *    k98uspt [dll] [log]      (default USP10.DLL and k98uspt.log beside the EXE)
+ *    k98uspt [dll] [log] corpus [n]   n (default 5000) sentences of 2 to 6 random words of libthai's list
+ *                                     (aux95/usp10/thaidict.h; seeded, the same on every system), each printed
+ *                                     with the positions ScriptBreak marks as word starts; the 98 SE and 95 logs
+ *                                     show where KernelEx's word list and 98's disagree
  *  Each attribute byte: 01 fSoftBreak, 02 fWhiteSpace, 04 fCharStop, 08 fWordStop, 10 fInvalid.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98uspt.exe k98uspt.c
  */
@@ -11,6 +15,9 @@
 #include <usp10.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+
+#include "../aux95/usp10/thaidict.h"
 
 static FILE* g;
 static __typeof__(&ScriptItemize) pItemize;
@@ -82,6 +89,62 @@ static void run(const char* how, const WCHAR* s, int n, const SCRIPT_CONTROL* c,
 	}
 }
 
+/* word k of thaidict.h as UTF-16, returns its length */
+static int dict_word(int k, WCHAR* out)
+{
+	const unsigned char* p = thai_words + thai_heads[k / 16];
+	unsigned char w[64];
+	int i, n = 0;
+	for (i = 0; i <= k % 16; i++)
+	{
+		memcpy(w + p[0], p + 2, p[1]);
+		n = p[0] + p[1];
+		p += 2 + p[1];
+	}
+	for (i = 0; i < n; i++)
+		out[i] = (WCHAR) (0x0e00 + w[i]);
+	return n;
+}
+
+static void corpus(int count)
+{
+	DWORD seed = 4242;
+	int c;
+	for (c = 0; c < count; c++)
+	{
+		WCHAR s[400];
+		SCRIPT_ITEM it[64];
+		SCRIPT_LOGATTR la[400];
+		int n = 0, words, w, ni = 0, i, k;
+		char line[2400];
+		int o = 0;
+		HRESULT hr;
+		seed = seed * 1103515245 + 12345;
+		words = 2 + (int) ((seed >> 16) % 5);
+		o += sprintf(line + o, "S%d", c);
+		for (w = 0; w < words; w++)
+		{
+			seed = seed * 1103515245 + 12345;
+			k = (int) (((seed >> 8) & 0xffffff) % THAI_NWORDS);
+			o += sprintf(line + o, " %d", k);
+			n += dict_word(k, s + n);
+		}
+		hr = pItemize(s, n, 63, NULL, NULL, it, &ni);
+		o += sprintf(line + o, " ->");
+		for (i = 0; hr == 0 && i < ni; i++)
+		{
+			int len = it[i + 1].iCharPos - it[i].iCharPos;
+			memset(la, 0, sizeof la);
+			if (pBreak(s + it[i].iCharPos, len, &it[i].a, la))
+				o += sprintf(line + o, " E");
+			for (k = 0; k < len && o < (int) sizeof(line) - 16; k++)
+				if (*(BYTE*) &la[k] & 0x08)
+					o += sprintf(line + o, " %d", it[i].iCharPos + k);
+		}
+		fprintf(g, "%s\n", line);
+	}
+}
+
 int main(int argc, char** argv)
 {
 	char log[MAX_PATH], *p;
@@ -96,6 +159,12 @@ int main(int argc, char** argv)
 	if (!usp) return 2;
 	pItemize = (void*) GetProcAddress(usp, "ScriptItemize");
 	pBreak = (void*) GetProcAddress(usp, "ScriptBreak");
+	if (argc > 3 && !strcmp(argv[3], "corpus"))
+	{
+		corpus(argc > 4 ? atoi(argv[4]) : 5000);
+		fclose(g);
+		return 0;
+	}
 	for (t = 0; t < (int) (sizeof texts / sizeof texts[0]); t++)
 	{
 		SCRIPT_CONTROL c;

@@ -806,7 +806,12 @@ X95 HRESULT WINAPI x95_ScriptIsComplex(const WCHAR* pwcInChars, int cInChars, DW
 /*
  * Thai has no spaces between words. Windows 98 SE's Uniscribe 1.0175 breaks Thai words with a dictionary
  * (verify/k98uspt.c: "สวัสดี|ครับ", "ใจ|ดี|มาก", "การ|ทดสอบ|การ|ตัด|คำ|ภาษา|ไทย|ใน|คอมพิวเตอร์", no break inside
- * "ประเทศ", "โรงเรียน", "กรุงเทพ" or a nonsense "เเกไ"). This has no dictionary; it breaks only where the 98 log
+ * "ประเทศ", "โรงเรียน", "กรุงเทพ" or a nonsense "เเกไ"). Microsoft's word list cannot be used, so this one breaks
+ * with libthai's (thaidict.h, LGPL 2.1 or later, THAIDICT_LICENCE.txt): each run of Thai characters is split by
+ * maximal matching - the fewest characters outside known words, then the fewest words - and a known word starts a
+ * word. The rules below apply as well, except the one for sara ai (the words decide there: 98 does not break
+ * before the sara ai of a nonsense "เเกไ"), because libthai's list keeps compounds such as "ทำงาน" whole, which 98
+ * splits after sara am. The rules break only where the 98 log
  * and the published Thai character cluster rules (Theeramunkong et al., "Character cluster based Thai
  * information retrieval", 2000) agree that a word starts: before the leading vowels sara ai maimuan and sara ai
  * maimalai (U+0E43, U+0E44) after a Thai letter (98 breaks before them in every real word of its log, not
@@ -817,6 +822,136 @@ X95 HRESULT WINAPI x95_ScriptIsComplex(const WCHAR* pwcInChars, int cInChars, DW
  * 19), one character alone does not (04, a mark 10); a tone mark or a vowel mark after a tone mark, and a vowel
  * mark twice, are invalid (10).
  */
+#include "thaidict.h"
+
+/* is t[0..n) (code points minus 0x0E00) a word of thaidict.h: a binary search over the blocks' first words, then
+   the block decoded */
+static int thai_cmp(const BYTE* a, int an, const BYTE* b, int bn)
+{
+	int i;
+	for (i = 0; i < an && i < bn; i++)
+		if (a[i] != b[i])
+			return a[i] < b[i] ? -1 : 1;
+	return an - bn;
+}
+
+static BOOL thai_word(const BYTE* t, int n)
+{
+	int lo = 0, hi = THAI_NBLOCKS - 1, k;
+	BYTE w[64];
+	const BYTE* p;
+	if (n > THAI_MAXWORD)
+		return FALSE;
+	while (lo < hi)
+	{
+		int mid = (lo + hi + 1) / 2;
+		p = thai_words + thai_heads[mid];
+		if (thai_cmp(p + 2, p[1], t, n) <= 0)
+			lo = mid;
+		else
+			hi = mid - 1;
+	}
+	p = thai_words + thai_heads[lo];
+	for (k = 0; k < 16 && p < thai_words + sizeof(thai_words); k++)
+	{
+		int c;
+		memcpy(w + p[0], p + 2, p[1]);
+		c = thai_cmp(w, p[0] + p[1], t, n);
+		if (!c)
+			return TRUE;
+		if (c > 0)
+			return FALSE;
+		p += 2 + p[1];
+	}
+	return FALSE;
+}
+
+static BOOL thai_char(WCHAR c) { return c >= 0x0e01 && c <= 0x0e5b; }
+
+/* a word may not end before a mark or sara am, or after a leading vowel */
+static BOOL thai_cut_ok(const WCHAR* t, int k, int e)
+{
+	if (k < e && ((usp_char(t[k])->complex & 4) || t[k] == 0x0e33))
+		return FALSE;
+	return !(k > 0 && t[k - 1] >= 0x0e40 && t[k - 1] <= 0x0e44);
+}
+
+/* maximal matching of the Thai runs of t[0..n): seg[i] 1 where a known word starts (or a word ends before
+   unknown text), 2 inside a known word, 0 elsewhere */
+static void thai_segment(const WCHAR* t, int n, BYTE* seg)
+{
+	int s = 0;
+	memset(seg, 0, n);
+	while (s < n)
+	{
+		int e, i, L, len;
+		DWORD* cost;            /* unknown characters << 16 | words */
+		short* from;
+		BYTE* isword;
+		BYTE* run;
+		if (!thai_char(t[s]))
+		{
+			s++;
+			continue;
+		}
+		for (e = s; e < n && thai_char(t[e]); e++)
+			;
+		len = e - s;
+		cost = (DWORD*) usp_alloc((len + 1) * sizeof(DWORD));
+		from = (short*) usp_alloc((len + 1) * sizeof(short));
+		isword = (BYTE*) usp_alloc(len + 1);
+		run = (BYTE*) usp_alloc(len + 1);
+		if (cost && from && isword && run && len < 32000)
+		{
+			for (i = 0; i < len; i++)
+				run[i] = (BYTE) (t[s + i] - 0x0e00);
+			for (i = 0; i <= len; i++)
+				cost[i] = 0xffffffff;
+			cost[0] = 0;
+			for (i = 0; i < len; i++)
+			{
+				DWORD c;
+				if (cost[i] == 0xffffffff)
+					continue;
+				for (L = 1; L <= THAI_MAXWORD && i + L <= len && (!i || thai_cut_ok(t, s + i, e)); L++)
+					if (thai_cut_ok(t, s + i + L, e) && thai_word(run + i, L) && cost[i] + 1 < cost[i + L])
+					{
+						cost[i + L] = cost[i] + 1;
+						from[i + L] = (short) i;
+						isword[i + L] = 1;
+					}
+				c = cost[i] + 0x10000 + 1;
+				if (c < cost[i + 1])
+				{
+					cost[i + 1] = c;
+					from[i + 1] = (short) i;
+					isword[i + 1] = 0;
+				}
+			}
+			/* back from the end: a known word gets 1 at its start and 2 inside; unknown text keeps 0, except
+			   that the first character after a known word starts a word. The start of the run is left to the
+			   rules (98 starts no word after a zero width space), and mai yamok and paiyannoi stay with the
+			   word before them (98 never breaks before them). */
+			for (i = len; i > 0; i = from[i])
+				if (isword[i])
+				{
+					int j;
+					if (from[i])
+						seg[s + from[i]] = 1;
+					for (j = from[i] + 1; j < i; j++)
+						seg[s + j] = 2;
+					if (i < len && !seg[s + i] && t[s + i] != 0x0e46 && t[s + i] != 0x0e2f)
+						seg[s + i] = 1;
+				}
+		}
+		usp_free(cost);
+		usp_free(from);
+		usp_free(isword);
+		usp_free(run);
+		s = e;
+	}
+}
+
 static BOOL thai_consonant(WCHAR c) { return c >= 0x0e01 && c <= 0x0e2e; }
 static BOOL thai_leading(WCHAR c) { return c >= 0x0e40 && c <= 0x0e44; }
 static BOOL thai_tone(WCHAR c) { return c >= 0x0e48 && c <= 0x0e4b; }
@@ -838,9 +973,12 @@ X95 HRESULT WINAPI x95_ScriptBreak(const WCHAR* pwcChars, int cChars, const SCRI
 		SCRIPT_LOGATTR* psla)
 {
 	int i, script;
+	BYTE* seg = NULL;
 	if (!pwcChars || cChars <= 0 || !psla || !psa)
 		return S_OK;
 	script = psa->eScript;
+	if (script == USC_THAI && (seg = (BYTE*) usp_alloc(cChars)) != NULL)
+		thai_segment(pwcChars, cChars, seg);
 	for (i = 0; i < cChars; i++)
 	{
 		WCHAR c = pwcChars[i];
@@ -868,7 +1006,8 @@ X95 HRESULT WINAPI x95_ScriptBreak(const WCHAR* pwcChars, int cChars, const SCRI
 				v = ((thai_tone(p) && (thai_tone(c) || thai_vowel_mark(c))) || (thai_vowel_mark(p) && c == p)) ?
 					0x10 : 0;
 			}
-			else if (!after_space && thai_break_before(pwcChars, i))
+			else if (!after_space && (seg ? seg[i] == 1 || (c != 0x0e43 && c != 0x0e44 && thai_break_before(pwcChars, i)) :
+					thai_break_before(pwcChars, i)))
 				v = 0x0d;                               /* fSoftBreak | fCharStop | fWordStop */
 		}
 		else if (script == USC_THAI && i > 0 && r->script == USC_DIGIT && !after_space &&
@@ -893,6 +1032,7 @@ X95 HRESULT WINAPI x95_ScriptBreak(const WCHAR* pwcChars, int cChars, const SCRI
 			v = 0;
 		*(BYTE*) &psla[i] = v;
 	}
+	usp_free(seg);
 	return S_OK;
 }
 
