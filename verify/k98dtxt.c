@@ -23,7 +23,9 @@
  *  - [ext] GetTextExtentPoint32A, GetTextExtentPointA, GetTextExtentExPointA (fit within 40, the partial extents),
  *          GetTextExtentPoint32W and GetCharWidthA/GetCharWidth32A of 80h, 8Eh, 9Eh, 'A';
  *  - [poly] PolyTextOutA with 80h strings, and whether its pixels equal two ExtTextOutA calls;
- *  - [cp]  the DC's current position after DrawTextA/W of prefixed strings (MoveToEx(1, 2) before each call).
+ *  - [cp]  the DC's current position after DrawTextA/W of prefixed strings (MoveToEx(1, 2) before each call);
+ *  - (round 5, after all the lines above) [wid] the extent of each byte 00h-FFh per font, and [rows] the drawn rows
+ *          of DrawTextA with DT_WORDBREAK (left, right, centred) in a tall narrow rectangle plus DT_CALCRECT's answer.
  *  The W strings are the A strings mapped with 98 SE's code page 1252 (80h = U+20AC, 8Eh = U+017D, 9Eh = U+017E;
  *  the other bytes used are ASCII or Latin-1), written out here so that every system gets the same W text.
  *  Run on stock 98 SE (the reference), on 95 with KernelEx (default mode) and with KernelEx off (95's own answers).
@@ -554,6 +556,64 @@ static void cp_tests(int fi)
 		}
 }
 
+/* [wid] (round 5, after all older lines): the extent of every single byte 00h-FFh (GetTextExtentPoint32A), so the
+ * DrawText layout can be replayed offline with this font's widths; [rows] the drawn rows of DrawTextA in a tall
+ * narrow rectangle (each run of rows with black pixels: first-last row, leftmost-rightmost column), to see which
+ * lines 98 SE makes with DT_RIGHT/DT_CENTER and DT_WORDBREAK, and DT_CALCRECT's answer for the same */
+static void wid_rows(int fi)
+{
+	static const int ss[] = { 2, 8, 13, 21 };
+	static const UINT ff[] = { DT_WORDBREAK, DT_WORDBREAK | DT_RIGHT, DT_WORDBREAK | DT_CENTER };
+	RECT rin = { 10, 0, 70, BH };
+	unsigned i, k;
+	int b;
+	fprintf(g, "wid f%d", fi);
+	for (b = 0; b < 256; b++) {
+		char c = (char) b;
+		SIZE z;
+		z.cx = -1;
+		GetTextExtentPoint32A(dc, &c, 1, &z);
+		fprintf(g, " %ld", z.cx);
+	}
+	fprintf(g, "\n");
+	for (i = 0; i < sizeof(ss) / sizeof(ss[0]); i++)
+		for (k = 0; k < sizeof(ff) / sizeof(ff[0]); k++) {
+			RECT rc = rin, rcc = rin;
+			int r, rc2, x, y, y0 = -1, l = BW, rr = -1;
+			char ab[128];
+			strcpy(ab, strs[ss[i]]);
+			clear();
+			r = DrawTextA(dc, ab, -1, &rc, ff[k]);
+			rc2 = DrawTextA(dc, ab, -1, &rcc, ff[k] | DT_CALCRECT);
+			GdiFlush();
+			memset(bits, 0, sizeof(bits));
+			GetBitmapBits(bm, sizeof(bits), bits);
+			fprintf(g, "rows f%d s%d f%x = %d calc %d rc %ld,%ld,%ld,%ld:", fi, ss[i], ff[k], r, rc2, rcc.left, rcc.top,
+				rcc.right, rcc.bottom);
+			for (y = 0; y <= BH; y++) {
+				int bl = BW, br = -1;
+				if (y < BH)
+					for (x = 0; x < BW; x++)
+						if (!(bits[y * (BW / 8) + x / 8] & (0x80 >> (x % 8)))) {
+							if (x < bl) bl = x;
+							br = x;
+						}
+				if (br >= 0) {
+					if (y0 < 0)
+						y0 = y;
+					if (bl < l) l = bl;
+					if (br > rr) rr = br;
+				} else if (y0 >= 0) {
+					fprintf(g, " %d-%d:%d-%d", y0, y - 1, l, rr);
+					y0 = -1;
+					l = BW;
+					rr = -1;
+				}
+			}
+			fprintf(g, "\n");
+		}
+}
+
 static void setup_dc(void)
 {
 	dc = CreateCompatibleDC(NULL);
@@ -621,6 +681,15 @@ int main(int argc, char** argv)
 		if (f)
 			DeleteObject(f);
 		fflush(g);
+	}
+	for (fi = 0; fi < 4; fi++) {
+		HFONT f;
+		g_quiet = 1;
+		f = setfont(fi);
+		wid_rows(fi);
+		SelectObject(dc, GetStockObject(SYSTEM_FONT));
+		if (f)
+			DeleteObject(f);
 	}
 	DeleteDC(dc);
 	DeleteObject(bm);

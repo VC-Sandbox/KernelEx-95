@@ -85,6 +85,7 @@ extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn);
 extern "C" LPSTR k95_euro_textA(HDC hdc, LPCWSTR s, int n, LPSTR buf, int bufn);
 /* GetTextExtentPoint32A with that conversion (k95_eurotext.c) */
 extern "C" BOOL k95_extent32A(HDC hdc, LPCSTR s, int n, LPSIZE size);
+extern "C" BOOL k95_charwidthA(HDC hdc, UINT first, UINT last, LPINT buf);
 
 /* WININIT.INI DIRNUL lines written by KernelEx programs (k95_dirnul.c): kexbases' process attach / detach */
 extern "C" void k95_dirnul_attach(void);

@@ -6,14 +6,16 @@
  *  DrawTextW that kexbasen forwarded to converts the text to the ANSI code page and calls 95's DrawTextA, whose GDI
  *  converts it again with 95's code page 1252 - so the euro (80h) and the other bytes 98 SE's 1252 added are drawn
  *  as the missing-glyph box (verify/k98euro.c). Here DrawTextA/DrawTextExA/DrawTextW/DrawTextExW lay the text out
- *  with k95_dtengine.h (Wine's DrawText algorithm: lines, word break, tabs and DT_TABSTOP, prefixes, end/path/word
- *  ellipses with DT_MODIFYSTRING, alignment, DT_CALCRECT, DRAWTEXTPARAMS) and draw it through KernelEx's GDI text
+ *  with k95_dtengine.h (Wine's DrawText algorithm brought to 98 SE's measured rules: lines, word break, tabs and
+ *  DT_TABSTOP, prefixes, end/path/word ellipses with DT_MODIFYSTRING, alignment, DT_CALCRECT, DRAWTEXTPARAMS) and
+ *  draw it through KernelEx's GDI text
  *  functions: A text byte for byte through ExtTextOutA_new and k95_extent32A, which convert the strings holding a
  *  byte 95's 1252 maps differently with KernelEx's table (k95_eurotext.c); W text through ExtTextOutW_new and
  *  GetTextExtentPoint32W, or, in a raster ANSI font, as the bytes 98's 1252 gives (k95_euro_textA).
- *  98 SE's own DrawText has not been measured yet: verify/k98dtxt.c logs it (return values, rectangles, modified
- *  strings, uiLengthDrawn, pixels) and the next VM run decides; until then the layout follows Wine (tools/dtexttest.c
- *  runs the probe with this layout under Wine; WIN95.md lists where it departs from Wine 10).
+ *  98 SE's own DrawTextA is measured by verify/k98dtxt.c (parity round 5, log s98r3); k95_dtengine.h lists the rules
+ *  taken from it. Stock 98 SE has no DrawTextW/DrawTextExW (0, error 120); 98 with KernelEx draws W text through
+ *  MSLU and DrawTextA, so the W functions here follow the same layout (tools/dtexttest.c runs the probe with this
+ *  layout under Wine).
  *  Switch: HKLM\Software\KernelEx, DWORD "K95DrawText" = 0 turns it off (read once per process): DrawTextA/ExA are
  *  then 95's own and DrawTextW/ExW MSLU's, as before. Off as well on a double-byte ANSI code page (the layout does
  *  not break lines between double-byte characters, which a Far East USER does).
@@ -141,6 +143,20 @@ K95API("USER32", int, DrawTextA, 20, (HDC hDC, LPCSTR lpString, int nCount, LPRE
 	return dte_DrawTextExA(&k95_dtgdi, hDC, (LPSTR) lpString, nCount, lpRect, uFormat, &d);
 }
 
+/* the default tab width of 95's own TabbedTextOutA for the DC's font (k98dtxt [tab]: 95's and 98 SE's are the same
+ * for every font, and not 8 * tmAveCharWidth: Arial at 13 pixels 56, not 48): what 95 measures for "\tA" less the
+ * 'A' (0: not known) */
+static int native_deftab(HDC hdc)
+{
+	SIZE s;
+	DWORD e = GetLastError(), r = GetTabbedTextExtentA(hdc, "\tA", 2, 0, NULL);
+	int t = 0;
+	if (r && GetTextExtentPoint32A(hdc, "A", 1, &s))
+		t = (int) LOWORD(r) - s.cx;
+	SetLastError(e);
+	return t > 0 ? t : 0;
+}
+
 /* TabbedTextOutA/GetTabbedTextExtentA: a string the euro conversion applies to is laid out by dte_tabbed with the
  * converted W text; any other goes to 95's own */
 K95API("USER32", LONG, TabbedTextOutA, 32, (HDC hDC, int X, int Y, LPCSTR lpString, int nCount, int nTabPositions,
@@ -151,7 +167,8 @@ K95API("USER32", LONG, TabbedTextOutA, 32, (HDC hDC, int X, int Y, LPCSTR lpStri
 	LONG r;
 	if (!w)
 		return TabbedTextOutA(hDC, X, Y, lpString, nCount, nTabPositions, lpnTabStopPositions, nTabOrigin);
-	r = dte_tabbed(hDC, X, Y, w, nCount, nTabPositions, lpnTabStopPositions, nTabOrigin, ExtTextOutW_new);
+	r = dte_tabbed(hDC, X, Y, w, nCount, nTabPositions, lpnTabStopPositions, nTabOrigin, ExtTextOutW_new,
+		native_deftab(hDC));
 	if (w != buf)
 		HeapFree(GetProcessHeap(), 0, w);
 	return r;
@@ -165,7 +182,7 @@ K95API("USER32", DWORD, GetTabbedTextExtentA, 20, (HDC hDC, LPCSTR lpString, int
 	DWORD r;
 	if (!w)
 		return GetTabbedTextExtentA(hDC, lpString, nCount, nTabPositions, lpnTabStopPositions);
-	r = (DWORD) dte_tabbed(hDC, 0, 0, w, nCount, nTabPositions, lpnTabStopPositions, 0, NULL);
+	r = (DWORD) dte_tabbed(hDC, 0, 0, w, nCount, nTabPositions, lpnTabStopPositions, 0, NULL, native_deftab(hDC));
 	if (w != buf)
 		HeapFree(GetProcessHeap(), 0, w);
 	return r;
