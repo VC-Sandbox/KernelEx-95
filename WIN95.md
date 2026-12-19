@@ -1076,7 +1076,8 @@ SystemParametersInfoW is KernelEx's on both systems: kexbasen forwards it to MSL
 function, so on 98 SE with KernelEx SPI 0x1008 (W) answers 98's own A answer, TRUE with 1 - what 95 gives now (stock
 98 SE answers ERROR_CALL_NOT_IMPLEMENTED; the reference runs have KernelEx disabled). Parity run s98r2 vs u95c (reviewed in round 4): the
 `[spi]` line left is exactly this one (1008 W); the `[title]` and `[draw]` lines with DC_GRADIENT (0029, 002d, 002b,
-0028) are 98's gradient captions, which 95 keeps solid (design below, not built) - noise, nothing to fix.
+0028) are 98's gradient captions, which 95 kept solid in round 4; since round 5 (below) 95 draws 98's gradient for
+KernelEx programs; simulated on 95's own pixels these lines equal 98's (not yet re-run on 95).
 
 **Gradient title bars for KernelEx programs** (`apilibs/kexbases/k95/k95_gradcap.c`, parity round 4; user decision:
 gradient title bars yes, after measuring 98). Windows 95 paints captions solid inside 16-bit USER, for every
