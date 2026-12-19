@@ -167,6 +167,8 @@ extern "C" void k95sym_ChangeDisplaySettingsExA(void) __asm__("_ChangeDisplaySet
 extern "C" void k95sym_CreateWindowExA(void) __asm__("_k95_CreateWindowExA@48");
 extern "C" void k95sym_DefWindowProcA(void) __asm__("_k95_DefWindowProcA@16");
 extern "C" void k95sym_DrawMenuBarTemp(void) __asm__("_k95_DrawMenuBarTemp@20");
+extern "C" void k95sym_DrawTextA(void) __asm__("_k95_DrawTextA@20");
+extern "C" void k95sym_DrawTextExA(void) __asm__("_k95_DrawTextExA@24");
 extern "C" void k95sym_EndMenu(void) __asm__("_k95_EndMenu@0");
 extern "C" void k95sym_EnumChildWindows(void) __asm__("_k95_EnumChildWindows@12");
 extern "C" void k95sym_EnumDisplayDevicesA(void) __asm__("_EnumDisplayDevicesA@16");
@@ -196,6 +198,7 @@ extern "C" void k95sym_GetScrollBarInfo(void) __asm__("_k95_GetScrollBarInfo@12"
 extern "C" void k95sym_GetSysColor(void) __asm__("_k95_GetSysColor@4");
 extern "C" void k95sym_GetSysColorBrush(void) __asm__("_k95_GetSysColorBrush@4");
 extern "C" void k95sym_GetSystemMetrics(void) __asm__("_k95_GetSystemMetrics@4");
+extern "C" void k95sym_GetTabbedTextExtentA(void) __asm__("_k95_GetTabbedTextExtentA@20");
 extern "C" void k95sym_GetTitleBarInfo(void) __asm__("_k95_GetTitleBarInfo@8");
 extern "C" void k95sym_GetWindowInfo(void) __asm__("_GetWindowInfo@8");
 extern "C" void k95sym_GetWindowModuleFileNameA(void) __asm__("_GetWindowModuleFileNameA@12");
@@ -223,6 +226,7 @@ extern "C" void k95sym_SetMenuInfo(void) __asm__("_k95_SetMenuInfo@8");
 UNIMPL_FUNC(USER32_SetProcessDefaultLayout, 0x01); /* as on Windows 98 */
 extern "C" void k95sym_SetSysColors(void) __asm__("_k95_SetSysColors@12");
 extern "C" void k95sym_SetWinEventHook(void) __asm__("_SetWinEventHook@28");
+extern "C" void k95sym_TabbedTextOutA(void) __asm__("_k95_TabbedTextOutA@32");
 extern "C" void k95sym_TrackMouseEvent(void) __asm__("_TrackMouseEvent@4");
 extern "C" void k95sym_UnhookWinEvent(void) __asm__("_UnhookWinEvent@4");
 extern "C" void k95sym_UnregisterDeviceNotification(void) __asm__("_k95_UnregisterDeviceNotification@4");
@@ -244,6 +248,8 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("CreateWindowExA", k95sym_CreateWindowExA),
 	DECL_API("DefWindowProcA", k95sym_DefWindowProcA),
 	DECL_API("DrawMenuBarTemp", k95sym_DrawMenuBarTemp),
+	DECL_API("DrawTextA", k95sym_DrawTextA),
+	DECL_API("DrawTextExA", k95sym_DrawTextExA),
 	DECL_API("EndMenu", k95sym_EndMenu),
 	DECL_API("EnumChildWindows", k95sym_EnumChildWindows),
 	DECL_API("EnumDisplayDevicesA", k95sym_EnumDisplayDevicesA),
@@ -273,6 +279,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("GetSysColor", k95sym_GetSysColor),
 	DECL_API("GetSysColorBrush", k95sym_GetSysColorBrush),
 	DECL_API("GetSystemMetrics", k95sym_GetSystemMetrics),
+	DECL_API("GetTabbedTextExtentA", k95sym_GetTabbedTextExtentA),
 	DECL_API("GetTitleBarInfo", k95sym_GetTitleBarInfo),
 	DECL_API("GetWindowInfo", k95sym_GetWindowInfo),
 	DECL_API("GetWindowModuleFileNameA", k95sym_GetWindowModuleFileNameA),
@@ -300,6 +307,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("SetProcessDefaultLayout", USER32_SetProcessDefaultLayout_stub),
 	DECL_API("SetSysColors", k95sym_SetSysColors),
 	DECL_API("SetWinEventHook", k95sym_SetWinEventHook),
+	DECL_API("TabbedTextOutA", k95sym_TabbedTextOutA),
 	DECL_API("TrackMouseEvent", k95sym_TrackMouseEvent),
 	DECL_API("UnhookWinEvent", k95sym_UnhookWinEvent),
 	DECL_API("UnregisterDeviceNotification", k95sym_UnregisterDeviceNotification),
@@ -313,7 +321,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffooffoffofoooooffffffffffffoffooofffffffffffffffffffffffffofffffffffff";
+static const char k95_user32_kinds[] = "fffffoofoofoffofoooooffffffffffffoffoooofffffffffffffffffffffffffofoffffffffff";
 
 extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 extern "C" void k95sym_CreateBrushIndirect(void) __asm__("_k95_CreateBrushIndirect@4");
@@ -2068,9 +2076,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[950];
-apilib_named_api k95_kept_apis[950];
-extern "C" const int k95_kept_apis_size = 950;
+extern "C" apilib_named_api k95_kept_apis[954];
+apilib_named_api k95_kept_apis[954];
+extern "C" const int k95_kept_apis_size = 954;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2143,6 +2151,8 @@ extern "C" const int k95_kept_apis_size = 950;
  *   USER32.CreateWindowExA: k95/*.c
  *   USER32.DefWindowProcA: k95/*.c
  *   USER32.DrawMenuBarTemp: k95/*.c
+ *   USER32.DrawTextA: k95/*.c
+ *   USER32.DrawTextExA: k95/*.c
  *   USER32.EndMenu: k95/*.c
  *   USER32.EnumChildWindows: k95/*.c
  *   USER32.EnumDisplayDevicesA: k95imp.c
@@ -2170,6 +2180,7 @@ extern "C" const int k95_kept_apis_size = 950;
  *   USER32.GetSysColor: k95/*.c
  *   USER32.GetSysColorBrush: k95/*.c
  *   USER32.GetSystemMetrics: k95/*.c
+ *   USER32.GetTabbedTextExtentA: k95/*.c
  *   USER32.GetTitleBarInfo: k95/*.c
  *   USER32.GetWindowInfo: k95imp.c
  *   USER32.GetWindowModuleFileNameA: k95imp.c
@@ -2188,6 +2199,7 @@ extern "C" const int k95_kept_apis_size = 950;
  *   USER32.SetMenuInfo: k95/*.c
  *   USER32.SetSysColors: k95/*.c
  *   USER32.SetWinEventHook: k95imp.c
+ *   USER32.TabbedTextOutA: k95/*.c
  *   USER32.TrackMouseEvent: k95imp.c
  *   USER32.UnhookWinEvent: k95imp.c
  *   USER32.UnregisterDeviceNotification: k95/*.c

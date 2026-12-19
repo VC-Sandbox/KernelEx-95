@@ -67,14 +67,19 @@ typedef struct
 	int ecp_n;                                                                /* system's list being collected */
 	DWORD* esl_list;                                                          /* EnumSystemLocalesA: the same */
 	int esl_n;
+	int dt_mode;                                                              /* k95_drawtext.c: 0 unknown, 1 on, -1 off */
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
 k95_proc* k95_peek_proc(void);  /* NULL when this process has none yet (never creates it) */
-extern "C" void k95_ww_detach(void);
+extern "C" void k95_ww_detach(void);   /* kexbases' DLL_PROCESS_DETACH: write-watch locks back (k95_kernel32.c) */
 /* the W text to draw for an A string in a TrueType ANSI font, as 98 SE's code page 1252 gives it (k95_eurotext.c;
  * NULL: draw the A string); a result other than buf is HeapFree'd by the caller */
-extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn);   /* kexbases' DLL_PROCESS_DETACH: write-watch locks back (k95_kernel32.c) */
+extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn);
+/* the other direction: the A bytes 98 SE draws for W text in a raster ANSI font (NULL: draw the W text) */
+extern "C" LPSTR k95_euro_textA(HDC hdc, LPCWSTR s, int n, LPSTR buf, int bufn);
+/* GetTextExtentPoint32A with that conversion (k95_eurotext.c) */
+extern "C" BOOL k95_extent32A(HDC hdc, LPCSTR s, int n, LPSIZE size);
 
 /* WININIT.INI DIRNUL lines written by KernelEx programs (k95_dirnul.c): kexbases' process attach / detach */
 extern "C" void k95_dirnul_attach(void);
