@@ -71,7 +71,7 @@ static const apilib_named_api kernel32_named_apis[] =
 	DECL_API("EnumSystemCodePagesW", EnumSystemCodePagesW_fwd),
 	DECL_API("EnumSystemLocalesW", EnumSystemLocalesW_fwd),
 	DECL_API("EnumTimeFormatsW", EnumTimeFormatsW_fwd),
-	DECL_API("ExpandEnvironmentStringsW", ExpandEnvironmentStringsW_fwd),
+	DECL_API("ExpandEnvironmentStringsW", ExpandEnvironmentStringsW_new),
 	DECL_API("FatalAppExitW", FatalAppExitW_fwd),
 	DECL_API("FillConsoleOutputCharacterW", FillConsoleOutputCharacterW_fwd),
 	DECL_API("FormatMessageW", FormatMessageW_fwd),
