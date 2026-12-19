@@ -567,7 +567,8 @@ static void krecord(HCRYPTKEY k, BYTE op, DWORD a, DWORD b, DWORD c, const BYTE*
 		return;
 	EnterCriticalSection(&p->cs);
 	l = kfind(p, k);
-	if (l && !l->broken)
+	/* a CryptGetUserKey pair has no state data changes: only its parameters are kept (a copy is the pair again) */
+	if (l && !l->broken && !(l->kind == KEY_USER && op != KOP_PARAM))
 	{
 		need = l->len + 1 + 4 * sizeof(DWORD) + n;
 		if (breaks || n > K95_HLOG_MAX || need > K95_HLOG_MAX)
@@ -728,7 +729,7 @@ static BOOL wants_data(k95_proc* p, HCRYPTKEY k, HCRYPTHASH h)
 	EnterCriticalSection(&p->cs);
 	kl = kfind(p, k);
 	hl = h ? find(p, h) : NULL;
-	r = (kl && !kl->broken) || (hl && !hl->broken);
+	r = (kl && !kl->broken && kl->kind != KEY_USER) || (hl && !hl->broken);
 	LeaveCriticalSection(&p->cs);
 	return r;
 }
@@ -850,7 +851,11 @@ static void key_made(BOOL r, HCRYPTPROV prov, int kind, ALG_ID alg, DWORD flags,
 		{
 			l->alg = alg;
 			l->flags = flags;
-			if (n)
+			/* a session key made without CRYPT_EXPORTABLE can never be copied (dup_generated exports it): its
+			 * record only answers the NULL output pointer as 98 SE, it keeps no data */
+			if (kind == KEY_GENERATED && !(flags & CRYPT_EXPORTABLE))
+				l->broken = TRUE;
+			else if (n)
 			{
 				if ((l->blob = (BYTE*) HeapAlloc(GetProcessHeap(), 0, n)) != NULL)
 				{
@@ -927,6 +932,26 @@ static BOOL dup_generated(k95_proc* p, const k95_klog* src, HCRYPTKEY k, HCRYPTK
 	}
 	CryptDestroyKey(x);
 	return ok;
+}
+
+/* do two key pairs have the same public key (their PUBLICKEYBLOBs are equal)? FALSE when either cannot be exported */
+static BOOL same_public_key(HCRYPTKEY a, HCRYPTKEY b)
+{
+	DWORD na = 0, nb = 0;
+	BYTE *ba, *bb;
+	BOOL r = FALSE;
+	if (!CryptExportKey(a, 0, PUBLICKEYBLOB, 0, NULL, &na) || !CryptExportKey(b, 0, PUBLICKEYBLOB, 0, NULL, &nb) ||
+			!na || na != nb)
+		return FALSE;
+	ba = (BYTE*) HeapAlloc(GetProcessHeap(), 0, na);
+	bb = (BYTE*) HeapAlloc(GetProcessHeap(), 0, nb);
+	if (ba && bb && CryptExportKey(a, 0, PUBLICKEYBLOB, 0, ba, &na) && CryptExportKey(b, 0, PUBLICKEYBLOB, 0, bb, &nb))
+		r = na == nb && !memcmp(ba, bb, na);
+	if (ba)
+		HeapFree(GetProcessHeap(), 0, ba);
+	if (bb)
+		HeapFree(GetProcessHeap(), 0, bb);
+	return r;
 }
 
 K95API("ADVAPI32", BOOL, CryptDestroyKey, 4, (HCRYPTKEY hKey))
@@ -1018,8 +1043,17 @@ K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReser
 	if (ok && copy.kind == KEY_GENERATED)
 		ok = dup_generated(p, &copy, hKey, &nk);
 	else if (ok && copy.kind == KEY_USER)
-		/* the same pair of the container once more (98 SE: "public key of the copy = original") */
+	{
+		/* the same pair of the container once more (98 SE: "public key of the copy = original"); if the container
+		 * has a new pair of that kind since (CryptGenKey/CryptImportKey of AT_KEYEXCHANGE or AT_SIGNATURE), the pair
+		 * asked for now is not the original's: no copy then */
 		ok = k95_CryptGetUserKey(copy.prov, copy.alg, &nk);
+		if (ok && !same_public_key(hKey, nk))
+		{
+			k95_CryptDestroyKey(nk);
+			ok = FALSE;
+		}
+	}
 	else if (ok && copy.kind == KEY_DERIVED)
 	{
 		HCRYPTHASH h;

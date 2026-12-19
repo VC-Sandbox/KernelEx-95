@@ -243,7 +243,9 @@ given there, then the recorded parameters and data replayed) - the 98 "[userkey]
 ERROR_CALL_NOT_IMPLEMENTED: a CryptGenKey key that is not exportable or lives in a CRYPT_VERIFYCONTEXT handle (no
 exchange pair: 98's "[genkey] RC4" and "[genkey] RC2 exportable" - copying those on 95 needs CryptGenKey itself to
 make keys KernelEx can rebuild, which is not done: an exponent-one exchange key imported into a CRYPT_VERIFYCONTEXT handle is not measured on 95's providers), a key whose record broke and a provider without
-CPDuplicateKey. Argument errors for keys as 98 SE: reserved pointer and key handle 0 ERROR_INVALID_PARAMETER before the
+CPDuplicateKey. A key pair is not copied either when its container has a new pair of that kind since (the pair asked
+for again then has another public key). A CryptGenKey key without CRYPT_EXPORTABLE and a CryptGetUserKey pair keep no
+data in their records (nothing a copy would need). Argument errors for keys as 98 SE: reserved pointer and key handle 0 ERROR_INVALID_PARAMETER before the
 flags (s98r3: "handle 0 + flags" and "reserved + flags" give ERROR_INVALID_PARAMETER), flags NTE_BAD_FLAGS, a NULL
 output pointer TRUE with the last error untouched for every key with a record (CryptGenKey session keys included) -
 for the key exchange pair from CryptGetUserKey TRUE with NTE_FAIL, as 98 SE (a signature pair is not measured). A
