@@ -145,7 +145,9 @@ X95 BOOL WINAPI x95_Ctl3dRegister(HANDLE inst)
 	if (reg_count == 0)
 	{
 		char v[8];
-		GetEnvironmentVariableA("Ctl3d_RunAlways", v, sizeof(v));
+		/* 203 set here, not left to Windows 95's GetEnvironmentVariableA (whether 95's sets it was not measured) */
+		if (!GetEnvironmentVariableA("Ctl3d_RunAlways", v, sizeof(v)))
+			SetLastError(ERROR_ENVVAR_NOT_FOUND);
 	}
 	if (reg_count++ == 0 || !face_brush)
 		make_brush();

@@ -325,6 +325,7 @@ int main(int argc, char** argv)
 	call("DAT_IDENTITY MSG_GETFIRST after close", &app, NULL, DG_CONTROL, DAT_IDENTITY, MSG_GETFIRST, &id);
 	/* last: the TWAIN 1.6.0.1 source manager of August 1996 (Windows 95 OSR2 installs it) faults here */
 	fprintf(g, "[MSG_OPENDSM with NULL data]\n");
+	app.Id = 0;                 /* as before the first open, where this call used to be */
 	rc = call("DAT_PARENT MSG_OPENDSM (NULL data)", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_OPENDSM, NULL);
 	if (!rc)
 		call("DAT_PARENT MSG_CLOSEDSM", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_CLOSEDSM, NULL);
