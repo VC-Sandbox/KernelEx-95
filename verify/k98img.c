@@ -12,12 +12,13 @@
  *  child, every AlphaBlend into the 8-bit DIB section and GradientFill with NULL vertex or mesh arrays a child of its
  *  own. A child that faults logs the case, the exception, the faulting module and offset (and for an access violation
  *  the address it touched) and ends; the parent then starts the next case in a new child, so one fault loses one case
- *  (98 SE's own AlphaBlend has faulted in its first case and in its first case into the 8-bit DIB section). Each child
- *  calls vSetDdrawflag first, as the single process of the first probe did.
+ *  (with 98 SE's own MSIMG32 the probe process has died in its first case and in its first case into the 8-bit DIB
+ *  section, with no fault details). Each child calls vSetDdrawflag first, as the single process of the first probe
+ *  did.
  *  [stack] repeats "dib32 SCA 128" as the first AlphaBlend of a child after filling 16 KB of the stack below the call
  *  with 00, CC and 5A: different answers or sums there mean the DLL reads stack memory it did not write (98 SE's 1:1
- *  blends gave different sums in two runs of the same EXE, and the same first case ran in one build and faulted in
- *  another, whose only difference there is the depth of the stack).
+ *  blends gave different sums in two runs of the same EXE, and the same first case ran in one build and died in
+ *  another, where the case code is the same and AlphaBlend runs deeper on the stack).
  *  Usage: k98img [log]      (default C:\K98IMG.LOG)
  *         (child: k98img log section depth first end - section a/t/g/s, cases first..end-1 of that depth)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98img.exe k98img.c
@@ -145,7 +146,6 @@ static void source_any(dib* s)
 				((x ^ y) * 7) & 255));
 	GdiFlush();
 }
-
 
 static const int g_bpps[] = { 32, 24, 16, 8 };
 
