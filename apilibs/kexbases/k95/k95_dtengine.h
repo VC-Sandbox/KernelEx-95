@@ -829,4 +829,86 @@ static void dte_tabparams(UINT* flags, DRAWTEXTPARAMS* d)
 	}
 }
 
+/* ---- TabbedTextOut of W text (Wine's TEXT_TabbedTextOut algorithm) ----
+ * Tabs to the given stops (one stop: every multiple of it; none: every 8 average character widths) from org; a
+ * negative stop right-aligns the text after it. Returns MAKELONG(width, height). draw: ExtTextOutW or the like; NULL only measures (GetTabbedTextExtent). */
+static LONG dte_tabbed(HDC hdc, int x, int y, LPCWSTR s, int count, int nstops, const INT* stops, int org,
+	BOOL (WINAPI* draw)(HDC, int, int, UINT, const RECT*, LPCWSTR, UINT, const INT*))
+{
+	TEXTMETRICA tm;
+	SIZE ext;
+	int defw, start = x;
+	ext.cx = ext.cy = 0;
+	if (!stops)
+		nstops = 0;
+	memset(&tm, 0, sizeof(tm));
+	GetTextMetricsA(hdc, &tm);
+	if (nstops == 1)
+	{
+		defw = *stops;
+		nstops = 0;
+	}
+	else
+		defw = 8 * tm.tmAveCharWidth;
+	while (count > 0)
+	{
+		RECT r;
+		int x0 = x, i, j;
+		r.left = x0;
+		for (i = 0 ; i < count && s[i] == '\t' ; i++)
+			;
+		for (j = i ; j < count && s[j] != '\t' ; j++)
+			;
+		ext.cx = 0;
+		ext.cy = tm.tmHeight;
+		if (j > i)
+			GetTextExtentPoint32W(hdc, s + i, j - i, &ext);
+		if (i)
+		{
+			for ( ; nstops >= i ; stops++, nstops--)
+			{
+				if (org + (*stops < 0 ? -*stops : *stops) > x)
+				{
+					if (stops[i - 1] >= 0)
+					{
+						x0 = org + stops[i - 1];
+						x = x0 + ext.cx;
+						break;
+					}
+					else if (org - stops[i - 1] - ext.cx > x)
+					{
+						x = org - stops[i - 1];
+						x0 = x - ext.cx;
+						break;
+					}
+				}
+			}
+			if (nstops < i && defw > 0)
+			{
+				x0 = org + ((x - org) / defw + i) * defw;
+				x = x0 + ext.cx;
+			}
+			else if (nstops < i && defw < 0)
+			{
+				x = org + ((x - org + ext.cx) / -defw + i) * -defw;
+				x0 = x - ext.cx;
+			}
+		}
+		else
+			x += ext.cx;
+		if (draw)
+		{
+			r.top = y;
+			r.right = x;
+			r.bottom = y + ext.cy;
+			draw(hdc, x0, y, GetBkMode(hdc) == OPAQUE ? ETO_OPAQUE : 0, &r, s + i, j - i, NULL);
+		}
+		count -= j;
+		s += j;
+	}
+	if (!ext.cy)
+		ext.cy = tm.tmHeight;
+	return MAKELONG(x - start, ext.cy);
+}
+
 #endif

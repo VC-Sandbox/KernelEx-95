@@ -6,6 +6,7 @@
  *    wine dtexttest.exe kex.log ; wine k98dtxt.exe wine.log ; diff wine.log kex.log
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o dtexttest.exe dtexttest.c -luser32 -lgdi32
  */
+#pragma GCC diagnostic ignored "-Wunused-function"
 #include "../apilibs/kexbases/k95/k95_dtengine.h"
 
 static const dte_gdi gdi = { GetTextExtentPoint32A, ExtTextOutA, GetTextExtentPoint32W, ExtTextOutW };
