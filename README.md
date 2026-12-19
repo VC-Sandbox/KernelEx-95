@@ -46,6 +46,11 @@ DLLs and SSE context switching. The results match except where each machine's ow
 file associations, window handles). Windows 98 SE with this build gives the same results as with the stock
 4.5.2 release.
 
+A list of 123 program runs (installers and programs from the KernelEx program list) was run on plain Windows 95
+OSR 2 and on Windows 98 SE with this build: 82 behave the same. The others need something plain Windows 95 does not
+have and KernelEx does not ship - Microsoft's Windows Installer, Internet Explorer 4 or later, CRYPT32, COMCTL32 5.x,
+DirectX 9, fonts - or refuse Windows 95 on purpose; WIN95.md names the cause of each.
+
 ## Requirements
 
 - Windows 95 OSR 2 or later (95 B/C, KERNEL32 4.00.1111+), Windows 98, 98 SE or ME. Windows 95 retail and
