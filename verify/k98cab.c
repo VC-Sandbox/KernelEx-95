@@ -4,7 +4,8 @@
  *  CRC-32 of each file extracted, error cases, and FCI (two linked cabinets made from generated files, extracted
  *  again), FCI with LZX windows and Quantum levels/memory (cabinet layout without the compressed sizes, files
  *  extracted again), cabinets KernelEx's LZX and Quantum compressors made (k98cab_e.h) extracted with FDI, and
- *  FDITruncateCabinet on uncompressed cabinets (CRC of the truncated file). Windows 98 SE's own DLL, or on
+ *  FDITruncateCabinet on uncompressed cabinets (CRC of the truncated file), Extract/DeleteExtractedFiles with
+ *  every SESSION field printed, the LZX stream header (E8 translation) of every LZX folder. Windows 98 SE's own DLL, or on
  *  Windows 95 KernelEx's aux95 one: the lines must match, except the FCI cabinet sizes (another compressor).
  *  Output k98cab.log in the EXE's folder. "k98cab qbad 0" .. "k98cab qbad 3" each try one Quantum level/memory
  *  outside the documented range (appended to k98cab_qbad.log; run each on its own, 98 may hang on them).
@@ -583,6 +584,17 @@ static void cab_layout(const char* name)
 		}
 		P("   folder %u: typeCompress %04x blocks %u (%lu of 32768, last %u) uncompressed %lu checksums %s", i,
 				rd16(b + pos + 6), blocks, full, last, unc, sums ? "ok" : "BAD");
+		/* an LZX folder's stream header (the first bits of its first data block): the E8 call translation bit and
+		   its translation size */
+		if ((rd16(b + pos + 6) & 15) == 3 && rd32(b + pos) + 8 + dres + 6 <= (unsigned long) n)
+		{
+			const unsigned char* d = b + rd32(b + pos) + 8 + dres;
+			unsigned long w0 = rd16(d), w1 = rd16(d + 2), w2 = rd16(d + 4);
+			if (w0 & 0x8000)
+				P("   folder %u: LZX E8 translation on, size %lu", i, ((w0 & 0x7FFF) << 17) | (w1 << 1) | (w2 >> 15));
+			else
+				P("   folder %u: LZX E8 translation off", i);
+		}
 	}
 	free(b);
 }
@@ -699,7 +711,8 @@ static void t_embedded(void)
 {
 	static const struct { const char* cab; const unsigned char* data; unsigned size; } t[] = {
 		{ "EMBLZX.CAB", emb_lzx21, sizeof(emb_lzx21) }, { "EMBQ7.CAB", emb_q7_21, sizeof(emb_q7_21) },
-		{ "EMBQ3.CAB", emb_q3_12, sizeof(emb_q3_12) }, { NULL, NULL, 0 } };
+		{ "EMBQ3.CAB", emb_q3_12, sizeof(emb_q3_12) }, { "EMBE8.CAB", emb_e8_lzx21, sizeof(emb_e8_lzx21) },
+		{ NULL, NULL, 0 } };
 	ERF e2;
 	HFDI d = FDICreate(m_alloc, m_free, f_open, f_read, f_write, f_close, f_seek, cpuUNKNOWN, &e2);
 	int i;
@@ -838,6 +851,178 @@ static void t_qbad(int n)
 	cab_layout("FCIQBAD.CAB");
 }
 
+/******************************** Extract, DeleteExtractedFiles ********************************/
+
+/* the SESSION structure of the cabinet headers (Wine's cabinet.h layout) */
+typedef struct k98_FILELIST { char* FileName; struct k98_FILELIST* next; BOOL DoExtract; } k98_FILELIST;
+typedef struct
+{
+	INT FileSize;
+	ERF Error;
+	k98_FILELIST* FileList;
+	INT FileCount;
+	INT Operation;
+	CHAR Destination[MAX_PATH];
+	CHAR CurrentFile[MAX_PATH];
+	CHAR Reserved[MAX_PATH];
+	k98_FILELIST* FilterList;
+} k98_SESSION;
+
+/* a path with the probe's folder shown as <dir> */
+static const char* rel(const char* p)
+{
+	static char b[2][MAX_PATH + 8];
+	static int k;
+	size_t n = strlen(dir);
+	k ^= 1;
+	if (!_strnicmp(p, dir, n))
+		sprintf(b[k], "<dir>\\%s", p + n);
+	else
+		sprintf(b[k], "%.260s", p);
+	return b[k];
+}
+
+static void ex_show(const char* what, HRESULT hr, k98_SESSION* s)
+{
+	k98_FILELIST* f;
+	int i;
+	P(" %s = %08lx FileSize %d FileCount %d Operation %d erf %d %d %d", what, (unsigned long) hr, s->FileSize,
+			s->FileCount, s->Operation, s->Error.erfOper, s->Error.erfType, s->Error.fError);
+	P("  CurrentFile '%s' Reserved[0] %02x FileList %s FilterList %s", rel(s->CurrentFile), (unsigned char) s->Reserved[0],
+			s->FileList ? "set" : "NULL", s->FilterList ? "set" : "NULL");
+	for (f = s->FileList, i = 0 ; f && i < 20 ; f = f->next, i++)
+		P("  list %d '%s' DoExtract %d", i, f->FileName ? rel(f->FileName) : "(null)", f->DoExtract);
+}
+
+static void ex_files(const char* sub)
+{
+	static const char* names[] = { "SALAD.TXT", "PHRASE.TXT", "ONE.TXT", "EMPTY.TXT", "RAND.BIN", NULL };
+	char path[MAX_PATH];
+	int i;
+	for (i = 0 ; names[i] ; i++)
+	{
+		long size;
+		unsigned crc;
+		DWORD a;
+		sprintf(path, "%s%s\\%s", dir, sub, names[i]);
+		a = GetFileAttributesA(path);
+		if (a == (DWORD) -1)
+		{
+			P("  file %s\\%s: none", sub, names[i]);
+			continue;
+		}
+		crc = crc_file(path, &size);
+		P("  file %s\\%s: size %ld crc %08x attr %02lx", sub, names[i], size, crc, a & 0xff);
+	}
+}
+
+static void ex_clean(const char* sub)
+{
+	static const char* names[] = { "SALAD.TXT", "PHRASE.TXT", "ONE.TXT", "EMPTY.TXT", "RAND.BIN", NULL };
+	char path[MAX_PATH];
+	int i;
+	for (i = 0 ; names[i] ; i++)
+	{
+		sprintf(path, "%s%s\\%s", dir, sub, names[i]);
+		SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+		DeleteFileA(path);
+	}
+	sprintf(path, "%s%s", dir, sub);
+	RemoveDirectoryA(path);
+}
+
+static void t_extract(void)
+{
+	HMODULE m = GetModuleHandleA("CABINET.DLL");
+	HRESULT (WINAPI* ex)(k98_SESSION*, LPCSTR) = (void*) GetProcAddress(m, "Extract");
+	HRESULT (WINAPI* del)(k98_SESSION*) = (void*) GetProcAddress(m, "DeleteExtractedFiles");
+	static k98_SESSION s;
+	k98_FILELIST filt;
+	char cab[MAX_PATH];
+	HRESULT hr;
+	FILE* f;
+	P("Extract and DeleteExtractedFiles:");
+	if (!ex || !del)
+	{
+		P(" missing");
+		return;
+	}
+	sprintf(cab, "%sEXTRACT.CAB", dir);
+	f = fopen(cab, "wb");
+	fwrite(emb_lzx21, 1, sizeof(emb_lzx21), f);
+	fclose(f);
+	ex_clean("EXA");
+	ex_clean("EXB\\SUB");
+	ex_clean("EXB");
+	/* the list only (the destination does not exist) */
+	memset(&s, 0, sizeof(s));
+	s.Operation = 1;
+	sprintf(s.Destination, "%sEXA", dir);
+	hr = ex(&s, cab);
+	ex_show("Extract FILLFILELIST", hr, &s);
+	P("  destination %s", GetFileAttributesA(s.Destination) == (DWORD) -1 ? "missing" : "exists");
+	/* extract with that list, the second file not wanted */
+	if (s.FileList && s.FileList->next)
+		s.FileList->next->DoExtract = FALSE;
+	s.Operation = 2;
+	hr = ex(&s, cab);
+	ex_show("Extract EXTRACTFILES (list, entry 1 DoExtract 0)", hr, &s);
+	ex_files("EXA");
+	hr = del(&s);
+	ex_show("DeleteExtractedFiles", hr, &s);
+	ex_files("EXA");
+	ex_clean("EXA");
+	/* both at once, a filter list naming one file, a destination two folders deep */
+	memset(&s, 0x00, sizeof(s));
+	memset(&filt, 0, sizeof(filt));
+	filt.FileName = "one.txt";
+	filt.DoExtract = TRUE;
+	s.FilterList = &filt;
+	s.Operation = 3;
+	sprintf(s.Destination, "%sEXB\\SUB", dir);
+	hr = ex(&s, cab);
+	ex_show("Extract FILL|EXTRACT, filter one.txt", hr, &s);
+	ex_files("EXB\\SUB");
+	s.FilterList = NULL;
+	hr = del(&s);
+	ex_show("DeleteExtractedFiles", hr, &s);
+	ex_clean("EXB\\SUB");
+	ex_clean("EXB");
+	/* everything, no list given */
+	memset(&s, 0, sizeof(s));
+	s.Operation = 2;
+	sprintf(s.Destination, "%sEXA", dir);
+	hr = ex(&s, cab);
+	ex_show("Extract EXTRACTFILES (no list)", hr, &s);
+	ex_files("EXA");
+	ex_clean("EXA");
+	/* a cabinet name without a folder (current folder = the probe's) */
+	SetCurrentDirectoryA(dir);
+	memset(&s, 0, sizeof(s));
+	s.Operation = 1;
+	sprintf(s.Destination, "%sEXA", dir);
+	hr = ex(&s, "EXTRACT.CAB");
+	ex_show("Extract FILLFILELIST 'EXTRACT.CAB'", hr, &s);
+	del(&s);
+	/* errors: no such cabinet, not a cabinet */
+	memset(&s, 0, sizeof(s));
+	s.Operation = 1;
+	sprintf(s.Destination, "%sEXA", dir);
+	sprintf(cab, "%sNOSUCH.CAB", dir);
+	hr = ex(&s, cab);
+	ex_show("Extract missing cabinet", hr, &s);
+	GetModuleFileNameA(NULL, cab, sizeof(cab));
+	memset(&s, 0, sizeof(s));
+	s.Operation = 3;
+	sprintf(s.Destination, "%sEXA", dir);
+	hr = ex(&s, cab);
+	ex_show("Extract on the EXE", hr, &s);
+	P("  destination %s", GetFileAttributesA(s.Destination) == (DWORD) -1 ? "missing" : "exists");
+	ex_clean("EXA");
+	sprintf(cab, "%sEXTRACT.CAB", dir);
+	DeleteFileA(cab);
+}
+
 int main(int argc, char** argv)
 {
 	char* p;
@@ -929,6 +1114,7 @@ int main(int argc, char** argv)
 	t_newcomp();
 	t_embedded();
 	t_truncate();
+	t_extract();
 	P("k98cab: done");
 	fclose(g);
 	return 0;

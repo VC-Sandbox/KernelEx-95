@@ -7,7 +7,9 @@
  *  to the previous block's through a pretree; matches found by lzmatch.c over the whole window, the three
  *  repeated offsets used where they fit), or an uncompressed block when that is smaller. Matches stay inside
  *  their frame; every frame ends on a 16-bit boundary, so each data block decodes on its own as FDI and other
- *  readers expect. No E8 call translation (the header says so), which only costs a little on program files.
+ *  readers expect. The E8 call translation is on with a translation size of 12000000, as in every LZX folder of the
+ *  Windows 98 SE CD's cabinets (their first frame header, measured): each frame's E8 xx xx xx xx relative call
+ *  targets are turned into absolute ones before matching, the inverse of what the decoder (lzx.c) undoes.
  */
 #include "k95cab.h"
 
@@ -19,6 +21,8 @@
 /* the format allows offsets up to the window size - 3; one less keeps clear of a 7-Zip bug (25.01: its 4-byte
    match copy goes wrong when the window wraps and the source starts 3 bytes after the destination) */
 #define MAX_DIST_GAP 4
+/* the E8 translation size Microsoft's cabinets carry */
+#define E8_SIZE 12000000
 
 typedef struct
 {
@@ -34,6 +38,8 @@ struct lzxc
 	void (*release)(void*);
 	lzm* m;
 	u32 window_size, pos;           /* pos: bytes of the folder compressed so far */
+	u32 frames;                     /* frames written so far (the translation stops after 32768) */
+	u8* e8buf;                      /* the current frame with its calls translated */
 	int main_elements, first;
 	u32 R0, R1, R2;
 	u8 main_len[MAX_MAIN], length_len[NUM_LENGTH];  /* the previous block's lengths (the decoder's) */
@@ -86,7 +92,8 @@ lzxc* lzxc_create(int window_bits, void* (*alloc)(unsigned long), void (*release
 	s->main_elements = 256 + (slots << 3);
 	s->m = lzm_create(s->window_size, window_bits >= 19 ? 48 : 64, alloc, release);
 	s->tok = (token*) alloc(32768 * sizeof(token));
-	if (!s->m || !s->tok)
+	s->e8buf = (u8*) alloc(32768);
+	if (!s->m || !s->tok || !s->e8buf)
 	{
 		lzxc_destroy(s);
 		return NULL;
@@ -104,6 +111,8 @@ void lzxc_destroy(lzxc* s)
 		lzm_destroy(s->m);
 	if (s->tok)
 		s->release(s->tok);
+	if (s->e8buf)
+		s->release(s->e8buf);
 	s->release(s);
 }
 
@@ -442,6 +451,40 @@ static void parse(lzxc* s, const u8* data, unsigned n)
 
 /******************************** blocks ********************************/
 
+/* the E8 translation of one frame (n bytes starting at folder position pos): a relative call target that the
+   decoder can map back becomes absolute; the same positions and range tests as the decoder's inverse in lzx.c */
+static const u8* e8_translate(lzxc* s, const u8* in, unsigned n)
+{
+	unsigned i;
+	int curpos = (int) s->pos;
+	if (s->frames >= 32768 || n <= 10)
+		return in;
+	memcpy(s->e8buf, in, n);
+	for (i = 0 ; i < n - 10 ; )
+	{
+		u8* p = s->e8buf + i;
+		int rel, abs_off;
+		if (*p != 0xE8)
+		{
+			i++;
+			curpos++;
+			continue;
+		}
+		rel = (int) (p[1] | (p[2] << 8) | (p[3] << 16) | ((u32) p[4] << 24));
+		if (rel >= -curpos && rel < E8_SIZE)
+		{
+			abs_off = rel < E8_SIZE - curpos ? rel + curpos : rel - E8_SIZE;
+			p[1] = (u8) abs_off;
+			p[2] = (u8) (abs_off >> 8);
+			p[3] = (u8) (abs_off >> 16);
+			p[4] = (u8) (abs_off >> 24);
+		}
+		i += 5;
+		curpos += 5;
+	}
+	return s->e8buf;
+}
+
 unsigned lzxc_block(lzxc* s, const u8* in, unsigned n, u8* out)
 {
 	const u8* data;
@@ -452,7 +495,7 @@ unsigned lzxc_block(lzxc* s, const u8* in, unsigned n, u8* out)
 	unsigned i, stored;
 	if (!n || n > 32768)
 		return 0;
-	data = lzm_append(s->m, in, n);
+	data = lzm_append(s->m, e8_translate(s, in, n), n);
 	parse(s, data, n);
 	memset(freq_main, 0, sizeof(freq_main));
 	memset(freq_len, 0, sizeof(freq_len));
@@ -473,7 +516,10 @@ unsigned lzxc_block(lzxc* s, const u8* in, unsigned n, u8* out)
 	s->acc = 0;
 	s->nacc = 0;
 	if (s->first)
-		putbits(s, 0, 1);               /* no E8 translation */
+	{
+		putbits(s, 1, 1);               /* E8 translation, with its size */
+		putbits(s, E8_SIZE, 32);
+	}
 	putbits(s, 1, 3);
 	putbits(s, n >> 8, 16);
 	putbits(s, n & 0xFF, 8);
@@ -490,13 +536,14 @@ unsigned lzxc_block(lzxc* s, const u8* in, unsigned n, u8* out)
 			putbits(s, t->extra, t->nextra);
 	}
 	align16(s);
-	stored = 4 + 12 + n + (n & 1);        /* (the header takes 2 words, first frame or not) */
+	stored = (s->first ? 8 : 4) + 12 + n + (n & 1);   /* the header: 2 words, 4 with the first frame's E8 size */
 	if (s->opos < stored)
 	{
 		memcpy(s->main_len, main_len, sizeof(main_len));
 		memcpy(s->length_len, length_len, sizeof(length_len));
 		s->first = 0;
 		s->pos += n;
+		s->frames++;
 		return s->opos;
 	}
 	/* an uncompressed block: the repeated offsets as they were, then the bytes */
@@ -507,7 +554,10 @@ unsigned lzxc_block(lzxc* s, const u8* in, unsigned n, u8* out)
 	s->acc = 0;
 	s->nacc = 0;
 	if (s->first)
-		putbits(s, 0, 1);
+	{
+		putbits(s, 1, 1);
+		putbits(s, E8_SIZE, 32);
+	}
 	putbits(s, 3, 3);
 	putbits(s, n >> 8, 16);
 	putbits(s, n & 0xFF, 8);
@@ -529,5 +579,6 @@ unsigned lzxc_block(lzxc* s, const u8* in, unsigned n, u8* out)
 		out[s->opos++] = 0;             /* the padding byte after an odd-sized block */
 	s->first = 0;
 	s->pos += n;
+	s->frames++;
 	return s->opos;
 }
