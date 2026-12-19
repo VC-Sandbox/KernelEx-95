@@ -306,6 +306,11 @@ static void log_drv(const char* when)
 	h = CreateFileA("\\\\.\\SSE95", 0, 0, NULL, OPEN_EXISTING, 0, NULL);
 	if (h != INVALID_HANDLE_VALUE && DeviceIoControl(h, 2, NULL, 0, na, sizeof(na), &n, NULL))
 		P("  threads that had no save area: %lu", na[0]);
+	/* version 2: APM suspend/resume (Power_Event) - suspend the machine while ksse runs to exercise it */
+	n = 0;
+	if (h != INVALID_HANDLE_VALUE && DeviceIoControl(h, 3, NULL, 0, na, 16, &n, NULL) && n == 16)
+		P("  power events %lu, suspend saves %lu, resume CR4 repairs %lu, resume register reloads %lu",
+				na[0], na[1], na[2], na[3]);
 	if (h != INVALID_HANDLE_VALUE)
 		CloseHandle(h);
 }
