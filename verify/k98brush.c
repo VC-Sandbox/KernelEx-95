@@ -30,8 +30,9 @@
  *  [path] (FillPath, StrokeAndFillPath, SelectClipPath + PatBlt), [emf]/[wmf] (FillRect, PatBlt, Rectangle,
  *  FillRgn recorded into an enhanced and a Windows metafile: the brush records - whole bitmap or 8x8 corner - and
  *  the played-back pixels), [pklimit] (32-bit packed DIB brushes from 64x64 to 753x489, a FillRect recorded into
- *  both metafiles: where 95 stops making the brush and recording the whole pattern) and, only with a printer name as
- *  second argument, [printer] (one page per brush printed
+ *  both metafiles: where 95 stops making the brush and recording the whole pattern), [mfbrush] (the records of 24-,
+ *  8- and 32-bit DIB sections and DDBs around that limit, and two shapes on the 8-bit target) and, only with a
+ *  printer name as second argument, [printer] (one page per brush printed
  *  into K98PRN.PRN beside the log: size and checksum; needs the same driver on both systems).
  *  FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
@@ -1804,6 +1805,93 @@ static void sec_pklimit(void)
 	ReleaseDC(NULL, scr);
 }
 
+/* [mfbrush] (added later) the brush records of more large brushes - DIB sections of 32, 24 and 8 bits, DDBs of
+ * the screen's depth, around 95's packed DIB limit (a 127x127 32-bit packed DIB is the largest 95 took in
+ * [pklimit]) - a FillRect recorded into an EMF and a WMF, and two shapes on the 8-bit DIB target: KernelEx-95 makes
+ * the real brush of a 32-bit DIB section and of a colour DDB a full-size 32-bit packed DIB where 95 takes one, so 95
+ * records the whole pattern as 98 does ([emf] dibsec753 / ddb64); do 98's records of 24- and 8-bit DIB sections
+ * keep their depth, and do 98's 8-bit target colours of large DDB brushes ("dib8 ddb64") follow the DDB or the DIB? */
+static void sec_mfbrush(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 32, 64, 64, "dibsec32 64" }, { K_DIBSEC, 24, 64, 64, "dibsec24 64" },
+		{ K_DIBSEC, 8, 64, 64, "dibsec8 64" }, { K_DIBSEC, 32, 127, 127, "dibsec32 127" },
+		{ K_DIBSEC, 32, 128, 128, "dibsec32 128" }, { K_DDB, 32, 127, 127, "ddb 127" }, { K_DDB, 32, 128, 128, "ddb 128" },
+		{ K_DDB, 32, 64, 64, "ddb64" } };
+	static const int ops[] = { 15, 20 };
+	target t, t8;
+	unsigned k, i;
+	HDC scr = GetDC(NULL);
+	RECT fr;
+	char* s = (char*) malloc(1024);
+	fr.left = fr.top = 0;
+	fr.right = MulDiv(TW, GetDeviceCaps(scr, HORZSIZE) * 100, GetDeviceCaps(scr, HORZRES));
+	fr.bottom = MulDiv(TH, GetDeviceCaps(scr, VERTSIZE) * 100, GetDeviceCaps(scr, VERTRES));
+	LOG("[mfbrush] brush records of more large brushes (FillRect into an EMF and a WMF), shapes on the 8-bit target\n");
+	if (!s || !target_new(&t, T_DIB32))
+	{
+		free(s);
+		ReleaseDC(NULL, scr);
+		return;
+	}
+	if (!target_new(&t8, T_DIB8))
+	{
+		target_free(&t);
+		free(s);
+		ReleaseDC(NULL, scr);
+		return;
+	}
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+	{
+		pbrush b;
+		BYTE f;
+		POINT org;
+		int ret;
+		const char* op;
+		HDC m;
+		make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+		if (!b.br)
+		{
+			LOG("  %s: no brush (err %lu)\n", br[k].name, b.err);
+			free_brush(&b);
+			continue;
+		}
+		if ((m = CreateEnhMetaFileA(scr, NULL, &fr, NULL)) != NULL)
+		{
+			HENHMETAFILE he;
+			ret = -7;
+			op = do_op(0, m, b.br, &f, &org, &ret, TRUE);
+			do_op(0, m, b.br, &f, &org, &ret, FALSE);
+			he = CloseEnhMetaFile(m);
+			s[0] = 0;
+			EnumEnhMetaFile(NULL, he, emf_rec, s, NULL);
+			LOG("  emf %-13s %-13s ret %s records%s\n", br[k].name, op, ret ? "nonzero" : "0", s);
+			DeleteEnhMetaFile(he);
+		}
+		else
+			LOG("  emf %s: CreateEnhMetaFile failed (%lu)\n", br[k].name, GetLastError());
+		if ((m = CreateMetaFileA(NULL)) != NULL)
+		{
+			HMETAFILE hw;
+			ret = -7;
+			op = do_op(0, m, b.br, &f, &org, &ret, FALSE);
+			hw = CloseMetaFile(m);
+			wmf_recs(hw, s);
+			LOG("  wmf %-13s %-13s ret %s records %s\n", br[k].name, op, ret ? "nonzero" : "0", s);
+			DeleteMetaFile(hw);
+		}
+		else
+			LOG("  wmf %s: CreateMetaFile failed (%lu)\n", br[k].name, GetLastError());
+		for (i = 0 ; i < sizeof(ops) / sizeof(ops[0]) ; i++)
+			run_op(&t8, &b, br[k].name, ops[i]);
+		free_brush(&b);
+	}
+	target_free(&t8);
+	target_free(&t);
+	free(s);
+	ReleaseDC(NULL, scr);
+}
+
 /* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
  * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
  * the file's size and checksum. Equal files need the same driver on both systems. */
@@ -1908,6 +1996,7 @@ int main(int argc, char** argv)
 	sec_path();
 	sec_meta();
 	sec_pklimit();
+	sec_mfbrush();
 	if (argc >= 3)
 		sec_printer(argv[2]);
 	LOG("done\n");

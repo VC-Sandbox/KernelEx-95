@@ -58,6 +58,9 @@
 #define PB_SHEET_MIN 256          /* sheets are at least this wide and high (fewer BitBlts) */
 #define PB_MASK_MAX (4096 * 4096) /* largest area (pixels) a mask may cover; larger: 95's own fill */
 #define PB_BYTES_MAX 0x10000000   /* largest pixel buffer (bytes) made or read here; larger: 95's own brush */
+#define PB_PACKED_MAX 0xFFFF       /* largest packed DIB (header + bits) a full-size real brush is tried with: 95
+                                   * made the brush of a 127x127 32-bit one (64556 bytes) and refused 128x128 and every
+                                   * larger one (65576 bytes on) - k98brush [pklimit] */
 
 enum { API_PATTERN, API_DIBPAT, API_DIBPATPT, API_INDIRECT };
 
@@ -473,6 +476,47 @@ static BITMAPINFO* packed_from_sheet(HBITMAP sheet, int sw, int sh, int cw, int 
 	return bi;
 }
 
+/* a w x h 32-bit packed DIB (heap, bottom-up) of a colour DDB, or NULL */
+static BITMAPINFO* packed_from_ddb(HBITMAP bm, int w, int h)
+{
+	BITMAPINFO* bi = (BITMAPINFO*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(BITMAPINFOHEADER) + 4 * w * h);
+	HDC scr;
+	int got;
+	if (!bi)
+		return NULL;
+	bi->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bi->bmiHeader.biWidth = w;
+	bi->bmiHeader.biHeight = h;
+	bi->bmiHeader.biPlanes = 1;
+	bi->bmiHeader.biBitCount = 32;
+	scr = GetDC(NULL);
+	got = GetDIBits(scr, bm, 0, h, (BYTE*) bi + sizeof(BITMAPINFOHEADER), bi, DIB_RGB_COLORS);
+	ReleaseDC(NULL, scr);
+	if (got != h)
+	{
+		HeapFree(GetProcessHeap(), 0, bi);
+		return NULL;
+	}
+	bi->bmiHeader.biSizeImage = 0;
+	bi->bmiHeader.biClrUsed = 0;
+	return bi;
+}
+
+/* the real brush of a large pattern as a full-size 32-bit packed DIB brush, where 95 makes one: metafiles then record
+ * the whole pattern, as 98 SE records it (EMR_CREATEDIBPATTERNBRUSHPT usage 0, 32 bits, the whole bitmap, for a
+ * 753x489 32-bit DIB section and a 64x64 32-bit DDB - k98brush [emf]), while every fill but FillRect and PatBlt still
+ * tiles its top-left 8x8 pixels (95 draws a packed DIB brush larger than 8x8 so: its own 64x64 and 127x127 32-bit
+ * ones, [pklimit] playback). NULL (pk freed) when it is too large or 95 refuses it: the caller makes the 8x8 one. */
+static HBRUSH full_packed_brush(BITMAPINFO* pk, int w, int h)
+{
+	HBRUSH b = NULL;
+	if (pk && sizeof(BITMAPINFOHEADER) + 4 * (DWORD) w * h <= PB_PACKED_MAX)
+		b = CreateDIBPatternBrushPt(pk, DIB_RGB_COLORS);
+	if (!b && pk)
+		HeapFree(GetProcessHeap(), 0, pk);
+	return b;
+}
+
 static HBRUSH real_create(int api, UINT style, ULONG_PTR hatch, UINT usage)
 {
 	switch (api)
@@ -540,6 +584,26 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 		r.sheet = sheet_from_ddb(bm, &ds.dsBm, r.sw, r.sh);
 		if (!r.sheet)
 			return h;                             /* no copy: 95's brush as it is */
+		if (!r.mono && ds.dsBm.bmBitsPixel * ds.dsBm.bmPlanes > 8
+				&& sizeof(BITMAPINFOHEADER) + 4 * (DWORD) r.w * r.ht <= PB_PACKED_MAX)
+		{
+			/* a colour DDB of more than 8 bits (98's EMF record of a 64x64 32-bit one: the whole bitmap as a 32-bit
+			 * DIB, measured; 95's own brush of it records its 8x8 corner): the real brush becomes a full-size 32-bit
+			 * packed copy when 95 makes it; GetObject still answers BS_PATTERN, colour 0, the program's bitmap.
+			 * Monochrome and palette DDBs keep 95's own brush (98's records of them are not measured: mono16's EMF
+			 * record is a monochrome brush there) */
+			BITMAPINFO* pk = packed_from_ddb(bm, r.w, r.ht);
+			HBRUSH f = full_packed_brush(pk, r.w, r.ht);
+			if (f)
+			{
+				DeleteObject(h);
+				h = f;
+				r.cropmem = pk;
+				r.as_pattern = TRUE;
+				r.hatch_ours = (ULONG_PTR) pk;
+				r.hatch_app = (ULONG_PTR) bm;
+			}
+		}
 		pb_store(&r, h);
 		return h;
 	}
@@ -572,7 +636,18 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	 * checksums on dib8, while 95's brushes of an 8x8 32-bit DDB or DIB-section copy give other colours). Only when
 	 * 95 will not make that brush: a DDB copy (the colours of 95's DDB brushes) */
 	fits8 = (r.w <= 8 && r.ht <= 8) || thin;
-	if (r.sheet)
+	if (r.sheet && !fits8 && ds.dsBmih.biBitCount == 32)
+	{
+		/* a 32-bit DIB section: the whole pattern, where 95 makes that brush (full_packed_brush); other depths keep
+		 * the 8x8 corner below (98's records of them are not measured yet: k98brush [mfbrush]) */
+		BITMAPINFO* pk = packed_from_sheet(r.sheet, r.sw, r.sh, r.w, r.ht);
+		if ((h = full_packed_brush(pk, r.w, r.ht)) != NULL)
+		{
+			r.cropmem = pk;
+			r.as_pattern = TRUE;
+		}
+	}
+	if (r.sheet && !h)
 	{
 		BITMAPINFO* pk = packed_from_sheet(r.sheet, r.sw, r.sh, fits8 ? r.w : 8, fits8 ? r.ht : 8);
 		if (pk)
