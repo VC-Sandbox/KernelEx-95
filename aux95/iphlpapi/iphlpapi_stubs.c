@@ -11,8 +11,6 @@ DWORD WINAPI k95stub_DeleteIPAddress(DWORD a0) { return (DWORD) 50; }
 DWORD WINAPI k95stub_DeleteIpForwardEntry(DWORD a0) { return (DWORD) 50; }
 DWORD WINAPI k95stub_DeleteIpNetEntry(DWORD a0) { return (DWORD) 50; }
 DWORD WINAPI k95stub_DeleteProxyArpEntry(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; }
-DWORD WINAPI k95stub_GetAdapterIndex(DWORD a0, DWORD a1) { return (DWORD) 50; }
-DWORD WINAPI k95stub_GetRTTAndHopCount(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 50; }
 DWORD WINAPI k95stub_GetUniDirectionalAdapterInfo(DWORD a0, DWORD a1) { return (DWORD) 50; }
 DWORD WINAPI k95stub_InternalCreateIpForwardEntry(DWORD a0) { return (DWORD) 50; }
 DWORD WINAPI k95stub_InternalCreateIpNetEntry(DWORD a0) { return (DWORD) 50; }

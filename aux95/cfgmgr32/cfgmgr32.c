@@ -500,6 +500,38 @@ X95 CONFIGRET WINAPI x95_CM_Disconnect_Machine(HMACHINE hMachine)
 	return CR_CALL_NOT_IMPLEMENTED;
 }
 
+/* the _Ex forms of the list functions and of CM_Open_DevNode_Key and CM_Get_Version (the machine handle is ignored
+   as by the other _Ex functions here: Windows 98 SE's CFGMGR32 has no remote machines) */
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_Size_ExA(PULONG l, PCSTR flt, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_List_SizeA(l, flt, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_Size_ExW(PULONG l, PCWSTR flt, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_List_SizeW(l, flt, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_ExA(PCSTR flt, PCHAR b, ULONG l, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_ListA(flt, b, l, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_ExW(PCWSTR flt, PWCHAR b, ULONG l, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_ListW(flt, b, l, f); }
+X95 CONFIGRET WINAPI x95_CM_Open_DevNode_Key_Ex(DEVINST dn, REGSAM sam, ULONG prof, REGDISPOSITION d, PHKEY k, ULONG f, HMACHINE m)
+{
+	return x95_CM_Open_DevNode_Key(dn, sam, prof, d, k, f);
+}
+X95 WORD WINAPI x95_CM_Get_Version_Ex(HMACHINE m) { return x95_CM_Get_Version(); }
+
+/* CM_Reset_Children_Marks and CM_Remove_Unmarked_Children (the Configuration Manager services of the same names,
+   (DEVNODE, ULONG flags); the _Ex forms add the machine handle - argument counts reasoned from the Windows 95/98
+   DDK's CONFIGMG services, verify/k98auxp.c measures them on 98 SE). They are for bus enumerators marking the
+   children they still find; a program cannot reach CONFIGMG's marks on Windows 95, so a valid call fails like the
+   other device-changing functions here, with CR_CALL_NOT_IMPLEMENTED. */
+static CONFIGRET marks(DEVINST dn, ULONG f)
+{
+	HKEY k;
+	if (f)
+		return CR_INVALID_FLAG;
+	if (!(k = open_node(dn)))
+		return CR_INVALID_DEVNODE;
+	RegCloseKey(k);
+	return CR_CALL_NOT_IMPLEMENTED;
+}
+X95 CONFIGRET WINAPI x95_CM_Reset_Children_Marks(DEVINST dn, ULONG f) { return marks(dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Reset_Children_Marks_Ex(DEVINST dn, ULONG f, HMACHINE m) { return marks(dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Remove_Unmarked_Children(DEVINST dn, ULONG f) { return marks(dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Remove_Unmarked_Children_Ex(DEVINST dn, ULONG f, HMACHINE m) { return marks(dn, f); }
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
 	if (reason == DLL_PROCESS_ATTACH)

@@ -51,10 +51,6 @@ DWORD WINAPI k95stub_CM_Get_Class_NameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) 
 DWORD WINAPI k95stub_CM_Get_Class_NameW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Get_Class_Name_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Get_Class_Name_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
-DWORD WINAPI k95stub_CM_Get_Device_ID_List_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
-DWORD WINAPI k95stub_CM_Get_Device_ID_List_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
-DWORD WINAPI k95stub_CM_Get_Device_ID_List_Size_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; }
-DWORD WINAPI k95stub_CM_Get_Device_ID_List_Size_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Get_Device_Interface_AliasA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Get_Device_Interface_AliasW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Get_Device_Interface_Alias_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; }
@@ -89,7 +85,6 @@ DWORD WINAPI k95stub_CM_Get_Res_Des_Data(DWORD a0, DWORD a1, DWORD a2, DWORD a3)
 DWORD WINAPI k95stub_CM_Get_Res_Des_Data_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Get_Res_Des_Data_Size(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Get_Res_Des_Data_Size_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; }
-DWORD WINAPI k95stub_CM_Get_Version_Ex(DWORD a0) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Intersect_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Invert_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Is_Dock_Station_Present(DWORD a0) { return (DWORD) 0x34; }
@@ -103,7 +98,6 @@ DWORD WINAPI k95stub_CM_Open_Class_KeyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, 
 DWORD WINAPI k95stub_CM_Open_Class_KeyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Open_Class_Key_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Open_Class_Key_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; }
-DWORD WINAPI k95stub_CM_Open_DevNode_Key_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Query_Arbitrator_Free_Data(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Query_Arbitrator_Free_Data_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Query_Arbitrator_Free_Size(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; }
@@ -145,4 +139,4 @@ DWORD WINAPI k95stub_CM_Unregister_Device_InterfaceW(DWORD a0, DWORD a1) { retur
 DWORD WINAPI k95stub_CM_Unregister_Device_Interface_ExA(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; }
 DWORD WINAPI k95stub_CM_Unregister_Device_Interface_ExW(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; }
 
-/* left out (no argument count known): CM_Remove_Unmarked_Children CM_Remove_Unmarked_Children_Ex CM_Reset_Children_Marks CM_Reset_Children_Marks_Ex */
+/* left out (no argument count known): none */

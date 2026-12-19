@@ -3,8 +3,8 @@ LIBRARY CABINET.DLL
 EXPORTS
 	GetDllVersion=x95_GetDllVersion @1
 	DllGetVersion=x95_DllGetVersion @2
-	Extract=k95stub_Extract @3
-	DeleteExtractedFiles=k95stub_DeleteExtractedFiles @4
+	Extract=x95_Extract @3
+	DeleteExtractedFiles=x95_DeleteExtractedFiles @4
 	FCICreate=x95_FCICreate @10
 	FCIAddFile=x95_FCIAddFile @11
 	FCIFlushFolder=x95_FCIFlushFolder @12
