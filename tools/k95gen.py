@@ -32,7 +32,7 @@ import sys, os, re, struct, subprocess
 
 LLVM = os.environ.get('LLVM', '/home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64')
 DLLS = ['KERNEL32', 'USER32', 'GDI32', 'ADVAPI32', 'SHELL32', 'COMCTL32', 'COMDLG32', 'IMM32', 'RASAPI32', 'SHLWAPI', 'NTDLL', 'WININET',
-        'SETUPAPI', 'CFGMGR32', 'DESK.CPL']
+        'SETUPAPI', 'CFGMGR32', 'DESK.CPL', 'ICMUI']
 OPTIONAL = {'SETUPAPI', 'CFGMGR32'}
 # modules that are not DLLs (named with their extension). The reference folders hold Windows 98 SE's DESK.CPL as
 # DESKW95.CPL (the CD's name, same exports) and no Windows 95 DESK.CPL: 95's exports (DESK.CPL 4.00.950, read from

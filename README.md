@@ -27,8 +27,9 @@ the programs it runs. All of that was written against Windows 98's internals. Th
 - **fixes the wide-character functions of Windows 95's own SHLWAPI 4.70**, 35 of which crash or answer wrongly on
   95 (it relies on USER32 functions Windows 95 does not implement), for the programs KernelEx runs.
 - **adds the DLLs Windows 95 lacks**, as KernelEx's own code: SHFOLDER, SENSAPI, POWRPROF, HID, OLEACC,
-  CFGMGR32, SETUPAPI, IPHLPAPI, CABINET, USP10 (Uniscribe), STI, STREAMCI, CTL3D32, KSUSER and TWAIN_32 (the 32-bit
-  TWAIN source manager). They are installed in the KernelEx folder and used only while
+  CFGMGR32, SETUPAPI, IPHLPAPI, CABINET, USP10 (Uniscribe), STI, STREAMCI, CTL3D32, KSUSER, TWAIN_32 (the 32-bit
+  TWAIN source manager) and MSCMS (Image Color Management 2.0 with its own colour matching module; ICMUI's
+  SetupColorMatching is added too). They are installed in the KernelEx folder and used only while
   Windows has no DLL of that name, so a real one installed later (for example by Internet Explorer 5) wins.
   Nothing is copied into SYSTEM.
 - **converts Windows 98 SE's 20 single-byte code pages with 98's tables** (the euro sign in 1252, 775/855/857, which
