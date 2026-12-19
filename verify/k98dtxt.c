@@ -13,7 +13,8 @@
  *          RTL reading, internal) x a wide and a narrow rectangle: the return value, the last error, the rectangle
  *          afterwards, the string afterwards (DT_MODIFYSTRING; the 4 characters after the terminator start as '~'),
  *          and the drawn pixels of a 256x128 monochrome bitmap (black pixel count, bounding box, FNV-1a hash);
- *  - [cnt] count -1, the length, a part, 0, a NULL string with count 0;
+ *  - [cnt] count -1, the length, a part, 0, a NULL string with count 0 (the NULL string in a child process each:
+ *          k98dtxt -c <file> <font> <api> <format>; a fault or hang costs that line only);
  *  - [ex]  DrawTextExA/DrawTextExW with no DRAWTEXTPARAMS, with margins and tab length, with cbSize 0 and 24:
  *          the same plus uiLengthDrawn (starts as 0DEADh);
  *  - [map] MM_LOENGLISH (y axis up): return value and rectangles;
@@ -21,7 +22,8 @@
  *          10) with plain and euro strings: the returned extent and the pixels;
  *  - [ext] GetTextExtentPoint32A, GetTextExtentPointA, GetTextExtentExPointA (fit within 40, the partial extents),
  *          GetTextExtentPoint32W and GetCharWidthA/GetCharWidth32A of 80h, 8Eh, 9Eh, 'A';
- *  - [poly] PolyTextOutA with 80h strings, and whether its pixels equal two ExtTextOutA calls.
+ *  - [poly] PolyTextOutA with 80h strings, and whether its pixels equal two ExtTextOutA calls;
+ *  - [cp]  the DC's current position after DrawTextA/W of prefixed strings (MoveToEx(1, 2) before each call).
  *  The W strings are the A strings mapped with 98 SE's code page 1252 (80h = U+20AC, 8Eh = U+017D, 9Eh = U+017E;
  *  the other bytes used are ASCII or Latin-1), written out here so that every system gets the same W text.
  *  Run on stock 98 SE (the reference), on 95 with KernelEx (default mode) and with KernelEx off (95's own answers).
@@ -31,6 +33,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #ifndef DT_HIDEPREFIX
 #define DT_HIDEPREFIX 0x00100000
@@ -265,6 +268,8 @@ static void one(const char* tag, int api, const char* s, int cnt, const RECT* ri
 	fprintf(g, "\n");
 }
 
+static int g_quiet;   /* child: no font line */
+
 static HFONT setfont(int fi)
 {
 	HFONT f;
@@ -285,7 +290,8 @@ static HFONT setfont(int fi)
 	GetTextFaceA(dc, sizeof(face), face);
 	memset(&tm, 0, sizeof(tm));
 	GetTextMetricsA(dc, &tm);
-	fprintf(g, "font %d '%s' -> '%s' h %ld asc %ld desc %ld int %ld ext %ld ave %ld max %ld pf %02x cs %d\n", fi,
+	if (!g_quiet)
+		fprintf(g, "font %d '%s' -> '%s' h %ld asc %ld desc %ld int %ld ext %ld ave %ld max %ld pf %02x cs %d\n", fi,
 		fonts[fi] ? fonts[fi] : "(SYSTEM_FONT)", face, tm.tmHeight, tm.tmAscent, tm.tmDescent, tm.tmInternalLeading,
 		tm.tmExternalLeading, tm.tmAveCharWidth, tm.tmMaxCharWidth, tm.tmPitchAndFamily, tm.tmCharSet);
 	return fonts[fi] ? f : NULL;
@@ -304,6 +310,62 @@ static void dt_matrix(int fi)
 					one(tag, api, strs[s], -1, &rects[ri], fls[k].f, NULL);
 				}
 			}
+}
+
+static char g_log[MAX_PATH];
+#define CHILD_WAIT 30000
+
+/* child: a fault writes one line and ends the process (no error box on 9x) */
+static const char* g_ctag;
+static int g_capi;
+static LONG WINAPI child_filter(EXCEPTION_POINTERS* e)
+{
+	if (g) {
+		fprintf(g, "%s %s -> fault %08lx\n", g_ctag, g_capi ? "W" : "A", e->ExceptionRecord->ExceptionCode);
+		fclose(g);
+		g = NULL;
+	}
+	ExitProcess(e->ExceptionRecord->ExceptionCode);
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+/* parent: "cnt null" (DrawTextA/W with a NULL string and count 0) in a child process that writes its line to
+   <log>.tmp; the line is copied into the log, or "child ended with <exit code>" when the child wrote none */
+static void run_child(int fi, int api, UINT f)
+{
+	char self[MAX_PATH], tmp[MAX_PATH + 8], cmd[3 * MAX_PATH + 64], line[512];
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	DWORD code = 0xFFFFFFFF;
+	FILE* t;
+	int got = 0;
+	sprintf(tmp, "%s.tmp", g_log);
+	DeleteFileA(tmp);
+	GetModuleFileNameA(NULL, self, sizeof(self));
+	sprintf(cmd, "\"%s\" -c \"%s\" %d %d %u", self, tmp, fi, api, f);
+	ZeroMemory(&si, sizeof(si));
+	si.cb = sizeof(si);
+	fflush(g);
+	if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+		if (WaitForSingleObject(pi.hProcess, CHILD_WAIT) != WAIT_OBJECT_0) {
+			TerminateProcess(pi.hProcess, 0xDEADDEAD);   /* hung: never leave it behind */
+			WaitForSingleObject(pi.hProcess, 5000);
+		}
+		GetExitCodeProcess(pi.hProcess, &code);
+		CloseHandle(pi.hProcess);
+		CloseHandle(pi.hThread);
+	}
+	t = fopen(tmp, "r");
+	if (t) {
+		while (fgets(line, sizeof(line), t)) {
+			fputs(line, g);
+			got = 1;
+		}
+		fclose(t);
+	}
+	DeleteFileA(tmp);
+	if (!got)
+		fprintf(g, "cnt f%d null f%x n=0 %s -> child ended with %08lx\n", fi, f, api ? "W" : "A", code);
 }
 
 static void cnt_tests(int fi)
@@ -327,8 +389,8 @@ static void cnt_tests(int fi)
 			}
 	for (k = 0; k < sizeof(ff) / sizeof(ff[0]); k++)
 		for (api = 0; api < 2; api++) {
-			sprintf(tag, "cnt f%d null f%x n=0", fi, ff[k]);
-			one(tag, api, NULL, 0, &rects[0], ff[k], NULL);
+			/* a NULL string: in a child process, so a fault in USER costs this line only */
+			run_child(fi, api, ff[k]);
 			sprintf(tag, "cnt f%d empty f%x n=0", fi, ff[k]);
 			one(tag, api, "", 0, &rects[0], ff[k], NULL);
 		}
@@ -471,10 +533,67 @@ static void poly_tests(int fi)
 	fprintf(g, " %s ExtTextOutA\n", h1 == h2 ? "same as" : "differs from");
 }
 
+/* [cp] the DC's current position after DrawText with a prefix (the underline is a line): MoveToEx(1, 2) first */
+static void cp_tests(int fi)
+{
+	static const int ss[] = { 3, 4, 22 };
+	static const UINT ff[] = { 0, DT_SINGLELINE, DT_EXPANDTABS, DT_CALCRECT, DT_NOPREFIX };
+	unsigned i, k;
+	char tag[64];
+	for (i = 0; i < sizeof(ss) / sizeof(ss[0]); i++)
+		for (k = 0; k < sizeof(ff) / sizeof(ff[0]); k++) {
+			int api;
+			for (api = 0; api < 2; api++) {
+				POINT p = { -1, -1 };
+				MoveToEx(dc, 1, 2, NULL);
+				sprintf(tag, "cp f%d s%d f%x", fi, ss[i], ff[k]);
+				one(tag, api, strs[ss[i]], -1, &rects[0], ff[k], NULL);
+				GetCurrentPositionEx(dc, &p);
+				fprintf(g, "%s %s cp %ld,%ld\n", tag, api ? "W" : "A", p.x, p.y);
+			}
+		}
+}
+
+static void setup_dc(void)
+{
+	dc = CreateCompatibleDC(NULL);
+	bm = CreateBitmap(BW, BH, 1, 1, NULL);
+	SelectObject(dc, bm);
+	SetTextColor(dc, RGB(0, 0, 0));
+	SetBkColor(dc, RGB(255, 255, 255));
+	SetBkMode(dc, OPAQUE);
+}
+
+/* child: k98dtxt -c <file> <font> <api> <format>: one "cnt null" line into <file> */
+static int child_main(char** argv)
+{
+	char tag[64];
+	int fi = atoi(argv[3]), api = atoi(argv[4]);
+	UINT f = (UINT) strtoul(argv[5], NULL, 10);
+	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
+	if (fi < 0 || fi > 3)
+		return 2;
+	g = fopen(argv[2], "w");
+	if (!g)
+		return 1;
+	sprintf(tag, "cnt f%d null f%x n=0", fi, f);
+	g_ctag = tag;
+	g_capi = api;
+	SetUnhandledExceptionFilter(child_filter);
+	setup_dc();
+	g_quiet = 1;
+	setfont(fi);
+	one(tag, api, NULL, 0, &rects[0], f, NULL);
+	fclose(g);
+	return 0;
+}
+
 int main(int argc, char** argv)
 {
-	char log[MAX_PATH], *s;
+	char* log = g_log, *s;
 	int fi;
+	if (argc >= 6 && !strcmp(argv[1], "-c"))
+		return child_main(argv);
 	if (argc > 1) {
 		lstrcpynA(log, argv[1], MAX_PATH);
 	} else {
@@ -486,12 +605,7 @@ int main(int argc, char** argv)
 	if (!g)
 		return 1;
 	fprintf(g, "k98dtxt version %08lx ACP %u LCID %04lx\n", GetVersion(), GetACP(), GetSystemDefaultLCID());
-	dc = CreateCompatibleDC(NULL);
-	bm = CreateBitmap(BW, BH, 1, 1, NULL);
-	SelectObject(dc, bm);
-	SetTextColor(dc, RGB(0, 0, 0));
-	SetBkColor(dc, RGB(255, 255, 255));
-	SetBkMode(dc, OPAQUE);
+	setup_dc();
 	fprintf(g, "dc tech %d\n", GetDeviceCaps(dc, TECHNOLOGY));
 	for (fi = 0; fi < 4; fi++) {
 		HFONT f = setfont(fi);
@@ -502,6 +616,7 @@ int main(int argc, char** argv)
 		tab_tests(fi);
 		ext_tests(fi);
 		poly_tests(fi);
+		cp_tests(fi);
 		SelectObject(dc, GetStockObject(SYSTEM_FONT));
 		if (f)
 			DeleteObject(f);
