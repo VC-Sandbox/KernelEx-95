@@ -6,14 +6,16 @@
  *  DrawTextW that kexbasen forwarded to converts the text to the ANSI code page and calls 95's DrawTextA, whose GDI
  *  converts it again with 95's code page 1252 - so the euro (80h) and the other bytes 98 SE's 1252 added are drawn
  *  as the missing-glyph box (verify/k98euro.c). Here DrawTextA/DrawTextExA/DrawTextW/DrawTextExW lay the text out
- *  with k95_dtengine.h (Wine's DrawText algorithm: lines, word break, tabs and DT_TABSTOP, prefixes, end/path/word
- *  ellipses with DT_MODIFYSTRING, alignment, DT_CALCRECT, DRAWTEXTPARAMS) and draw it through KernelEx's GDI text
+ *  with k95_dtengine.h (Wine's DrawText algorithm brought to 98 SE's measured rules: lines, word break, tabs and
+ *  DT_TABSTOP, prefixes, end/path/word ellipses with DT_MODIFYSTRING, alignment, DT_CALCRECT, DRAWTEXTPARAMS) and
+ *  draw it through KernelEx's GDI text
  *  functions: A text byte for byte through ExtTextOutA_new and k95_extent32A, which convert the strings holding a
  *  byte 95's 1252 maps differently with KernelEx's table (k95_eurotext.c); W text through ExtTextOutW_new and
  *  GetTextExtentPoint32W, or, in a raster ANSI font, as the bytes 98's 1252 gives (k95_euro_textA).
- *  98 SE's own DrawText has not been measured yet: verify/k98dtxt.c logs it (return values, rectangles, modified
- *  strings, uiLengthDrawn, pixels) and the next VM run decides; until then the layout follows Wine (tools/dtexttest.c
- *  runs the probe with this layout under Wine; WIN95.md lists where it departs from Wine 10).
+ *  98 SE's own DrawTextA is measured by verify/k98dtxt.c (parity round 5, log s98r3); k95_dtengine.h lists the rules
+ *  taken from it. Stock 98 SE has no DrawTextW/DrawTextExW (0, error 120); 98 with KernelEx draws W text through
+ *  MSLU and DrawTextA, so the W functions here follow the same layout (tools/dtexttest.c runs the probe with this
+ *  layout under Wine).
  *  Switch: HKLM\Software\KernelEx, DWORD "K95DrawText" = 0 turns it off (read once per process): DrawTextA/ExA are
  *  then 95's own and DrawTextW/ExW MSLU's, as before. Off as well on a double-byte ANSI code page (the layout does
  *  not break lines between double-byte characters, which a Far East USER does).

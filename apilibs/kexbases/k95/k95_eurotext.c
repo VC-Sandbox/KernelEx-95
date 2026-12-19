@@ -11,8 +11,9 @@
  *    W text output to a printer driver is not measured), and its font is TrueType (a raster font such as MS Sans
  *    Serif draws byte 80h as its own glyph 80h on 95 as on 98; that is the font file's, nothing is converted there)
  *    and of ANSI_CHARSET (98 converts it with 1252),
- *  - and the string has a byte that KernelEx's 1252 table maps differently from 95's own (80h, 8Eh, 9Eh - found at
- *    run time by comparing the two tables); any other string goes to 95's A function unchanged.
+ *  - and the string has byte 80h (KernelEx's 1252 table maps it to U+20AC, 95's to U+0080); 8Eh and 9Eh, which 98's
+ *    1252 also maps differently, stay 95's: 98 SE's GDI draws them in an A string as the missing-glyph box too
+ *    (verify/k98dtxt.c [ext]); any other string goes to 95's A function unchanged.
  *  ExtTextOutA with ETO_GLYPH_INDEX (glyph numbers, no text) is never converted.
  *  The same conversion serves GetTextExtentPoint32A (kexbases Gdi32/GetTextExtentPoint32_fix.c: the extent of the
  *  euro glyph that is drawn, not of the missing-glyph box), TabbedTextOutA/GetTabbedTextExtentA and KernelEx's own
@@ -68,13 +69,13 @@ extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn)
 		return NULL;
 	if (!diff_ready)
 		find_diff();
+	/* only byte 80h: 98 SE's GDI draws 8Eh and 9Eh of an A string as the missing-glyph box, as 95 does (k98dtxt
+	 * [ext]: GetTextExtentPoint32A/GetCharWidthA of 8Eh in Arial = 10, the box, not the 7 of U+017D; DrawTextA's
+	 * pixels show no caron) */
 	for (i = 0 ; i < n ; i++)
-	{
-		BYTE b = (BYTE) s[i];
-		if ((diff1252[b / 32] >> (b % 32)) & 1)
+		if ((BYTE) s[i] == 0x80)
 			break;
-	}
-	if (i == n)
+	if (i == n || !((diff1252[0x80 / 32] >> (0x80 % 32)) & 1))
 		return NULL;
 	e = GetLastError();
 	if (GetDeviceCaps(hdc, TECHNOLOGY) != DT_RASDISPLAY || GetTextCharset(hdc) != ANSI_CHARSET ||
@@ -84,11 +85,21 @@ extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn)
 		return NULL;
 	}
 	w = n <= bufn ? buf : (LPWSTR) HeapAlloc(GetProcessHeap(), 0, n * sizeof(WCHAR));
-	if (w && MultiByteToWideChar_new(1252, 0, s, n, w, n) != n)
+	if (w && MultiByteToWideChar(1252, 0, s, n, w, n) != n)
 	{
 		if (w != buf)
 			HeapFree(GetProcessHeap(), 0, w);
 		w = NULL;
+	}
+	if (w)
+	{
+		/* 95's own table for every byte, KernelEx's for 80h */
+		char c = (char) 0x80;
+		WCHAR euro = 0;
+		MultiByteToWideChar_new(1252, 0, &c, 1, &euro, 1);
+		for (i = 0 ; i < n ; i++)
+			if ((BYTE) s[i] == 0x80)
+				w[i] = euro;
 	}
 	SetLastError(e);
 	return w;
