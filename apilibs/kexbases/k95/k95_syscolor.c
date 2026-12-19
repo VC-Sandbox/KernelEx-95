@@ -2,8 +2,8 @@
  *  KernelEx - Windows 95 port (GPL v2)
  *
  *  Windows 98's system colours 25-28 and its user interface effect settings, for programs KernelEx runs on
- *  Windows 95 (inventory item GRADCAP). Only the answers programs get are changed: Windows 95's own drawing (title
- *  bars, menus, combo boxes, painted inside 16-bit USER) stays as it is, for every program.
+ *  Windows 95 (inventory item GRADCAP). Only the answers programs get are changed: Windows 95's own drawing (menus,
+ *  combo boxes, painted inside 16-bit USER) stays as it is; title bars of KernelEx programs: k95_gradcap.c.
  *
  *  Colours. Windows 98 added COLOR_HOTLIGHT (26), COLOR_GRADIENTACTIVECAPTION (27) and
  *  COLOR_GRADIENTINACTIVECAPTION (28); Windows 95's table ends at COLOR_INFOBK (24). Index 25 (no name in the SDK)
@@ -34,7 +34,8 @@
  *  (FALSE, last error kept) but writes 0 to pvParam; a GET with a NULL pvParam succeeds without writing (0x1008,
  *  0x2000 measured; the effect bits and 0x2000-0x2004 answer so here); 0x2004 (SPI_GETFOREGROUNDFLASHCOUNT) is 3.
  *  0x2005 (its SET) is reasoned like 0x2001/0x2003.
- *  The answers only: 95 itself does not animate menus or draw gradient captions, and does not lock the foreground.
+ *  The answers only: 95 itself does not animate menus and does not lock the foreground (gradient captions of
+ *  KernelEx programs: k95_gradcap.c).
  */
 
 #include "k95.h"
