@@ -54,7 +54,7 @@ int main(int argc, char** argv)
 	SystemParametersInfoA(0x1009 /* SPI_SETGRADIENTCAPTIONS */, 0, (PVOID) FALSE, 0);
 	k95_get_proc()->gc_loaded = TRUE;   /* every shape, for the check */
 	{
-		static const LONG prm[P_COUNT] = { 1, 15, -1, -1, -3, 5, 0 };
+		static const LONG prm[P_COUNT] = { 1, 15, 16, 18 };
 		memcpy(g_proc.gc_prm, prm, sizeof(prm));
 	}
 	k95_gradcap_thread();

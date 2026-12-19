@@ -14,7 +14,8 @@
  *  WM_SETICON of a visible top-level window with a caption, the caption box (inside the frame, SM_CY(SM)CAPTION - 1
  *  rows) is read back from the screen; the pixels 95 painted in the caption colour (compared in the screen's own
  *  format: both caption brushes are drawn into a bitmap of that format and read back the same way) are replaced by
- *  the gradient colour of their column, the caption buttons (95's layout) are left out, and the box is written back.
+ *  the gradient colour of their column, the caption buttons (95's layout, gc_buttons) are left out, and the box is
+ *  written back (k98grad: with 95's own pixels from its KernelEx-off run this gives 98's rows exactly).
  *  Text and icon stay as 95 drew them. No window procedure is subclassed, so GWL_WNDPROC and the Unicode window
  *  layer's thunks are untouched. Which state (active/inactive) 95 drew is read from the pixels (the colour that
  *  covers more of the box); only when both caption colours are the same the message (WM_NCACTIVATE's wParam) or
@@ -29,24 +30,31 @@
  *  change through KernelEx's SystemParametersInfo(SPI_SETGRADIENTCAPTIONS) or SetSysColors(27/28) repaints every
  *  caption (k95_gradcap_changed); a thread that found the gradient off checks again after such a change.
  *
- *  The formula (98 SE, k98capt [title]/[draw], parity run 1: three pixels each). Per column x of the box:
- *  v = c0 + (c1 - c0) * (x - xs) / (xe - xs) per channel, truncated, c0 left of xs, c1 from xe on; the same in every
- *  row (not measured). Window caption (392 px, icon + 3 buttons): xs = SM_CXSMICON + 1 (17), xe = the left edge of
- *  the minimize button (340); this gives 7 of the 9 measured channel values, the other two are 1 too high.
- *  DrawCaption (200 px, no buttons): xs = rect.left - 3, xe = rect.right + 5; 7 of 9 values for 0x2b, 0x29's one
- *  pixel 1 off in two channels. Nothing else is measured, so by default (Shapes = 9) only these two are drawn:
- *    1  a caption with system menu, minimize and maximize boxes, not a tool window, no WS_EX_DLGMODALFRAME/
- *       WS_EX_CONTEXTHELP, not minimized (the measured shape at 400 px; other widths and maximized windows use the
- *       same rule unmeasured - k98grad measures them)
- *    2  every other normal caption (other buttons, no icon, minimized): extrapolated - xs = SM_CXSMICON + 1 with an
- *       icon, else 0; xe = the leftmost button, else the right edge
- *    4  tool windows (small caption): extrapolated the same way
- *    8  DrawCaption(DC_GRADIENT)
- *  The rest keeps 95's solid caption until verify/k98grad.c has measured 98 (whole rows, several widths, shapes and
- *  colour pairs). Every number is a parameter, read once per process from HKLM\Software\KernelEx\GradientCaptions95
- *  (REG_DWORD, all optional): Enable (0 = never), Shapes (the bits above), WinStart / WinEnd (pixels from the box's
- *  left / right edge; -1 = the icon / button rule above), DrawStart / DrawEnd (offset from rect.left / rect.right),
- *  Round (0 truncate, 1 round half away from zero).
+ *  The gradient: Windows 98 SE's, derived from verify/k98grad.c's whole caption rows (parity round 5: 4 widths, 9
+ *  window shapes, active/inactive, 3 colour pairs, DrawCaption at 4 widths, 2 offsets and 2 heights) and exact for
+ *  every logged pixel. A caption box (or DrawCaption rectangle) w wide and h high has three parts, the same in every
+ *  row: [0, xs) is c0 (the caption colour; the icon area), [xe, w) is c1 (the gradient colour; under the buttons),
+ *  and [xs, xe) the gradient. The gradient's length R = xe - xs is rounded up to a multiple of 16 (R'; heights 15 and
+ *  18 measured - at h 30, k98grad's DrawCaption of height 30, R' = R; parameters Unit / UnitMaxHeight below) and
+ *  centred over it: it starts at x0 = xs - (R' - R) / 2. It is painted in 2-pixel bands from x0: column x lies in band
+ *  n = (x - x0) / 2, and each channel is c0 + floor(2 n * step / 256), step = (c1 - c0) * 256 / R' truncated toward
+ *  zero (C division). The parts:
+ *    window, with a system menu and not a tool window: xs = h (SM_CYCAPTION - 1 = 18; also with WS_EX_DLGMODALFRAME);
+ *      otherwise 0. xe = w without a system menu; tool window: w - SM_CXSMSIZE; with a minimize or maximize box:
+ *      w - 3 SM_CXSIZE; with WS_EX_CONTEXTHELP: w - 2 SM_CXSIZE; close button only: w - SM_CXSIZE - 2. Maximized
+ *      windows the same (measured).
+ *    DrawCaption: xs = h (the rectangle's height; with or without DC_ICON - without, 98 leaves [0, h) unpainted, as
+ *      95 does), with DC_SMALLCAP 0 (measured without DC_ICON); xe = w.
+ *  Measured: the whole box of window captions at 104, 242, 392, 632 and 640 (maximized) px, every shape below at
+ *  392/394 px; DrawCaption at 60, 200, 333, 640 px, offsets 0 and 7, flags 29/2d/2b/2c (normal, icon, small,
+ *  inactive), heights 15, 18, 30; k98capt's [title]/[draw] pixels. Shapes (the bits of the Shapes parameter):
+ *    1  normal window captions (not minimized, not a tool window): measured
+ *    2  minimized windows: the same rule, not measured - off by default
+ *    4  tool windows (small caption): measured
+ *    8  DrawCaption(DC_GRADIENT): measured
+ *  Parameters, read once per process from HKLM\Software\KernelEx\GradientCaptions95 (REG_DWORD, all optional):
+ *  Enable (0 = never), Shapes (default 13), Unit (the rounding of R, default 16; 0 or 1: none), UnitMaxHeight (the
+ *  largest caption height that rounds, default 18: the measured 15 and 18 round, 30 does not; 19-29 not measured).
  *
  *  Still solid, or flickering: 95 paints solid first and the gradient follows (a short flash on activation, title
  *  changes and repaints); USER paints captions without one of these messages in places not measured on 95 - the
@@ -64,16 +72,15 @@
 extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni, BOOL* ret);
 extern "C" DWORD WINAPI k95_GetSysColor(int nIndex) __asm__("_k95_GetSysColor@4");
 
-#define GC_SHAPE_MEASURED 1
-#define GC_SHAPE_OTHER    2
+#define GC_SHAPE_WINDOW   1
+#define GC_SHAPE_MIN      2
 #define GC_SHAPE_TOOL     4
 #define GC_SHAPE_DRAW     8
 
-enum { P_ENABLE, P_SHAPES, P_WINSTART, P_WINEND, P_DRAWSTART, P_DRAWEND, P_ROUND, P_COUNT };
-static const char* const prm_name[P_COUNT] = { "Enable", "Shapes", "WinStart", "WinEnd", "DrawStart", "DrawEnd",
-	"Round" };
-/* the defaults: see the formula above */
-static const LONG prm_default[P_COUNT] = { 1, GC_SHAPE_MEASURED | GC_SHAPE_DRAW, -1, -1, -3, 5, 0 };
+enum { P_ENABLE, P_SHAPES, P_UNIT, P_UNITMAXH, P_COUNT };   /* at most 8 (k95_proc.gc_prm) */
+static const char* const prm_name[P_COUNT] = { "Enable", "Shapes", "Unit", "UnitMaxHeight" };
+/* the defaults: see the gradient above */
+static const LONG prm_default[P_COUNT] = { 1, GC_SHAPE_WINDOW | GC_SHAPE_TOOL | GC_SHAPE_DRAW, 16, 18 };
 
 static LONG gc_gen = 1;   /* shared by every process: bumped by k95_gradcap_changed */
 
@@ -118,41 +125,60 @@ static int gc_bpp(HDC dc)
 	return GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
 }
 
-/* the gradient colour of column x, as a 32-bit DIB pixel (0x00RRGGBB) */
-static DWORD gc_value(COLORREF c0, COLORREF c1, int x, int xs, int xe, LONG round)
+/* the caption colours of columns 0..w-1 as 32-bit DIB pixels (0x00RRGGBB), Windows 98 SE's way (see the top): c0 in
+ * [0, xs), c1 in [xe, w), between them the gradient in 2-pixel bands; h is the caption's height */
+static void gc_columns(DWORD* out, int w, COLORREF c0, COLORREF c1, int xs, int xe, int h, const LONG* prm)
 {
-	DWORD out = 0;
-	int k;
+	int len = xe - xs, len2 = len, x0, x, k, a[3], step[3];
+	DWORD v0 = 0, v1 = 0;
+	LONG unit = prm[P_UNIT];
+	if (len > 0 && unit > 1 && unit <= 4096 && h <= prm[P_UNITMAXH])
+		len2 = (len + unit - 1) / unit * unit;
+	x0 = xs - (len2 - len) / 2;
 	for (k = 0 ; k < 3 ; k++)   /* COLORREF: R, G, B from the low byte up */
 	{
-		int a = (c0 >> (8 * k)) & 0xFF, b = (c1 >> (8 * k)) & 0xFF, v;
-		if (xe <= xs)
-			v = x < xs ? a : b;
-		else if (x <= xs)
-			v = a;
-		else if (x >= xe)
-			v = b;
-		else
-		{
-			int d = b - a, n = x - xs, len = xe - xs;
-			if (round)
-				v = a + (2 * d * n + (d >= 0 ? len : -len)) / (2 * len);
-			else
-				v = a + d * n / len;
-		}
-		out |= (DWORD) v << (16 - 8 * k);
+		int b = (c1 >> (8 * k)) & 0xFF;
+		a[k] = (c0 >> (8 * k)) & 0xFF;
+		step[k] = len2 > 0 ? (b - a[k]) * 256 / len2 : 0;   /* truncated toward zero */
+		v0 |= (DWORD) a[k] << (16 - 8 * k);
+		v1 |= (DWORD) b << (16 - 8 * k);
 	}
-	return out;
+	for (x = 0 ; x < w ; x++)
+	{
+		DWORD v = 0;
+		int n;
+		if (x < xs || len <= 0)
+		{
+			out[x] = x < xs ? v0 : v1;
+			continue;
+		}
+		if (x >= xe)
+		{
+			out[x] = v1;
+			continue;
+		}
+		n = (x - x0) / 2 * 2;   /* x >= xs >= x0 */
+		for (k = 0 ; k < 3 ; k++)
+		{
+			int t = n * step[k], c;
+			c = a[k] + (t >= 0 ? t / 256 : -((-t + 255) / 256));   /* floor */
+			if (c < 0)
+				c = 0;
+			else if (c > 255)
+				c = 255;
+			v |= (DWORD) c << (16 - 8 * k);
+		}
+		out[x] = v;
+	}
 }
 
 static int gc_shape(LONG st, LONG ex)
 {
+	if (st & WS_MINIMIZE)
+		return GC_SHAPE_MIN;
 	if (ex & WS_EX_TOOLWINDOW)
 		return GC_SHAPE_TOOL;
-	if ((st & WS_SYSMENU) && (st & WS_MINIMIZEBOX) && (st & WS_MAXIMIZEBOX) && !(st & WS_MINIMIZE)
-			&& !(ex & (WS_EX_DLGMODALFRAME | WS_EX_CONTEXTHELP)))
-		return GC_SHAPE_MEASURED;
-	return GC_SHAPE_OTHER;
+	return GC_SHAPE_WINDOW;
 }
 
 /* frame thickness as Windows 95 draws it (as k95_user32.c's GetTitleBarInfo) */
@@ -178,7 +204,7 @@ static void gc_frame(LONG st, LONG ex, int* cx, int* cy)
 
 /* the caption buttons in box coordinates (box w wide), Windows 95's layout: close 2 from the right edge, then (2 px
  * apart) maximize or help, minimize next to maximize; each (SM_CXSIZE - 2) x (SM_CYSIZE - 4), 2 below the top
- * (reasoned from 95's look; the k98grad_off run on 95 shows the exact rectangles) */
+ * (k98grad_off on 95: every caption pixel outside these rectangles in the caption colour, none inside) */
 static int gc_buttons(LONG st, LONG ex, int w, RECT* r)
 {
 	BOOL tool = (ex & WS_EX_TOOLWINDOW) != 0;
@@ -252,6 +278,7 @@ static void gc_paint(HWND hwnd, int hint)
 	RECT wr, btn[4], cr;
 	POINT org = { 0, 0 };
 	int cx, cy, w, h, x, y, nbtn, shape, act, xs, xe;
+	BOOL tool;
 	HDC wdc, mdc;
 	HBITMAP bmp, old;
 	BITMAPINFO bi;
@@ -321,16 +348,22 @@ static void gc_paint(HWND hwnd, int hint)
 	if (c0 == c1)
 		goto done;
 	nbtn = gc_buttons(st, ex, w, btn);
-	if (prm[P_WINSTART] >= 0)
-		xs = prm[P_WINSTART];
+	/* 98 SE's parts (see the top): the icon area, the gradient, under the buttons */
+	tool = (ex & WS_EX_TOOLWINDOW) != 0;
+	xs = (st & WS_SYSMENU) && !tool ? h : 0;
+	if (!(st & WS_SYSMENU))
+		xe = w;
+	else if (tool)
+		xe = w - GetSystemMetrics(SM_CXSMSIZE);
+	else if (st & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
+		xe = w - 3 * GetSystemMetrics(SM_CXSIZE);
+	else if (ex & WS_EX_CONTEXTHELP)
+		xe = w - 2 * GetSystemMetrics(SM_CXSIZE);
 	else
-		xs = ((st & WS_SYSMENU) && !(ex & (WS_EX_TOOLWINDOW | WS_EX_DLGMODALFRAME))) ? GetSystemMetrics(SM_CXSMICON) + 1 : 0;
-	if (prm[P_WINEND] >= 0)
-		xe = w - prm[P_WINEND];
-	else
-		xe = nbtn ? btn[nbtn - 1].left : w;
-	for (x = 0 ; x < w ; x++)
-		grad[x] = gc_value(c0, c1, x, xs, xe, prm[P_ROUND]);
+		xe = w - GetSystemMetrics(SM_CXSIZE) - 2;
+	if (xe < xs)
+		xe = xs;
+	gc_columns(grad, w, c0, c1, xs, xe, h, prm);
 	for (y = 0 ; y < h ; y++)
 	{
 		DWORD* row = bits + y * w;
@@ -453,11 +486,12 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 {
 	k95_proc* p;
 	const LONG* prm;
-	int w, h, x, n, act, xs, xe, bpp;
+	int w, h, x, n, act, xs, bpp;
+	DWORD c0dib;
 	DWORD type;
 	HDC mdc = NULL;
 	HBITMAP bt = NULL, bo = NULL, bc = NULL, o1 = NULL;
-	DWORD *pt = NULL, *po = NULL, *pc = NULL;
+	DWORD *pt = NULL, *po = NULL, *pc = NULL, *grad = NULL;
 	BITMAPINFO bi;
 	COLORREF c0, c1;
 	RECT r;
@@ -495,7 +529,8 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	bi.bmiHeader.biPlanes = 1;
 	bi.bmiHeader.biBitCount = 32;
 	mdc = CreateCompatibleDC(hdc);
-	if (mdc)
+	grad = (DWORD*) HeapAlloc(GetProcessHeap(), 0, w * sizeof(DWORD));
+	if (mdc && grad)
 	{
 		bt = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, (void**) &pt, NULL, 0);   /* the target's pixels */
 		bo = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, (void**) &po, NULL, 0);   /* 95's caption over 00 */
@@ -503,6 +538,7 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	}
 	if (!bt || !bo || !bc)
 	{
+		if (grad) HeapFree(GetProcessHeap(), 0, grad);
 		if (bt) DeleteObject(bt);
 		if (bo) DeleteObject(bo);
 		if (bc) DeleteObject(bc);
@@ -516,6 +552,7 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	if (!BitBlt(mdc, 0, 0, w, h, hdc, lprc->left, lprc->top, SRCCOPY))
 	{
 		SelectObject(mdc, o1);
+		HeapFree(GetProcessHeap(), 0, grad);
 		DeleteObject(bt);
 		DeleteObject(bo);
 		DeleteObject(bc);
@@ -534,21 +571,25 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	ret = DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
 	SelectObject(mdc, bt);
 	GdiFlush();
-	xs = prm[P_DRAWSTART];
-	xe = w + prm[P_DRAWEND];
+	/* 98 SE: the icon area is the rectangle's height wide (with or without DC_ICON), none with DC_SMALLCAP; the
+	 * gradient runs to the right edge */
+	xs = (uFlags & DC_SMALLCAP) ? 0 : h;
+	gc_columns(grad, w, c0, c1, xs, w, h, prm);
+	c0dib = (c0 & 0xFF) << 16 | (c0 & 0xFF00) | (c0 >> 16 & 0xFF);
 	for (x = 0 ; x < n ; x++)
 	{
 		DWORD a = po[x], b = pc[x];
 		if (a != b)
 			continue;                 /* not painted by DrawCaption: the target's pixel */
-		if ((a & 0xFFFFFF) == ((c0 & 0xFF) << 16 | (c0 & 0xFF00) | (c0 >> 16 & 0xFF)))
-			pt[x] = gc_value(c0, c1, x % w, xs, xe, prm[P_ROUND]);
+		if ((a & 0xFFFFFF) == c0dib)
+			pt[x] = grad[x % w];
 		else
 			pt[x] = a;
 	}
 	GdiFlush();
 	BitBlt(hdc, lprc->left, lprc->top, w, h, mdc, 0, 0, SRCCOPY);
 	SelectObject(mdc, o1);
+	HeapFree(GetProcessHeap(), 0, grad);
 	DeleteObject(bt);
 	DeleteObject(bo);
 	DeleteObject(bc);
@@ -604,8 +645,8 @@ K95API("USER32", int, MessageBoxIndirectA, 4, (const MSGBOXPARAMSA* lpmbp))
 	return MessageBoxIndirectA(lpmbp);
 }
 
-/* FlashWindow: whether 95's sends WM_NCACTIVATE is not measured (k98grad [flash]); the caption is painted over
- * afterwards either way */
+/* FlashWindow: the caption is painted over afterwards (95's sends WM_NCACTIVATE, k98grad [flash]). 95 answers an
+ * active caption before the call with 0x40 (u95d k98grad [flash] 0: ret 64), 98 SE with 1 (TRUE): 1 here */
 K95API("USER32", BOOL, FlashWindow, 8, (HWND hWnd, BOOL bInvert))
 {
 	BOOL r;
@@ -613,5 +654,5 @@ K95API("USER32", BOOL, FlashWindow, 8, (HWND hWnd, BOOL bInvert))
 	r = FlashWindow(hWnd, bInvert);
 	if (GetWindowThreadProcessId(hWnd, NULL) == GetCurrentThreadId())
 		gc_paint(hWnd, -1);
-	return r;
+	return r ? TRUE : FALSE;
 }
