@@ -48,15 +48,45 @@ static HKEY known_dlls_key;
 #define MAX_KNOWN95 64
 static struct { char name[16]; char file[16]; } known95[MAX_KNOWN95];
 static int known95_count;
+/* the Windows folder: Windows 98 SE keeps some of these DLLs there, not in SYSTEM (TWAIN_32.DLL); a DLL of that
+ * name in either folder is the system's own, and such a name may also be loaded by its full path in WINDOWS */
+static char windows_path[MAX_PATH];
+static int windows_path_len;
+static const char* const known95_windir[] = { "TWAIN_32" };
+
+static bool known95_in_windir(const char* name)
+{
+	for (int i = 0 ; i < (int) (sizeof(known95_windir) / sizeof(known95_windir[0])) ; i++)
+		if (!lstrcmpi(name, known95_windir[i]))
+			return true;
+	return false;
+}
+
+/* dir\name.DLL exists */
+static bool known95_exists(const char* dir, int len, const char* name)
+{
+	char path[MAX_PATH];
+	int n = strlen(name);
+	if (len <= 0 || len + n + 6 >= MAX_PATH)
+		return false;
+	memcpy(path, dir, len);
+	path[len] = '\\';
+	memcpy(path + len + 1, name, n);
+	strcpy(path + len + 1 + n, ".DLL");
+	return GetFileAttributes(path) != 0xFFFFFFFF;
+}
 
 static void init_known95()
 {
 	HKEY k;
-	char name[16], file[16], path[MAX_PATH];
+	char name[16], file[16];
 	DWORD i, nn, fn, type;
 	known95_count = 0;
 	if (!is_win95 || RegOpenKey(HKEY_LOCAL_MACHINE, "Software\\KernelEx\\KnownDLLs95", &k) != ERROR_SUCCESS)
 		return;
+	windows_path_len = GetWindowsDirectory(windows_path, sizeof(windows_path));
+	if (windows_path_len >= (int) sizeof(windows_path))
+		windows_path_len = 0;
 	for (i = 0 ; known95_count < MAX_KNOWN95 ; i++)
 	{
 		nn = sizeof(name);
@@ -65,11 +95,8 @@ static void init_known95()
 			break;
 		if (type != REG_SZ || system_path_len + nn + 6 >= MAX_PATH)
 			continue;
-		memcpy(path, system_path, system_path_len);
-		path[system_path_len] = '\\';
-		strcpy(path + system_path_len + 1, name);
-		strcat(path, ".DLL");
-		if (GetFileAttributes(path) != 0xFFFFFFFF)
+		if (known95_exists(system_path, system_path_len, name)
+				|| (known95_in_windir(name) && known95_exists(windows_path, windows_path_len, name)))
 			continue;                     /* the system has its own */
 		strcpy(known95[known95_count].name, name);
 		strcpy(known95[known95_count].file, file);
@@ -769,7 +796,10 @@ static BOOL WINAPI IsKnownKexDLL(char* name, const char* ext)
 			}
 		}
 
-		if (!len || (len == system_path_len && !strncmp(name, system_path, len)))
+		/* win95 port: a KnownDLLs95 name whose Windows 98 home is the Windows folder, loaded by that full path */
+		bool windir = is_win95 && len && len == windows_path_len && !strnicmp(name, windows_path, len)
+			&& known95_in_windir(file);
+		if (!len || (len == system_path_len && !strncmp(name, system_path, len)) || windir)
 		{
 			res = RegQueryValueEx(known_dlls_key, file, NULL, &type, (BYTE*) new_path, &size);
 			if (res != ERROR_SUCCESS)

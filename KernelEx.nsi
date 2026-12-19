@@ -379,6 +379,9 @@ Section "Install"
     !insertmacro AUX95_INSTALL usp10.dll USP10
     !insertmacro AUX95_INSTALL sti.dll STI
     !insertmacro AUX95_INSTALL streamci.dll STREAMCI
+    !insertmacro AUX95_INSTALL ctl3d32.dll CTL3D32
+    !insertmacro AUX95_INSTALL ksuser.dll KSUSER
+    !insertmacro AUX95_INSTALL twain_32.dll TWAIN_32
     ;SSE95.VXD: the file always, the VxD key only when chosen (default configuration page)
     GetTempFileName $0 "$INSTDIR"
     File /oname=$0 "sse95\SSE95.vxd"
@@ -487,6 +490,9 @@ Section "Uninstall"
   !insertmacro AUX95_UNINSTALL usp10.dll USP10
   !insertmacro AUX95_UNINSTALL sti.dll STI
   !insertmacro AUX95_UNINSTALL streamci.dll STREAMCI
+  !insertmacro AUX95_UNINSTALL ctl3d32.dll CTL3D32
+  !insertmacro AUX95_UNINSTALL ksuser.dll KSUSER
+  !insertmacro AUX95_UNINSTALL twain_32.dll TWAIN_32
   Delete /REBOOTOK "$INSTDIR\SSE95.vxd"
   DeleteRegKey HKLM "System\CurrentControlSet\Services\VxD\SSE95"
   
