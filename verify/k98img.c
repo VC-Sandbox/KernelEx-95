@@ -593,6 +593,142 @@ static void tpix_case(unsigned t, unsigned c)
 	dib_free(&d);
 }
 
+/* [r6pix] (round 6): raw data for what 98's checksums cannot settle - one line per case:
+ *  "gfix": 16 RECT_H rectangles of pseudo-random colours and widths, 3 rows each, one checksum (separates the
+ *    fixed-point forms that give 98's [gradient] checksums);
+ *  "gtri rows": [gradient]'s TRIANGLE, for each row the first and last changed x and the raw pixels there (98's
+ *    triangle rasterisation);
+ *  "setpixel raw": the raw pixel values SetPixelV stores for 12 colours at 4 positions (16-bit DIB sections: 98's and
+ *    95's colour conversion, dithered or not);
+ *  "RECT_H row 10 raw": the raw pixels of row 10 after [gradient]'s RECT_H (dither of 16- and 8-bit targets);
+ *  "mono source pixels": TransparentBlt from a monochrome source as [transparent] "monochrome source, white
+ *    transparent", destination pixels (as [tpix]) and the source bits at 0..4,0 */
+static const char* const g_r6_cases[] = { "gfix", "gtri rows", "setpixel raw", "RECT_H row 10 raw",
+	"mono source pixels" };
+
+static DWORD raw_px(const dib* d, int x, int y)
+{
+	const BYTE* p = d->px + y * d->stride;
+	switch (d->bpp)
+	{
+	case 32: p += x * 4; return p[0] | (p[1] << 8) | (p[2] << 16) | ((DWORD) p[3] << 24);
+	case 24: p += x * 3; return p[0] | (p[1] << 8) | (p[2] << 16);
+	case 16: p += x * 2; return p[0] | (p[1] << 8);
+	case 8: return p[x];
+	case 1: return (p[x >> 3] >> (7 - (x & 7))) & 1;
+	}
+	return 0;
+}
+
+static void r6_case(unsigned t, unsigned c)
+{
+	dib d, bg;
+	char line[4096];
+	int x, y, i;
+	BOOL r = 0;
+	line[0] = 0;
+	if (!dib_new(&d, DW, DH, g_bpps[t]) || !dib_new(&bg, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-20s -> no target DIB section\n", g_bpps[t], g_r6_cases[c]);
+		dib_free(&d);
+		dib_free(&bg);
+		return;
+	}
+	background(&d);
+	background(&bg);
+	if (c == 0)
+	{
+		DWORD seed = 12345;
+		TRIVERTEX v[2];
+		GRADIENT_RECT gr = { 0, 1 };
+		r = 1;
+		for (i = 0 ; i < 16 ; i++)
+		{
+			int k;
+			ZeroMemory(v, sizeof(v));
+			for (k = 0 ; k < 2 ; k++)
+			{
+				seed = seed * 1103515245 + 12345; v[k].Red = (COLOR16) (seed >> 8);
+				seed = seed * 1103515245 + 12345; v[k].Green = (COLOR16) (seed >> 8);
+				seed = seed * 1103515245 + 12345; v[k].Blue = (COLOR16) (seed >> 8);
+			}
+			seed = seed * 1103515245 + 12345;
+			v[0].x = (LONG) ((seed >> 16) % 8); v[1].x = DW - (LONG) ((seed >> 20) % 8);
+			v[0].y = i * 3; v[1].y = i * 3 + 3;
+			r &= GradientFill(d.dc, v, 2, &gr, 1, GRADIENT_FILL_RECT_H);
+		}
+		sprintf(line, " sum %08lx", sum(&d));
+	}
+	else if (c == 1 || c == 3)
+	{
+		TRIVERTEX v[3];
+		GRADIENT_TRIANGLE gt = { 0, 1, 2 };
+		GRADIENT_RECT gr = { 0, 1 };
+		ZeroMemory(v, sizeof(v));
+		v[0].x = 4; v[0].y = 3; v[0].Red = 0xff00; v[0].Green = 0x2000;
+		v[1].x = 60; v[1].y = 40; v[1].Green = 0xc000; v[1].Blue = 0xff00;
+		v[2].x = 10; v[2].y = 44; v[2].Red = 0x8000; v[2].Green = 0x8000; v[2].Blue = 0x1000;
+		r = c == 1 ? GradientFill(d.dc, v, 3, &gt, 1, GRADIENT_FILL_TRIANGLE)
+			: GradientFill(d.dc, v, 2, &gr, 1, GRADIENT_FILL_RECT_H);
+		GdiFlush();
+		if (c == 1)
+			for (y = 0 ; y < DH ; y++)
+			{
+				int x1 = -1, x2 = -1;
+				for (x = 0 ; x < DW ; x++)
+					if (raw_px(&d, x, y) != raw_px(&bg, x, y))
+					{
+						if (x1 < 0)
+							x1 = x;
+						x2 = x;
+					}
+				if (x1 >= 0)
+					sprintf(line + strlen(line), " %d:%d-%d %lx %lx", y, x1, x2, raw_px(&d, x1, y), raw_px(&d, x2, y));
+			}
+		else
+			for (x = 0 ; x < DW ; x++)
+				sprintf(line + strlen(line), " %lx", raw_px(&d, x, 10));
+	}
+	else if (c == 2)
+	{
+		static const COLORREF cols[] = { RGB(36, 30, 105), RGB(28, 30, 99), RGB(92, 106, 98), RGB(255, 255, 255),
+			RGB(252, 4, 3), RGB(4, 252, 5), RGB(1, 2, 3), RGB(127, 128, 129), RGB(200, 100, 50), RGB(7, 15, 23),
+			RGB(250, 251, 253), RGB(12, 20, 36) };
+		static const int pos[][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 5, 3 } };
+		unsigned k, j;
+		r = 1;
+		for (k = 0 ; k < sizeof(cols) / sizeof(cols[0]) ; k++)
+		{
+			sprintf(line + strlen(line), " %06lx:", (DWORD) cols[k]);
+			for (j = 0 ; j < 4 ; j++)
+			{
+				SetPixelV(d.dc, pos[j][0], pos[j][1], cols[k]);
+				GdiFlush();
+				sprintf(line + strlen(line), "%s%lx", j ? "," : "", raw_px(&d, pos[j][0], pos[j][1]));
+			}
+		}
+	}
+	else if (c == 4)
+	{
+		static const int px[][2] = { { 8, 6 }, { 9, 6 }, { 10, 6 }, { 11, 6 }, { 12, 6 }, { 10, 8 }, { 7, 6 } };
+		dib s;
+		unsigned k;
+		dib_new(&s, SW, SH, 1);
+		source_any(&s);
+		r = TransparentBlt(d.dc, 8, 6, SW, SH, s.dc, 0, 0, SW, SH, RGB(255, 255, 255));
+		GdiFlush();
+		for (k = 0 ; k < sizeof(px) / sizeof(px[0]) ; k++)
+			sprintf(line + strlen(line), " (%d,%d) %06lx", px[k][0], px[k][1], (DWORD) GetPixel(d.dc, px[k][0], px[k][1]));
+		strcat(line, " src");
+		for (k = 0 ; k < 5 ; k++)
+			sprintf(line + strlen(line), " %lu", raw_px(&s, (int) k, 0));
+		dib_free(&s);
+	}
+	LOG("  dib%-2d %-20s -> %d%s\n", g_bpps[t], g_r6_cases[c], r, line);
+	dib_free(&bg);
+	dib_free(&d);
+}
+
 /********************************* children *********************************/
 
 struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
@@ -606,6 +742,7 @@ static const struct sec_t g_secs[] = {
 	{ 'h', g_grad2_cases, sizeof(g_grad2_cases) / sizeof(g_grad2_cases[0]), 36, grad2_case },
 	{ 'f', g_first_cases, sizeof(g_first_cases) / sizeof(g_first_cases[0]), 40, first_case },
 	{ 'p', g_tpix_cases, sizeof(g_tpix_cases) / sizeof(g_tpix_cases[0]), 36, tpix_case },
+	{ 'r', g_r6_cases, sizeof(g_r6_cases) / sizeof(g_r6_cases[0]), 20, r6_case },
 };
 #define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
 #define CHILD_WAIT 30000
@@ -840,6 +977,9 @@ int main(int argc, char** argv)
 	LOG("[tpix] TransparentBlt: destination pixels after a same-size blend (added in round 5)\n");
 	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
 		run_cases('p', t, 0, sec_find('p')->n);
+	LOG("[r6pix] raw pixels for what the checksums cannot settle (added in round 6)\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		run_cases('r', t, 0, sec_find('r')->n);
 	LOG("done\n");
 	fclose(g);
 	return 0;
