@@ -31,8 +31,9 @@
  *  FillRgn recorded into an enhanced and a Windows metafile: the brush records - whole bitmap or 8x8 corner - and
  *  the played-back pixels), [pklimit] (32-bit packed DIB brushes from 64x64 to 753x489, a FillRect recorded into
  *  both metafiles: where 95 stops making the brush and recording the whole pattern), [mfbrush] (the records of 24-,
- *  8- and 32-bit DIB sections and DDBs around that limit, and two shapes on the 8-bit target) and, only with a
- *  printer name as second argument, [printer] (one page per brush printed
+ *  8- and 32-bit DIB sections and DDBs around that limit, and two shapes on the 8-bit target), [window3] (static
+ *  controls of other styles, inside a child window, in a dialog, after SetWindowText) and, only with a printer name
+ *  as second argument, [printer] (one page per brush printed
  *  into K98PRN.PRN beside the log: size and checksum; needs the same driver on both systems).
  *  FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
@@ -1892,6 +1893,126 @@ static void sec_mfbrush(void)
 	ReleaseDC(NULL, scr);
 }
 
+/* [window3] (added later) static controls beyond [window2]'s SS_LEFT one in a popup window, each scanned as
+ * [window2] does (the 64x64 DDB brush: its best whole-pattern offset shows the alignment): other text styles, a
+ * static control inside a child window (aligned to the child's or the top-level window's client area?), one in a
+ * dialog made from a template, and one repainted after SetWindowText */
+static HBRUSH g_dlg_brush;
+
+static INT_PTR CALLBACK dlg_ctl(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+	if (m == WM_CTLCOLORSTATIC)
+	{
+		SetBkMode((HDC) wp, TRANSPARENT);
+		return (INT_PTR) g_dlg_brush;
+	}
+	return m == WM_INITDIALOG;
+}
+
+/* a dialog template (DS_SETFONT-less, WS_POPUP | WS_VISIBLE, 200x140 dialog units) with one static control */
+static void dlg_template(WORD* t, DWORD style)
+{
+	DLGTEMPLATE* d = (DLGTEMPLATE*) t;
+	DLGITEMTEMPLATE* it;
+	WORD* p;
+	ZeroMemory(t, 256);
+	d->style = WS_POPUP | WS_VISIBLE;
+	d->dwExtendedStyle = WS_EX_TOPMOST;
+	d->cdit = 1;
+	d->x = 10; d->y = 10; d->cx = 200; d->cy = 140;
+	p = (WORD*) (d + 1);
+	*p++ = 0;              /* no menu */
+	*p++ = 0;              /* the dialog class */
+	*p++ = 0;              /* no title */
+	p = (WORD*) (((ULONG_PTR) p + 3) & ~(ULONG_PTR) 3);
+	it = (DLGITEMTEMPLATE*) p;
+	it->style = WS_CHILD | WS_VISIBLE | style;
+	it->x = 10; it->y = 10; it->cx = 150; it->cy = 100;
+	it->id = 100;
+	p = (WORD*) (it + 1);
+	*p++ = 0xFFFF;
+	*p++ = 0x0082;         /* STATIC */
+	*p++ = 0;              /* no text */
+	*p++ = 0;              /* no creation data */
+}
+
+static void sec_window3(void)
+{
+	static const struct { DWORD style; const char* name; } sty[] = { { SS_CENTER, "SS_CENTER" },
+		{ SS_RIGHT, "SS_RIGHT" }, { SS_LEFTNOWORDWRAP, "SS_LEFTNOWORDWRAP" }, { SS_SIMPLE, "SS_SIMPLE" } };
+	HINSTANCE hi = GetModuleHandleA(NULL);
+	unsigned v;
+	LOG("[window3] more static controls with the 64x64 DDB brush from WM_CTLCOLORSTATIC (added later)\n");
+	for (v = 0 ; v < sizeof(sty) / sizeof(sty[0]) + 4 ; v++)
+	{
+		pbrush b;
+		HWND w = NULL, mid = NULL, st = NULL;
+		char cn[32], line[96];
+		POINT at = { 0, 0 };
+		WORD tmpl[128];
+		make_brush(&b, K_DDB, 64, 64, 32);
+		if (!b.br)
+		{
+			LOG("  window3 %u: no brush\n", v);
+			continue;
+		}
+		g_ctl_brush = g_dlg_brush = b.br;
+		if (v < sizeof(sty) / sizeof(sty[0]))
+			sprintf(line, "ddb64 static %s", sty[v].name);
+		else
+			sprintf(line, "ddb64 static %s", v == 4 ? "SS_LEFT in a child window at 30,10" : v == 5 ? "SS_LEFT in a dialog"
+				: v == 6 ? "SS_LEFT after SetWindowText" : "SS_LEFT (as [window2])");
+		if (v == 5)
+		{
+			dlg_template(tmpl, SS_LEFT);
+			w = CreateDialogIndirectParamA(hi, (DLGTEMPLATE*) tmpl, NULL, dlg_ctl, 0);
+			if (w)
+				st = GetDlgItem(w, 100);
+		}
+		else
+		{
+			WNDCLASSA wc;
+			ZeroMemory(&wc, sizeof(wc));
+			wc.lpfnWndProc = proc_ctl;
+			wc.hInstance = hi;
+			wc.hbrBackground = (HBRUSH) GetStockObject(WHITE_BRUSH);
+			sprintf(cn, "k98brush3_%u", v);
+			wc.lpszClassName = cn;
+			if (RegisterClassA(&wc))
+				w = CreateWindowExA(WS_EX_TOPMOST, cn, "", WS_POPUP | WS_VISIBLE, WX, WY, WW, WH, NULL, NULL, hi, NULL);
+			if (w && v == 4)
+				mid = CreateWindowExA(0, cn, "", WS_CHILD | WS_VISIBLE, 30, 10, 360, 280, w, NULL, hi, NULL);
+			if (w && (v != 4 || mid))
+				st = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE |
+					(v < sizeof(sty) / sizeof(sty[0]) ? sty[v].style : SS_LEFT), 20, 20, 300, 200, mid ? mid : w, NULL, hi,
+					NULL);
+		}
+		if (!w || !st)
+			LOG("  %s: no window (%lu)\n", line, GetLastError());
+		else
+		{
+			RECT rc;
+			UpdateWindow(w);
+			pump();
+			if (v == 6)
+			{
+				SetWindowTextA(st, "");
+				UpdateWindow(st);
+				pump();
+			}
+			MapWindowPoints(st, GetParent(st), &at, 1);
+			GetClientRect(st, &rc);
+			sprintf(line + strlen(line), " (at %ld,%ld)", at.x, at.y);
+			window_scan(st, &b, line, rc.right < 300 ? rc.right : 300, rc.bottom < 200 ? rc.bottom : 200);
+		}
+		if (w)
+			DestroyWindow(w);
+		if (v != 5)
+			UnregisterClassA(cn, hi);
+		free_brush(&b);
+	}
+}
+
 /* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
  * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
  * the file's size and checksum. Equal files need the same driver on both systems. */
@@ -1997,6 +2118,7 @@ int main(int argc, char** argv)
 	sec_meta();
 	sec_pklimit();
 	sec_mfbrush();
+	sec_window3();
 	if (argc >= 3)
 		sec_printer(argv[2]);
 	LOG("done\n");

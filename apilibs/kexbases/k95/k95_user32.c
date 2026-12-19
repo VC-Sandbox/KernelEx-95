@@ -1207,6 +1207,7 @@ extern "C" HWND k95_create_message_window(DWORD dwExStyle, LPCSTR lpClassName, L
 }
 
 extern "C" void k95_rebar_created(HWND h);
+extern "C" void k95_static_created(HWND h);
 
 K95API("USER32", HWND, CreateWindowExA, 48, (DWORD dwExStyle, LPCSTR lpClassName, LPCSTR lpWindowName, DWORD dwStyle,
 	int x, int y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam))
@@ -1218,6 +1219,7 @@ K95API("USER32", HWND, CreateWindowExA, 48, (DWORD dwExStyle, LPCSTR lpClassName
 	h = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu,
 		hInstance, lpParam);
 	k95_rebar_created(h);   /* IE4-size rebar bands on COMCTL32 4.70 (k95_rebar.c) */
+	k95_static_created(h);  /* WM_CTLCOLORSTATIC pattern brushes (k95_brush.c) */
 	return h;
 }
 
