@@ -161,8 +161,9 @@ one behaviour.
 | GDI32 | SetMagicColors (98's is a thunk to GDI.EXE's SETMAGICCOLORS, which 95's GDI.EXE has: the same call), ColorCorrectPalette (98 corrects with GDI.EXE's ICM 2 engine, which 95 lacks; without a colour transform the palette stays as it is: 98's DC and palette checks - not the entry range - and TRUE); pattern brushes larger than 8x8 and from DIB sections (below) |
 | ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); RegNotifyChangeKeyValue (below; RegCloseKey and RegSetValueA are replaced on 95 only to report closes and writes to its watches) |
 | SHELL32 4.72 | the `*_RunDLLA/W` entries (4.00's ANSI functions; PrintersGetCommand_RunDLLA/W and SHInvokePrinterCommandA/W translate 4.72's printer command line `action,len1,len2,buf1 buf2` to the shared-memory block 4.00's PrintersGetCommand_RunDLL takes), DuplicateIcon, ExtractAssociatedIconW/ExA (4.00's ExtractAssociatedIconA), FreeIconList, InternalExtractIconListA/W (0, as 98's), RealShellExecute(Ex)A/W (ShellExecuteEx, as 4.72 fills it), ShellHookProc (98's own stub), DllInstall (S_OK as 98; 4.00 has no REGINST data to register), SHExitWindowsEx, SHGetPathFromIDListW, SHGetNewLinkInfo (95's ordinal 179), DllGetVersion (95's real 4.00), SHQueryRecycleBin, SHEmptyRecycleBin (4.00's own command 141; without confirmation the bin is emptied directly), SHGetSettings; SHGetDataFromIDListW is E_NOTIMPL as on 98 |
-| COMCTL32 | FlatSB_* on the standard scroll bars, Init/GetMUILanguage, ImageList_Duplicate, ImageList_DrawIndirect; ImageList_Read reads streams with flag 0x1000 (written by newer COMCTL32 versions, e.g. in Delphi 2009+ forms) and, for lists with a mask, 0x2000 as 98 does (without a mask 98 refuses 0x2000, as 95's 4.70 does); DllInstall (S_OK as 98) |
-| COMDLG32 | LoadAlterBitmap (a bitmap resource of the installed COMDLG32 with one colour replaced; Windows 95's COMDLG32 has no bitmap resources, so it answers NULL where 98 has pictures for ids 38, 576 and 800) |
+| COMCTL32 | FlatSB_* on the standard scroll bars, Init/GetMUILanguage, ImageList_Duplicate, ImageList_DrawIndirect; ImageList_Read reads streams with flag 0x1000 (written by newer COMCTL32 versions, e.g. in Delphi 2009+ forms) and, for lists with a mask, 0x2000 as 98 does (without a mask 98 refuses 0x2000, as 95's 4.70 does); DllInstall (S_OK as 98); rebar bands of Internet Explorer 4's size on 4.70 (below) |
+| COMDLG32 | LoadAlterBitmap (a bitmap resource of the installed COMDLG32 with one colour replaced; Windows 95's COMDLG32 - also every Microsoft update for 95 - has no bitmap resources, so for 98's ids 38, 576 and 800 KernelEx draws its own pictures, not Microsoft's, with 98's sizes, 4-bit VGA colours and background colour per part, and applies the same replacement; the last error is left alone as on 98); WantArrows, dwLBSubclass, dwOKSubclass (the subclass procedures of 98's own dialog controls: outside those dialogs, the only place a program can call them, 98 SE's answer every message with 0 and WantArrows' WM_GETDLGCODE with DLGC_WANTARROWS \| DLGC_WANTCHARS - measured by calling 98 SE's COMDLG32 as a black box under wine; `k98stub internal` checks it on 98 SE). Ordinal 100 (unnamed) stays missing: nothing on 98 SE imports it |
+| DESK.CPL | InstallScreenSaverA (98's is the same function as InstallScreenSaver, which 95's DESK.CPL has: that one), InstallScreenSaverW (98's only sets ERROR_CALL_NOT_IMPLEMENTED: the same), DisplayClassInstaller (ERROR_DI_DO_DEFAULT), DoAdvancedProperties (0), DllInitialize (TRUE) - argument counts and zero-argument answers measured by calling 98 SE's DESK.CPL as a black box; DeskSetCurrentScheme/A/W are not implemented (FALSE, ERROR_CALL_NOT_IMPLEMENTED; a NULL name gives 98's last error, 6 or 87); DllCanUnloadNow, DllGetClassObject, DllRegisterServer, DllUnregisterServer and InstallGraphicsDriver stay missing as on 95 (`apilibs/kexbases/k95/k95_desk.c`, `verify/k98desk.c`; reached through GetProcAddress, e.g. from RUNDLL32) |
 | SHLWAPI 5.0 | all 137 functions IE 5 added to 95's SHLWAPI 4.70: strings, wnsprintf (own wide formatter), paths, colours, SHReg*US*, key helpers, registry and file streams, the Url* family, HashData/UrlHash (98's permutation table, measured), AssocQueryString/Key |
 | IMM32, RASAPI32 | ImmAssociateContextEx & co. (FALSE without an IME, as 98), RasConnectionNotification (a watcher thread) |
 
@@ -562,12 +563,72 @@ Not possible on 95:
   SHELL32 4.72 has 32-bit code for them. Measured on 98 (`verify/k98stub.c`): one call each answers 0 with error 120
   and leaves the size and handle untouched - the same as 95's stubs, so they stay 95's own. (ExtractVersionResource16W,
   the third of these, fails on 98 because its CreateFileW is 98 KERNEL32's stub; KernelEx-95 now answers that.)
-- **COMDLG32 WantArrows, dwLBSubclass, dwOKSubclass** - window procedures COMDLG32 installs on the controls of its
-  own dialogs; they pass messages on to the procedure COMDLG32 saved when it subclassed that control. Outside 98's
-  COMDLG32 dialogs no such saved procedure exists, so they have no defined behaviour for a program to rely on
-  (`k98stub internal` records what 98 does with a plain edit control). Failing stubs.
+  Only that one failing call has been measured; `verify/k98stub.c` now also calls them with valid inputs (SHELL32.DLL
+  index 0 and 3, EXPLORER.EXE, a 16-bit USER.EXE, PROGMAN.EXE, an .ico, a missing file, a NULL size pointer, NULL
+  and a module handle). If 98 SE succeeds for any of them, a replacement for 95's stub is needed; until then
+  "no difference" is unproven (inventory items EXTRICON, EXTRICON-CORR).
+- **SHELL32 ExtractAssociatedIconA's last error** - for a .txt file 95's own SHELL32 4.00 function leaves 126
+  (ERROR_MOD_NOT_FOUND) where 98 SE leaves 87, with the same icon and outputs. The function is 95's own and every
+  program KernelEx runs uses it; mapping the error would change it for programs written for 95 too, on a single
+  measured case, without knowing which call inside either SHELL32 sets it. Left as 95's; `verify/k98stub.c` now
+  logs eight more cases (.bmp, an extension without association, .ini, SHELL32.DLL with a valid and an invalid index,
+  missing .txt and .exe) so the rule can be read from 98 SE's and 95's logs (inventory item ASSOCICON).
 - a few internal USER/GDI functions stay failing stubs, as do device features without drivers (HID devices,
   ACPI power states). The generated `k95_apilist.c` lists every function and what it is.
+
+**Rebar bands of Internet Explorer 4's size on COMCTL32 4.70** (`apilibs/kexbases/k95/k95_rebar.c`). REBARBANDINFO
+grew with COMCTL32 4.71 (cyChild, cyMaxChild, cyIntegral, cxIdeal, lParam, cxHeader after wID): a program built
+with `_WIN32_IE >= 0x400` sends cbSize 50h (Vista headers 64h); Windows 95's COMCTL32 4.70 knows 38h and refuses
+more, and it has only Internet Explorer 3's RB_GETBANDINFO (WM_USER+5), not RB_GETBANDINFOA/W (+29/+28). MFC 7.1
+inserts its bands with the IE4 size, so FileZilla 2.2.22 never got its main window on plain 95. While the COMCTL32
+in the process is older than 4.71 (its DllGetVersion), every ReBarWindow32 window a program KernelEx runs creates
+with CreateWindowExA/W is subclassed: INSERTBAND and SETBANDINFO (A and W) with a cbSize above 38h reach 4.70 as an
+ANSI 38h structure (W text converted, mask bits and band styles 4.70 does not know taken out), and the IE4 fields
+and styles are kept per band; GETBANDINFOA/W - and the old +5 with a bigger cbSize - read the V3 part from 4.70 and
+the rest from that list. A structure of 38h or less, and every other message, reaches 4.70 unchanged, so a program
+written for 95 (which cannot send the IE4 size - 4.70 refuses it) sees 95's COMCTL32; with Internet Explorer 4/5 or
+Microsoft's COMCTL32 update nothing is subclassed. Checked on the build machine: `tools/k95rbbtest.c` runs
+`verify/k98rbb.c` against a model of 4.70's rebar (written from IE3's commctrl.h) under wine. Reasoned, not
+measured on 98 SE yet (k98rbb decides): which cbSize values 5.80 accepts (here everything above 38h, the IE4 fields
+from 50h); what 5.80 answers for IE4 fields never set (here 0; Wine computes cxHeader) and for cyChild without
+RBBS_VARIABLEHEIGHT. Limits: 4.70 lays bands out with the V3 fields only (ideal width, header width, child height
+range and the IE4 styles - gripper, chevron - are remembered and answered, not drawn); bands are matched to their
+entries by child window and ID; rebars from dialog templates are not subclassed; COMCTL32 4.70's other missing
+messages (RB_GETBARHEIGHT, RB_IDTOINDEX, ...) still answer 0.
+
+**DLLs Windows 98 SE installs that 95 lacks: CTL3D32, KSUSER, TWAIN_32** (`aux95/ctl3d32`, `aux95/ksuser`,
+`aux95/twain_32`; KnownDLLs95, so they reach only the programs KernelEx runs, and only while the system has no DLL
+of that name - a program's own copy in its folder wins too):
+- CTL3D32 (98 SE: 2.31 in SYSTEM; 95: only the 16-bit CTL3DV2) - all 25 exports. On Windows 4.x CTL3D32 leaves 3D
+  drawing to Windows; its answers were measured by calling 98 SE's CTL3D32 as a black box (under wine reporting
+  Windows 98) with `verify/k98c3d.c` and are reproduced: version 0231h; Ctl3dRegister/Unregister and
+  Ctl3dAutoSubclass(Ex)/UnAutoSubclass counted (Ctl3dEnabled while registered); dialogs created while
+  auto-subclassing stay as they are; Ctl3dSubclassDlg subclasses only edits, list boxes and static text (never
+  buttons or combo boxes), Ctl3dSubclassDlgEx the dialog too; the subclass procedures and *WndProc3d pass every
+  message on; Ctl3dCtlColorEx gives a solid COLOR_BTNFACE brush (background COLOR_BTNFACE, text COLOR_BTNTEXT) for
+  buttons, statics and dialogs and NULL for the rest, Ctl3dCtlColor always NULL. The probe's log of this DLL under
+  wine equals 98 SE's DLL's except last errors that come from wine's USER. Not done: 98's CTL3D32 refuses to work
+  from any folder but SYSTEM or WINDOWS (a message box); this one works from the KernelEx folder.
+- KSUSER (98 SE: 4.10.1998, imported by VFWWDM32, ENHXOVR, the WebTV VBI decoder and DirectX 8/9's KSPROXY.AX) -
+  98 SE's four functions with its ordinals. On 98 they open the object through NTKERN (NtCreateFile relative to the
+  parent handle); 95 has no NTKERN and no kernel streaming device, so every call fails, never claiming success:
+  ERROR_INVALID_HANDLE, the output handle and the last error left alone (reasoned; `verify/k98ks.c`, which imports
+  KSUSER statically, compares NULL, INVALID_HANDLE_VALUE, a file and an event handle); NULL structure pointers give
+  ERROR_INVALID_PARAMETER where 98's faults.
+- TWAIN_32 (98 SE: the 32-bit TWAIN source manager 1.6.0.1 in WINDOWS; 95: only the 16-bit TWAIN.DLL) - a TWAIN
+  1.x source manager written from the public specification: sources are WINDOWS\TWAIN_32\*.ds and one folder
+  below; DSM_Entry with OPENDSM/CLOSEDSM, the source list, the default source, OPENDS/CLOSEDS, a "Select Source"
+  dialog, DAT_STATUS, and every other triplet passed to the open source. Where the specification leaves room it
+  answers as 98 SE's DSM does, measured as a black box under wine with `verify/k98twn.c` and its test source
+  `verify/k98twds.c` (the log of this DLL equals 98's, apart from the first lines naming the file): NULL data for
+  OPENDSM accepted, a second OPENDSM TWCC_SEQERROR, CLOSEDSM closes the open sources and succeeds, an unknown
+  source name TWCC_BADVALUE, an unknown destination TWCC_BADDEST, a listed but closed source failure without a
+  condition, other manager triplets TWCC_BADPROTOCOL, a second OPENDS of an open source passed to it again, Cancel
+  in the dialog TWRC_CANCEL. Where 98's DSM faults (GETFIRST with NULL data, CLOSEDS of a closed source) this one
+  fails. Reasoned: the default source is WIN.INI [twain] "default source" (written when the user selects one), else
+  the first one listed. Not done: 16-bit sources (98 reaches them through TWUNK_16). Core: KnownDLLs95 now also
+  counts a TWAIN_32.DLL in the Windows folder as the system's own (a scanner driver's copy wins) and serves the
+  name when a program loads it by its full Windows-folder path (`core/resolver.cpp`).
 
 **Typed default values in the registry** (`apilibs/kexbases/k95/k95_regdef.c`). Windows 95's registry keeps only a
 string as a key's default (unnamed) value: RegSetValueEx with an empty name and REG_DWORD, REG_BINARY, REG_EXPAND_SZ
@@ -941,7 +1002,8 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
   runtime is an MSI).
 - other Microsoft components plain 95 lacks: Flash Player 11.2 (its setup imports mscms.dll, ICM 2.0, and CRYPT32),
   FileZilla 2.2.22 (MFC 7.1's toolbar code always uses the Internet Explorer 4 size of REBARBANDINFO, which 95's
-  COMCTL32 4.70 refuses, so the main window is never created: needs COMCTL32 5.x), Windows Media Player 7.1 (its
+  COMCTL32 4.70 refuses, so the main window was never created; since this round KernelEx converts these bands for
+  4.70 - "Rebar bands" above - not yet run on 95), Windows Media Player 7.1 (its
   package requires SHDOCVW.DLL 4.71, Internet Explorer 4), SMPlayer's first-run web page (ShellExecute of an http URL
   answers 2 on plain 95 with or without KernelEx: opening web links needs Internet Explorer 4 or later; the player
   itself works), SyncBack 3.2's setup (Inno Setup asks for Verdana and Tahoma, which 95 lacks: the welcome text is laid
@@ -1013,7 +1075,12 @@ they are repeatable; 95 gives the Windows 2000 behaviour programs expect and doe
 | `verify/k98cpn.c` (GetCPInfoExA's name of every code page) | reference | names: three differed (852, 1250, 28592), all now 98's strings (round 3: every name the same); still different, all proven machine state by the probe's registry line: the EnumSystemCodePagesA lists (95's key has empty values for not installed code pages and another order) and 28593/28594 (installed on the 95 system only) |
 | `verify/k98csint.c` (CSIDL_INTERNET: PIDL bytes, the desktop's answers, registry) | reference | PIDL sort order and CSIDL_FLAG_CREATE now as 98 (round 3: CSIDL_INTERNET's PIDL bytes identical); still different: GetDisplayNameOf, GetAttributesOf, BindToObject and ParseDisplayName("::{CLSID_Internet}") - the probe's registry lines show HKCR\CLSID\{871C5380-...} absent on the 95 system (no Internet Explorer 4+, only IE 3's "The Internet" desktop item {FBF23B42-...}) and present on 98 SE (SHDOCVW.DLL), so 95's SHELL32 has no folder to ask (machine state); the sort byte of 95's own My Computer and Network Neighborhood PIDLs (00 where 98 has 0F and 2D): SHELL32 4.00 makes these PIDLs and compares them with the ones it enumerates, so KernelEx leaves them (a changed byte would make 95's shell see two different items) |
 | `verify/k98regd.c` (typed default registry values) | reference | measured: the same except RegQueryValueA, RegQueryMultipleValuesA and the enumeration order - all three changed to 98's answers (Wine harness `tools/regdeftest.c`; not yet on 95) |
-| `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | reference | the same except: AlignRects (was a failing stub, implemented since: above); SetMagicColors' value (1391 on 95, 1455 on 98 - GDI.EXE's own answer through the same thunk; 95's and 98's GDI.EXE are different builds); LoadAlterBitmap ids 38, 576, 800 (NULL: 95's COMDLG32 has no bitmap resources, and Microsoft's pictures are not shipped); ExtractAssociatedIconA(.txt) last error 126 where 98 leaves 87 (95's own SHELL32 4.00 function, not replaced; which call inside it sets the error was not traced). Round 3 fixed SetMessageWaitingIndicator (87 everywhere), ColorCorrectPalette (no range check), ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList(NULL) and RealShellExecuteW/ExW (98's failures); `tools/k95stubtest.c` under wine gives 98's lines for all of them |
+| `verify/k98stub.c` (functions 95 has only as stubs or lacks: VirtualUnlock, DefineDosDeviceA, SetMessageWaitingIndicator, SetMagicColors, ColorCorrectPalette, DrawMenuBarTemp, AlignRects, SHELL32's RunDLL entries, icon helpers, RealShellExecute*, ShellHookProc, DllInstall, ImageList_SetFlags, LoadAlterBitmap) | reference | the same except: AlignRects (was a failing stub, implemented since: above); SetMagicColors' value (1391 on 95, 1455 on 98 - GDI.EXE's own answer through the same thunk; 95's and 98's GDI.EXE are different builds); LoadAlterBitmap ids 38, 576, 800 (NULL: 95's COMDLG32 has no bitmap resources; since this round KernelEx's own pictures with 98's sizes - the probe now logs the corner colours too; not yet run on 95); ExtractAssociatedIconA(.txt) last error 126 where 98 leaves 87 (95's own SHELL32 4.00 function, not replaced; which call inside it sets the error was not traced; more cases added this round). Round 3 fixed SetMessageWaitingIndicator (87 everywhere), ColorCorrectPalette (no range check), ExtractAssociatedIconW/ExA, ExtractVersionResource16W, FreeIconList(NULL) and RealShellExecuteW/ExW (98's failures); `tools/k95stubtest.c` under wine gives 98's lines for all of them |
+| `verify/k98rbb.c` (rebar bands with cbSize 30h/38h/3Ch/50h/64h, A and W: insert, set, get, delete) | not yet run | not yet run; `tools/k95rbbtest.c` (the conversion against a model of 4.70 under wine) keeps every IE4 field |
+| `verify/k98c3d.c` (CTL3D32: every export with a real dialog) | 98 SE's CTL3D32 called under wine (wine reporting Windows 98) | not yet run on 95; KernelEx-95's CTL3D32 under wine gives the same log except last errors that come from wine's USER |
+| `verify/k98ks.c` (KSUSER, static import, four parent handles) | not yet run | not yet run; KernelEx-95's answers are reasoned (ERROR_INVALID_HANDLE) |
+| `verify/k98twn.c` + `k98twds.c` (TWAIN_32 source manager with a test source) | 98 SE's TWAIN_32 called under wine | not yet run on 95; KernelEx-95's TWAIN_32 under wine gives 98's log (98's faults on GETFIRST with NULL data, so the lines after it are KernelEx's own) |
+| `verify/k98desk.c` (DESK.CPL's 98 names) | not yet run | not yet run |
 | `verify/k98alr.c` (USER32 AlignRects: 4816 calls - grid snapping, every side/corner/inside position, chains, degenerate rectangles, generated layouts with every primary index and flags 0..7, bad arguments in child processes) | reference (round 4) | round 4 on 95 with the old code: 3300 lines differed. Rewritten from the 98 log; on 95 (2026-12-14) that code differed from 98 in 16 case lines (two generated 4-rectangle layouts), the same log as under wine. With the gap step's overlap rules added since, the code built into the probe (`-DK98ALR_LOCAL`, wine) gives 98's log for all 4816 cases; not yet run on 95 |
 | `verify/k98brush.c` (pattern brushes: constructors, every fill call, targets, windows, bad arguments) | 731-line probe run: whole pattern only in FillRect, PatBlt, DefWindowProc erase and static controls (aligned to the parent); 8x8 in the 11 shape/region/flood calls; patterns with a side below 8 white | 731-line probe with the gaps-integ build: 52 lines differed (27 [small], 10 dib8 probe expectations, 4 dib8 shape colours, 7 [invalid], 4 static control); this round fixes the [small] rule, the probe's dib8 expectations and [invalid] 26/35/37/38 (18/34 reasoned) - 9 expected to remain, see the pattern-brush section; [invalid2], [dib8brush] and [diag] (new, after line 731) not yet run on either |
 | `verify/k98rnot.c` (RegNotifyChangeKeyValue: parameters, 4 filters x subtree x 11 kinds of change, once per call, closed key, synchronous) | reference | round 3 fixed the three differences: filter bits above 8 (87), a same-data rewrite signals, closing the key does not; `tools/k95rntest.c` under wine (with the write and close reports wired as kexbases wires them on 95) gives 98's 103 lines except the bad-key answer, which comes from the host's RegQueryInfoKey (wine 6, 95 and 98 1010); before the review fix (two agreeing reads) it also signalled "filter 4 subtree 1 delete subkey" under wine - a race of the watcher pass with the deletion; the round-3 95 run did not hit it |
