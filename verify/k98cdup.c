@@ -8,7 +8,11 @@
  *  original is destroyed, HMAC (SHA-1 over an RC4 key from a hashed password), MAC; argument errors (reserved
  *  pointer, flags, NULL output, a bad handle); CryptDuplicateKey on an RC4 key (and whether the copy decrypts what
  *  the original encrypted; after the HMAC lines: whether a copy made in the middle of the key stream continues it,
- *  and CryptDuplicateKey's argument errors).
+ *  and CryptDuplicateKey's argument errors). Parity round 4: [genkey] (random RC4 and exportable RC2 session keys
+ *  from CryptGenKey) and [userkey] (a key container "k98cdup probe" made with CRYPT_NEWKEYSET, its key exchange
+ *  pair from CryptGetUserKey, an RC4 key made in it and one imported with the pair; the container is deleted
+ *  again): duplicate, whether the copy decrypts, argument errors and which check comes first when several are
+ *  wrong. These lines come after the earlier ones, so older logs still diff line by line.
  *    k98cdup          (log k98cdup.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98cdup.exe k98cdup.c
  */
@@ -249,6 +253,164 @@ static void keys(HCRYPTPROV p, const char* pname)
 	CryptDestroyKey(k);
 }
 
+/* parity round 4: keys that were not derived or imported - CryptGenKey (random RC4 and RC2 session keys) and
+ * CryptGetUserKey (the container's key exchange pair). How 98 SE answers decides whether KernelEx-95 must
+ * duplicate them (95: ERROR_CALL_NOT_IMPLEMENTED, no record to rebuild them from) */
+static void dupcheck(HCRYPTKEY k, const char* pname, const char* kname)
+{
+	HCRYPTKEY d = 0;
+	BYTE buf[32] = "secret text 1234", b2[32];
+	DWORD n, res = 0;
+	BOOL r;
+	SetLastError(0x12345678);
+	r = dupk(k, NULL, 0, &d);
+	fprintf(g, "%s %s: CryptDuplicateKey -> %d error %08lx\n", pname, kname, r, r ? 0 : GetLastError());
+	if (r)
+	{
+		n = 16;
+		SetLastError(0x12345678);
+		if (!CryptEncrypt(k, 0, TRUE, 0, buf, &n, sizeof(buf)))
+			fprintf(g, "%s %s: CryptEncrypt failed %08lx\n", pname, kname, GetLastError());
+		else
+		{
+			memcpy(b2, buf, n);
+			SetLastError(0x12345678);
+			if (!CryptDecrypt(d, 0, TRUE, 0, b2, &n))
+				fprintf(g, "%s %s: CryptDecrypt on the copy failed %08lx\n", pname, kname, GetLastError());
+			else
+				fprintf(g, "%s %s: the copy decrypts %s\n", pname, kname,
+					n == 16 && !memcmp(b2, "secret text 1234", 16) ? "right" : "WRONGLY");
+		}
+		SetLastError(0x12345678);
+		r = CryptDestroyKey(d);
+		fprintf(g, "%s %s: CryptDestroyKey(copy) -> %d error %08lx\n", pname, kname, r, r ? 0 : GetLastError());
+	}
+	SetLastError(0x12345678);
+	r = dupk(k, &res, 0, &d);
+	fprintf(g, "%s %s: reserved pointer -> %d error %08lx\n", pname, kname, r, GetLastError());
+	if (r)
+		CryptDestroyKey(d);
+	SetLastError(0x12345678);
+	r = dupk(k, NULL, 1, &d);
+	fprintf(g, "%s %s: flags 1 -> %d error %08lx\n", pname, kname, r, GetLastError());
+	if (r)
+		CryptDestroyKey(d);
+	SetLastError(0x12345678);
+	r = dupk(k, NULL, 0, NULL);
+	fprintf(g, "%s %s: NULL output -> %d error %08lx\n", pname, kname, r, GetLastError());
+	/* several wrong at once (which check comes first) */
+	SetLastError(0x12345678);
+	r = dupk(0, &res, 1, NULL);
+	fprintf(g, "%s %s: handle 0 + reserved + flags + NULL output -> %d error %08lx\n", pname, kname, r, GetLastError());
+	SetLastError(0x12345678);
+	r = dupk(0, NULL, 1, &d);
+	fprintf(g, "%s %s: handle 0 + flags -> %d error %08lx\n", pname, kname, r, GetLastError());
+	SetLastError(0x12345678);
+	r = dupk(0, NULL, 0, NULL);
+	fprintf(g, "%s %s: handle 0 + NULL output -> %d error %08lx\n", pname, kname, r, GetLastError());
+	SetLastError(0x12345678);
+	r = dupk(k, &res, 1, &d);
+	fprintf(g, "%s %s: reserved + flags -> %d error %08lx\n", pname, kname, r, GetLastError());
+	if (r)
+		CryptDestroyKey(d);
+}
+
+static void genkeys(HCRYPTPROV p, const char* pname)
+{
+	HCRYPTKEY k;
+	if (!dupk)
+		return;
+	SetLastError(0x12345678);
+	if (CryptGenKey(p, CALG_RC4, 0, &k))
+	{
+		dupcheck(k, pname, "[genkey] RC4");
+		CryptDestroyKey(k);
+	}
+	else
+		fprintf(g, "%s [genkey] RC4: CryptGenKey failed %08lx\n", pname, GetLastError());
+	SetLastError(0x12345678);
+	if (CryptGenKey(p, CALG_RC2, CRYPT_EXPORTABLE, &k))
+	{
+		dupcheck(k, pname, "[genkey] RC2 exportable");
+		CryptDestroyKey(k);
+	}
+	else
+		fprintf(g, "%s [genkey] RC2 exportable: CryptGenKey failed %08lx\n", pname, GetLastError());
+}
+
+/* a named key container of its own (made, used and deleted again) for CryptGetUserKey */
+static void userkey(const char* name, const char* pname)
+{
+	static const char cont[] = "k98cdup probe";
+	HCRYPTPROV p;
+	HCRYPTKEY k, x, d;
+	BOOL r;
+	if (!dupk)
+		return;
+	CryptAcquireContextA(&p, cont, name, PROV_RSA_FULL, CRYPT_DELETEKEYSET);    /* a leftover of an earlier run */
+	SetLastError(0x12345678);
+	if (!CryptAcquireContextA(&p, cont, name, PROV_RSA_FULL, CRYPT_NEWKEYSET))
+	{
+		fprintf(g, "%s [userkey]: CryptAcquireContext(NEWKEYSET) failed %08lx\n", pname, GetLastError());
+		return;
+	}
+	SetLastError(0x12345678);
+	if (!CryptGenKey(p, AT_KEYEXCHANGE, CRYPT_EXPORTABLE, &x))
+		fprintf(g, "%s [userkey]: CryptGenKey(AT_KEYEXCHANGE) failed %08lx\n", pname, GetLastError());
+	else
+	{
+		CryptDestroyKey(x);
+		SetLastError(0x12345678);
+		if (!CryptGetUserKey(p, AT_KEYEXCHANGE, &k))
+			fprintf(g, "%s [userkey]: CryptGetUserKey failed %08lx\n", pname, GetLastError());
+		else
+		{
+			d = 0;
+			SetLastError(0x12345678);
+			r = dupk(k, NULL, 0, &d);
+			fprintf(g, "%s [userkey] exchange pair: CryptDuplicateKey -> %d error %08lx\n", pname, r,
+				r ? 0 : GetLastError());
+			if (r)
+			{
+				/* the copy is the same pair: its public key blob equals the original's */
+				BYTE b1[1024], b2[1024];
+				DWORD n1 = sizeof(b1), n2 = sizeof(b2);
+				BOOL e1 = CryptExportKey(k, 0, PUBLICKEYBLOB, 0, b1, &n1);
+				BOOL e2 = CryptExportKey(d, 0, PUBLICKEYBLOB, 0, b2, &n2);
+				fprintf(g, "%s [userkey] exchange pair: public key of the copy %s\n", pname,
+					!e1 || !e2 ? "not exported" : n1 == n2 && !memcmp(b1, b2, n1) ? "= original" : "DIFFERS");
+				CryptDestroyKey(d);
+			}
+			SetLastError(0x12345678);
+			r = dupk(k, NULL, 0, NULL);
+			fprintf(g, "%s [userkey] exchange pair: NULL output -> %d error %08lx\n", pname, r, GetLastError());
+			/* a session key imported with the pair, then duplicated, and one generated in this container */
+			{
+				HCRYPTKEY s, i;
+				BYTE blob[512];
+				DWORD n = sizeof(blob);
+				if (CryptGenKey(p, CALG_RC4, CRYPT_EXPORTABLE, &s))
+				{
+					dupcheck(s, pname, "[userkey] RC4 in the container");
+					if (CryptExportKey(s, k, SIMPLEBLOB, 0, blob, &n) && CryptImportKey(p, blob, n, k, 0, &i))
+					{
+						dupcheck(i, pname, "[userkey] RC4 imported with the pair");
+						CryptDestroyKey(i);
+					}
+					else
+						fprintf(g, "%s [userkey]: SIMPLEBLOB export/import failed %08lx\n", pname, GetLastError());
+					CryptDestroyKey(s);
+				}
+			}
+			CryptDestroyKey(k);
+		}
+	}
+	CryptReleaseContext(p, 0);
+	SetLastError(0x12345678);
+	r = CryptAcquireContextA(&p, cont, name, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
+	fprintf(g, "%s [userkey]: container deleted -> %d\n", pname, r);
+}
+
 static void prov(const char* name, const char* tag)
 {
 	HCRYPTPROV p;
@@ -261,7 +423,9 @@ static void prov(const char* name, const char* tag)
 	one(p, tag, "SHA1", CALG_SHA1, 0, FALSE);
 	keys(p, tag);
 	errors(p);
+	genkeys(p, tag);
 	CryptReleaseContext(p, 0);
+	userkey(name, tag);
 }
 
 int main(void)

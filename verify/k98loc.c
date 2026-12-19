@@ -13,6 +13,18 @@
  *     LCTYPE 1-1100h that answers (value in quotes / hex for W), then GetDateFormatA (short, long), GetTimeFormatA,
  *     GetNumberFormatA and GetCurrencyFormatA of fixed values.
  *    k98loc          (log k98loc.log beside the EXE)
+ *  Parity round 4: 98 SE answered nothing for any locale of a primary language from 11h up, although each ran in a
+ *  child process of its own (and 95 likewise for all of them but Russian 0419), while 0807, 1407, ... (languages
+ *  below 11h) answered in children started after those - so the order of the children is not it. Range mode looks
+ *  for the cause:
+ *    k98loc range LO HI   (hex primary languages, e.g. "range 11 1f"; log k98loc.log beside the EXE, new)
+ *  one fresh process for the range: the registry under HKLM\System\CurrentControlSet\Control\Nls (values and
+ *  subkeys, two levels), the *.NLS files of the system folder with their sizes, then for the range's first valid
+ *  locale and for 0409 as control "why" lines (GetLocaleInfoA of a few LCTYPEs with and without
+ *  LOCALE_NOUSEROVERRIDE, each with its last error, IsValidLocale), the same after Sleep(3000), the same in a child
+ *  started with CREATE_NEW_PROCESS_GROUP and in one with CREATE_NEW_CONSOLE ("k98loc why LCID TAG"), then every
+ *  valid locale of the range dumped in this one process as above (each preceded by a "why" line), and finally the
+ *  first locale's "why" once more (whether the dumps changed anything). run.sh has a row per range.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98loc.exe k98loc.c
  */
 #include <windows.h>
@@ -102,6 +114,159 @@ static void dump_in_child(const char* exe, const char* log, LCID lc)
 	}
 }
 
+/* ---- parity round 4: range mode ---- */
+
+static void why(LCID lc, const char* tag)
+{
+	static const LCTYPE types[] = { LOCALE_SLANGUAGE, LOCALE_SENGLANGUAGE, LOCALE_SABBREVLANGNAME,
+		LOCALE_IDEFAULTANSICODEPAGE, LOCALE_IDEFAULTCODEPAGE, LOCALE_SDECIMAL, LOCALE_SSHORTDATE };
+	char a[256];
+	unsigned i, o;
+	fprintf(g, "why %04lx %s: valid sup %d inst %d", lc, tag, IsValidLocale(lc, LCID_SUPPORTED),
+		IsValidLocale(lc, LCID_INSTALLED));
+	for (o = 0; o < 2; o++)
+		for (i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
+			int r;
+			a[0] = 0;
+			SetLastError(0x12345678);
+			r = GetLocaleInfoA(lc, types[i] | (o ? 0 : LOCALE_NOUSEROVERRIDE), a, sizeof(a));
+			fprintf(g, " | %s%lx %d e%lx '%s'", o ? "" : "N", types[i], r, r ? 0 : GetLastError(), r ? a : "");
+		}
+	/* the size query (no buffer) */
+	SetLastError(0x12345678);
+	i = GetLocaleInfoA(lc, LOCALE_SLANGUAGE | LOCALE_NOUSEROVERRIDE, NULL, 0);
+	fprintf(g, " | size %u e%lx\n", i, i ? 0 : GetLastError());
+	fflush(g);
+}
+
+static void regdump(HKEY root, const char* path, int depth)
+{
+	HKEY k;
+	char name[256], sub[512];
+	BYTE data[512];
+	DWORD i, nn, nd, type;
+	LONG r = RegOpenKeyExA(root, path, 0, KEY_READ, &k);
+	if (r != ERROR_SUCCESS) {
+		fprintf(g, "reg %s: open %ld\n", path, r);
+		return;
+	}
+	for (i = 0 ; ; i++) {
+		nn = sizeof(name);
+		nd = sizeof(data);
+		r = RegEnumValueA(k, i, name, &nn, NULL, &type, data, &nd);
+		if (r == ERROR_MORE_DATA) {                 /* a long value: name it, go on with the next */
+			fprintf(g, "reg %s value %lu: more than %u bytes\n", path, i, (unsigned) sizeof(data));
+			continue;
+		}
+		if (r != ERROR_SUCCESS)
+			break;
+		fprintf(g, "reg %s [%s] type %lu", path, name, type);
+		if (type == REG_SZ || type == REG_EXPAND_SZ)
+			fprintf(g, " '%.*s'", (int) (nd ? nd - 1 : 0), (char*) data);
+		else {
+			DWORD j;
+			for (j = 0 ; j < nd && j < 32 ; j++)
+				fprintf(g, " %02x", data[j]);
+		}
+		fprintf(g, "\n");
+	}
+	for (i = 0 ; depth > 0 ; i++) {
+		if (RegEnumKeyA(k, i, name, sizeof(name)) != ERROR_SUCCESS)
+			break;
+		sprintf(sub, "%s\\%s", path, name);
+		regdump(root, sub, depth - 1);
+	}
+	RegCloseKey(k);
+}
+
+static void nlsfiles(void)
+{
+	char dir[MAX_PATH], pat[MAX_PATH + 8];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	GetSystemDirectoryA(dir, MAX_PATH);
+	sprintf(pat, "%s\\*.NLS", dir);
+	h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE) {
+		fprintf(g, "nls files: none (%lu)\n", GetLastError());
+		return;
+	}
+	do
+		fprintf(g, "nls file %s %lu\n", fd.cFileName, fd.nFileSizeLow);
+	while (FindNextFileA(h, &fd));
+	FindClose(h);
+}
+
+static void why_in_child(const char* exe, const char* log, LCID lc, DWORD flags, const char* tag)
+{
+	char cmd[MAX_PATH + 40];
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	BOOL ok;
+	DWORD e;
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	sprintf(cmd, "\"%s\" why %04lx %s", exe, lc, tag);
+	fclose(g);                                  /* the child appends to the same log */
+	ok = CreateProcessA(exe, cmd, NULL, NULL, FALSE, flags, NULL, NULL, &si, &pi);
+	e = GetLastError();
+	if (ok) {
+		WaitForSingleObject(pi.hProcess, 120000);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	}
+	g = fopen(log, "a");
+	if (g && !ok)
+		fprintf(g, "why %04lx %s: child not started, error %lu\n", lc, tag, e);
+}
+
+static int range_mode(const char* exe, const char* log, unsigned lo, unsigned hi)
+{
+	unsigned lang, sub;
+	LCID first = 0;
+	g = fopen(log, "w");
+	if (!g)
+		return 1;
+	fprintf(g, "k98loc range %02x-%02x version %08lx system LCID %04lx user LCID %04lx ACP %u\n", lo, hi, GetVersion(),
+		GetSystemDefaultLCID(), GetUserDefaultLCID(), GetACP());
+	regdump(HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Control\\Nls", 2);
+	nlsfiles();
+	for (lang = lo; lang <= hi && !first; lang++)
+		for (sub = 1; sub < 0x20 && !first; sub++) {               /* a specific locale, not the neutral one */
+			LCID lc = MAKELCID(MAKELANGID(lang, sub), SORT_DEFAULT);
+			if (IsValidLocale(lc, LCID_SUPPORTED) || IsValidLocale(lc, LCID_INSTALLED))
+				first = lc;
+		}
+	if (!first) {
+		fprintf(g, "no valid locale in the range\ndone\n");
+		fclose(g);
+		return 0;
+	}
+	/* the first calls of a fresh process */
+	why(first, "fresh");
+	why(0x0409, "control");
+	Sleep(3000);
+	why(first, "after Sleep(3000)");
+	why_in_child(exe, log, first, CREATE_NEW_PROCESS_GROUP, "group");
+	if (!g)
+		return 1;
+	why_in_child(exe, log, first, CREATE_NEW_CONSOLE, "console");
+	if (!g)
+		return 1;
+	for (lang = lo; lang <= hi; lang++)
+		for (sub = 0; sub < 0x20; sub++) {
+			LCID lc = MAKELCID(MAKELANGID(lang, sub), SORT_DEFAULT);
+			if (IsValidLocale(lc, LCID_SUPPORTED) || IsValidLocale(lc, LCID_INSTALLED)) {
+				why(lc, "range");
+				dump(lc);
+			}
+		}
+	why(first, "after the dumps");
+	fprintf(g, "done\n");
+	fclose(g);
+	return 0;
+}
+
 int main(int argc, char** argv)
 {
 	static const LCID extra[] = { 0x0439, 0x0441, 0x043e, 0x083e, 0x042f, 0x0456, 0x0457, 0x0443, 0x0843, 0x0444,
@@ -114,6 +279,16 @@ int main(int argc, char** argv)
 	strcpy(log, exe);
 	s = strrchr(log, '\\');
 	strcpy(s + 1, "k98loc.log");
+	if (argc == 4 && !strcmp(argv[1], "range"))
+		return range_mode(exe, log, strtoul(argv[2], NULL, 16), strtoul(argv[3], NULL, 16));
+	if (argc == 4 && !strcmp(argv[1], "why")) {
+		g = fopen(log, "a");
+		if (!g)
+			return 1;
+		why(strtoul(argv[2], NULL, 16), argv[3]);
+		fclose(g);
+		return 0;
+	}
 	if (argc == 3 && !strcmp(argv[1], "child")) {
 		g = fopen(log, "a");
 		if (!g)

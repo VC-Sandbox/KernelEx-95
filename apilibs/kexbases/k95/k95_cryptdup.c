@@ -29,8 +29,10 @@
  *  (verify/k98cdup.c, parity run 1): CryptDuplicateKey on an RC4 key derived from an MD5 hash succeeds and the copy
  *  decrypts what the original encrypts. Keys from CryptGenKey (random) or CryptGetUserKey, keys whose record broke
  *  (more than K95_HLOG_MAX bytes, a key parameter not listed in key_param_size, the hash's record broken) and keys
- *  of a provider without CPDuplicateKey still fail with ERROR_CALL_NOT_IMPLEMENTED, as before; so do a reserved
- *  pointer, flags and a NULL output pointer - 98 SE's answers to these are not measured for keys. An imported key
+ *  of a provider without CPDuplicateKey still fail with ERROR_CALL_NOT_IMPLEMENTED, as before (98 SE's answers for
+ *  them are not measured yet: verify/k98cdup.c [genkey]/[userkey] prints them). Argument errors for keys as 98 SE
+ *  (parity run s98r2): reserved pointer and key handle 0 ERROR_INVALID_PARAMETER, flags NTE_BAD_FLAGS, a NULL
+ *  output pointer TRUE with the last error untouched for a key with a record. An imported key
  *  needs its import key (hPubKey) still to exist. Data a hash takes in through CryptEncrypt/CryptDecrypt (their
  *  hHash) now goes into the hash's record too.
  *  Windows 98/ME: none of this (Windows 95 tables only); programs KernelEx does not run use 95's ADVAPI32 as it is.
@@ -857,15 +859,47 @@ K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReser
 	HCRYPTKEY nk;
 	DWORD i, e0 = GetLastError();
 	BOOL ok, have = FALSE;
-	/* not measured on 98 SE for keys: the answer KernelEx gave before */
-	if (pdwReserved || dwFlags || !phKey || !p)
+	/* 98 SE's argument answers for a key (verify/k98cdup.c, parity run s98r2, an RC4 key from CryptDeriveKey):
+	 * a reserved pointer ERROR_INVALID_PARAMETER, flags NTE_BAD_FLAGS, key handle 0 ERROR_INVALID_PARAMETER, each
+	 * FALSE; a NULL output pointer TRUE with the last error untouched (nothing is created). The order of the checks
+	 * when several are wrong at once is CryptDuplicateHash's (not measured for keys) */
+	if (pdwReserved)
 	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (dwFlags)
+	{
+		SetLastError(NTE_BAD_FLAGS);
+		return FALSE;
+	}
+	if (!hKey)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (!p)
+	{
+		/* no key of this process has a record (CryptGenKey/CryptGetUserKey keys, handles from elsewhere): not
+		 * measured on 98 SE yet, the answer KernelEx gave before */
 		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
 		return FALSE;
 	}
 	/* a copy of the record: the replay calls the functions above, which lock again */
 	EnterCriticalSection(&p->cs);
 	l = kfind(p, hKey);
+	if (l && !phKey)
+	{
+		/* a key with a record (derived or imported, as the measured one): 98's TRUE, last error untouched */
+		LeaveCriticalSection(&p->cs);
+		return TRUE;
+	}
+	if (!phKey)
+	{
+		LeaveCriticalSection(&p->cs);
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+		return FALSE;
+	}
 	if (l && !l->broken)
 	{
 		copy = *l;
