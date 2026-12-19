@@ -119,6 +119,8 @@ extern "C" LONG k95_reg_set_default(HKEY hKey, LPCSTR lpValueName, DWORD Reserve
 extern "C" const char* k95_verreg_data(LPCSTR name);
 extern "C" const char* k95_verreg_lookup(HKEY hKey, LPCSTR name);
 extern "C" LONG k95_verreg_answer(const char* data, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData);
+/* UserPreferencemask of HKCU\Control Panel\Desktop, missing on 95, as 98 SE's setup writes it (k95_syscolor.c) */
+extern "C" BOOL k95_upmask_missing(HKEY hKey, LPCSTR name, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData, LONG* ret);
 
 K95API("ADVAPI32", LONG, RegQueryValueExA, 24, (HKEY hKey, LPCSTR lpValueName, LPDWORD lpReserved, LPDWORD lpType,
 	LPBYTE lpData, LPDWORD lpcbData))
@@ -132,7 +134,13 @@ K95API("ADVAPI32", LONG, RegQueryValueExA, 24, (HKEY hKey, LPCSTR lpValueName, L
 		if (r != ERROR_FILE_NOT_FOUND)
 			return r;
 	}
-	return RegQueryValueExA(hKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
+	{
+		LONG r = RegQueryValueExA(hKey, lpValueName, lpReserved, lpType, lpData, lpcbData), r98;
+		if (r == ERROR_FILE_NOT_FOUND && !lpReserved && (lpcbData || !lpData) &&
+				k95_upmask_missing(hKey, lpValueName, lpType, lpData, lpcbData, &r98))
+			return r98;
+		return r;
+	}
 }
 
 /* also called by RegEnumValueW (Advapi32/uniadvapi32.c) on all systems.

@@ -1239,10 +1239,11 @@ K95IMP("USER32", BOOL, EnumDisplayDevicesA, 16, (LPCSTR lpDevice, DWORD iDevNum,
 }
 
 /* The mode in use, as 98 SE reports ENUM_CURRENT_SETTINGS / ENUM_REGISTRY_SETTINGS (verify/k98mon.c): fields
- * BITSPERPEL | PELSWIDTH | PELSHEIGHT | POSITION (001C0020h; the registry settings also DISPLAYFLAGS, 001E0020h),
+ * BITSPERPEL | PELSWIDTH | PELSHEIGHT | POSITION (001C0020h; the registry settings also LOGPIXELS, 001E0020h),
  * no frequency, position 0,0. Windows 95's own EnumDisplaySettingsA does not refuse these two numbers: it returns
  * TRUE with whatever lies there (measured: "0x15829x16248"), so they never reach it. Not measured: whether 98 reads
- * the registry settings from elsewhere than the mode in use (equal on the measured machine). */
+ * the registry settings from elsewhere than the mode in use (equal on the measured machine), and 98's dmLogPixels
+ * (the screen's LOGPIXELSY here; k98mon prints it). */
 static BOOL k95_current_mode(LPDEVMODEA dm, BOOL registry)
 {
 	HDC dc;
@@ -1251,9 +1252,11 @@ static BOOL k95_current_mode(LPDEVMODEA dm, BOOL registry)
 	dm->dmBitsPerPel = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
 	dm->dmPelsWidth = GetDeviceCaps(dc, HORZRES);
 	dm->dmPelsHeight = GetDeviceCaps(dc, VERTRES);
+	if (registry)
+		dm->dmLogPixels = (WORD) GetDeviceCaps(dc, LOGPIXELSY);
 	ReleaseDC(NULL, dc);
 	dm->dmPosition.x = dm->dmPosition.y = 0;
-	dm->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION | (registry ? DM_DISPLAYFLAGS : 0);
+	dm->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION | (registry ? DM_LOGPIXELS : 0);
 	dm->dmDisplayFlags = 0;
 	return TRUE;
 }
@@ -1308,31 +1311,103 @@ K95IMP("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize
 	return cInputs;
 }
 
+typedef BOOL (WINAPI *tme_t)(LPTRACKMOUSEEVENT);
+
+/* TME_QUERY of one window through COMCTL32: TRUE when it tracks hover or leave there (flags, window and hover time
+ * into *out); own_thread: only a window of the calling thread */
+static BOOL tme_query_window(tme_t tme, HWND h, LPTRACKMOUSEEVENT out, BOOL own_thread)
+{
+	TRACKMOUSEEVENT q;
+	if (!h || !IsWindow(h) || (own_thread && GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId()))
+		return FALSE;
+	memset(&q, 0, sizeof(q));
+	q.cbSize = sizeof(q);
+	q.dwFlags = TME_QUERY;
+	q.hwndTrack = h;
+	if (!tme(&q) || !(q.dwFlags & (TME_HOVER | TME_LEAVE)))
+		return FALSE;
+	out->dwFlags = q.dwFlags;
+	out->hwndTrack = h;
+	out->dwHoverTime = q.dwHoverTime;
+	return TRUE;
+}
+
+typedef struct { tme_t tme; LPTRACKMOUSEEVENT out; BOOL found; } tme_find_t;
+
+static BOOL CALLBACK tme_find_child(HWND h, LPARAM l)
+{
+	tme_find_t* f = (tme_find_t*) l;
+	f->found = tme_query_window(f->tme, h, f->out, TRUE);
+	return !f->found;
+}
+
+static BOOL CALLBACK tme_find_top(HWND h, LPARAM l)
+{
+	tme_find_t* f = (tme_find_t*) l;
+	f->found = tme_query_window(f->tme, h, f->out, TRUE);
+	if (!f->found)
+		EnumChildWindows(h, tme_find_child, l);
+	return !f->found;
+}
+
+/* TME_QUERY as 98 SE answers it: the tracking of the calling thread, whatever hwndTrack says (k98win2: hwndTrack
+ * NULL after TME_LEAVE of the probe's window gives TME_LEAVE, that window, hover 0). COMCTL32's emulation (5.81 on
+ * the measured 95, read from its code) keeps the tracking per window and its TME_QUERY only looks at the window in
+ * hwndTrack - with NULL it answers "nothing tracked". So the windows are asked one by one: hwndTrack (any thread's,
+ * as COMCTL32 answered it before), then the calling thread's: the window under the cursor and its parents, then
+ * every window of the thread. Nothing tracked: flags 0, hwnd NULL, hover 0, TRUE (98 and COMCTL32 alike). */
+static BOOL tme_query(tme_t tme, LPTRACKMOUSEEVENT t)
+{
+	tme_find_t f;
+	POINT pt;
+	HWND h;
+	if (tme_query_window(tme, t->hwndTrack, t, FALSE))
+		return TRUE;
+	if (GetCursorPos(&pt))
+		for (h = WindowFromPoint(pt) ; h ; h = (GetWindowLongA(h, GWL_STYLE) & WS_CHILD) ? GetParent(h) : NULL)
+			if (tme_query_window(tme, h, t, TRUE))
+				return TRUE;
+	f.tme = tme;
+	f.out = t;
+	f.found = FALSE;
+	EnumThreadWindows(GetCurrentThreadId(), tme_find_top, (LPARAM) &f);
+	if (f.found)
+		return TRUE;
+	t->dwFlags = 0;
+	t->hwndTrack = NULL;
+	t->dwHoverTime = 0;
+	return TRUE;
+}
+
 /* COMCTL32 4.70 and later (Internet Explorer 3+) offer the same function to Windows 95. 98 SE (verify/k98win2.c)
  * never changes the last error here (COMCTL32's first call leaves 127 from its own GetProcAddress of USER32's
  * TrackMouseEvent), fails a wrong cbSize (COMCTL32 accepts it) and leaves the caller's structure as it was
- * (COMCTL32 writes 400 over HOVER_DEFAULT) - except for TME_QUERY, which fills it. */
+ * (COMCTL32 writes 400 over HOVER_DEFAULT) - except for TME_QUERY, which fills it (tme_query above). */
 K95IMP("USER32", BOOL, TrackMouseEvent, 4, (LPTRACKMOUSEEVENT lpEventTrack), (lpEventTrack))
 {
-	typedef BOOL (WINAPI *tme_t)(LPTRACKMOUSEEVENT);
-	static tme_t tme;
+	/* looked up in every call: this DLL's data is shared by every process (shared arena), and a process that has
+	 * not loaded COMCTL32 must load it before calling into it (it stays loaded, as after the program's own call) */
+	tme_t tme;
+	HMODULE h;
 	DWORD le = GetLastError();
 	TRACKMOUSEEVENT copy;
 	BOOL r;
 	if (!lpEventTrack || lpEventTrack->cbSize != sizeof(TRACKMOUSEEVENT))
 		return FALSE;
-	if (!tme)
-	{
-		HMODULE h = LoadLibraryA("COMCTL32.DLL");
-		tme = h ? (tme_t) GetProcAddress(h, "_TrackMouseEvent") : NULL;
-	}
+	h = GetModuleHandleA("COMCTL32.DLL");
+	if (!h)
+		h = LoadLibraryA("COMCTL32.DLL");
+	tme = h ? (tme_t) GetProcAddress(h, "_TrackMouseEvent") : NULL;
+	SetLastError(le);
 	if (!tme)
 	{
 		not_implemented();
 		return FALSE;
 	}
-	if (lpEventTrack->dwFlags & TME_QUERY)
-		r = tme(lpEventTrack);
+	if ((lpEventTrack->dwFlags & TME_QUERY) && !(lpEventTrack->dwFlags & 0x3FFFFFFC))
+		r = tme_query(tme, lpEventTrack);
+	else if (lpEventTrack->dwFlags & TME_QUERY)
+		r = tme(lpEventTrack);   /* unknown flags with it: COMCTL32 refuses them */
 	else
 	{
 		copy = *lpEventTrack;

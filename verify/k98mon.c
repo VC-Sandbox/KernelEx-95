@@ -78,6 +78,8 @@ static void mode(const char* name, DWORD i, DWORD fl, BOOL ex)
 	P("EnumDisplaySettings%s(%s, %ld, %lx) = %d err %lu: fields %08lx %lux%lux%lu %luHz flags %lx", ex ? "ExA" : "A",
 			name ? name : "NULL", (long) i, fl, r, GetLastError(), dm.dmFields, dm.dmPelsWidth, dm.dmPelsHeight,
 			dm.dmBitsPerPel, dm.dmDisplayFrequency, dm.dmDisplayFlags);
+	if (r && (dm.dmFields & DM_LOGPIXELS))
+		P("  dmLogPixels %u", dm.dmLogPixels);
 }
 
 static void change(const char* name, HWND hwnd)

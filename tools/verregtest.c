@@ -20,6 +20,7 @@
 #define K95API(dll, ret, name, N, params) extern "C" ret WINAPI k95_##name params
 static inline BOOL k95_is_win95(void) { return TRUE; }
 extern "C" void k95_rn_written(HKEY k, BOOL sub) { }
+extern "C" BOOL k95_upmask_missing(HKEY, LPCSTR, LPDWORD, LPBYTE, LPDWORD, LONG*) { return FALSE; }
 
 static DWORD kexK95ExeVersion(void)
 {

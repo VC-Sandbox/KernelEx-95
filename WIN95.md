@@ -795,13 +795,20 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
   + its Driver, DeviceString its FriendlyName else its driver's DriverDesc, StateFlags 15h (VGA compatible too); with
   cb 420 DeviceID/DeviceKey are left out and the call succeeds, as on 98. ENUM_CURRENT_SETTINGS /
   ENUM_REGISTRY_SETTINGS never reach 95's EnumDisplaySettingsA, which answered them TRUE with garbage
-  ("0x15829x16248"): the mode in use with fields 001C0020h (001E0020h for the registry settings), no frequency, as
+  ("0x15829x16248"): the mode in use with fields 001C0020h (001E0020h for the registry settings: DM_LOGPIXELS, with
+  dmLogPixels the screen's LOGPIXELSY - 98's value is not measured yet, `k98mon` now prints it; round 2 set
+  DM_DISPLAYFLAGS by mistake, 003C0020h in the parity run of 2026-12-19), no frequency, as
   98; listed modes carry DM_POSITION too; EnumDisplaySettingsA itself now takes `\\.\Display1` (95's refuses any
   name). SPI_GETWHEELSCROLLLINES with a NULL buffer is TRUE (98) instead of error 87. GetSysColor 25 is 180,180,180
   with a brush (95: 0, no brush) and 26's default 0,0,255 (98 SE without a Colors key; was 0,0,128).
-  Differences that stay: GetVersion (VERDEF, a decision for the user), SM_MOUSEPRESENT 75 on 98 against 1 (one 98
-  value, its meaning unknown), SM_MOUSEWHEELPRESENT 1 on 98 (98's mouse driver reads QEMU's wheel; 95's does not, so
-  0 is right there), the device IDs (95 enumerates the adapter as ROOT\*PNP0905, 98 on PCI), SystemParametersInfoW
+  Differences that stay: GetVersion (intended: the default mode keeps reporting Windows 95), SM_MOUSEPRESENT 75 on 98 against 1 (the same
+  in all three 98 SE runs; it is the mouse driver's value: USER answers the msExists byte of MOUSE.DRV's Inquire, and
+  98's MOUSE.DRV sets it to 1 and then to whatever its VMOUSE call (service 5) returns in BL, while 95's MOUSE.DRV
+  has no such call - a driver value, not copied; programs test it for nonzero), SM_MOUSEWHEELPRESENT 1 on 98 (98's
+  mouse driver reads QEMU's wheel; 95's does not, so 0 is right there), the device IDs and names, which are what each configuration manager stored (parity run 2026-12-19: 95's PCI
+  enumerator writes `PCI\VEN_1234&DEV_1111\BUS_00&DEV_02&FUNC_00` without 98's SUBSYS/REV part, the adapter's
+  driver is Display\0001 there and 0002 on 98, and 95's monitor has no FriendlyName, so its driver's DriverDesc
+  "Plug and Play Monitor" is given where 98 has "QEMU Monitor" - machine state), SystemParametersInfoW
   (stub on stock 98; KernelEx's Unicode layer answers it on 98 too).
 - SetThreadExecutionState (was: always ES_CONTINUOUS, no effect): a state per thread, as measured on 98 SE
   (`k98stes seq`): only calls with ES_CONTINUOUS change it, keeping their ES_SYSTEM_REQUIRED / ES_DISPLAY_REQUIRED
@@ -826,8 +833,13 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
   emulation wrote 400 over HOVER_DEFAULT) and never leaves COMCTL32's error 127 behind; GetWindowModuleFileNameA
   finds another process's module with ToolHelp (the taskbar gives EXPLORER.EXE, was the caller's own EXE), counts the
   terminating zero as 98 does, gives the desktop `<system>\user.exe`, and fails a bad handle without an error code.
-  Still different, cursor-dependent: TME_QUERY after TME_LEAVE (98 still reported the leave tracking; COMCTL32 ends
-  it at once when the cursor is outside the window) - `k98win2` now puts the cursor into the window first.
+  TME_QUERY answers the calling thread's tracking, as 98 SE does whatever hwndTrack holds (`k98win2`: after TME_LEAVE
+  of the probe's window, a query with hwndTrack NULL gives TME_LEAVE, that window, hover 0). COMCTL32's emulation
+  (5.81 on the measured 95, read from its code) keeps the tracking per window and its query only looks at the window
+  in hwndTrack, so with NULL it answered "nothing tracked" (parity run 2026-12-19, cursor inside the window); now the
+  thread's windows are asked in turn (hwndTrack, the window under the cursor and its parents, then all of the
+  thread's windows) and the first one COMCTL32 tracks is the answer. Not measured: which window 98 reports when a
+  thread tracks several (COMCTL32 allows one per window, 98 one per thread).
 - Not changed, and why: WM_MOUSEWHEEL is not produced (95's mouse driver does not read the wheel; with IntelliPoint
   95 programs get MSH_MOUSEWHEEL, and turning it into WM_MOUSEWHEEL needs a message hook in every GUI thread of a
   KernelEx program; 95's own controls would still not scroll). GetAltTabInfo still fails (95's Alt+Tab window is
@@ -950,9 +962,42 @@ animate menus or combo boxes and does not lock the foreground, for every program
 16-bit USER (non-client painting, DefDlgProc, menus), and doing it for KernelEx programs' windows only would mean
 patching USER.EXE's caption painting with a per-window test, or repainting captions after USER from 32-bit code,
 which misses dialogs (DefDlgProc calls USER's DefWindowProc directly). DrawCaption(DC_GRADIENT) also stays 95's
-(solid): the `[draw]` and `[title]` lines record 98's exact pixels for a later version. The registry value
-UserPreferencemask itself is absent on 95 (98's setup writes it): a program that reads the registry directly finds
-none. SystemParametersInfoW is KernelEx's on both systems (stock 98 SE answers ERROR_CALL_NOT_IMPLEMENTED).
+(solid): the `[draw]` and `[title]` lines record 98's exact pixels for a later version (see the design below).
+UserPreferencemask, which 98's setup writes and 95 lacks: for KernelEx programs on 95, RegQueryValueExA/W answer a
+missing UserPreferencemask of HKCU\Control Panel\Desktop with 98 SE's REG_BINARY BE 00 00 00 (`k98capt`: "type 3
+len 4: be 00 00 00"); nothing is written, so REGEDIT and programs KernelEx does not run see 95's key as it is, and a
+stored value (an SPI SET with SPIF_UPDATEINIFILE, a program writing it) is answered as stored. The key is recognised
+by its contents (counts, longest lengths and every value equal to a handle opened to that key), only for a query of
+that name that found nothing. RegEnumValueA/W, RegQueryInfoKeyA and RegQueryMultipleValuesA do not list the missing
+value (where 98 lists it is not measured). Not run yet (Wine could not
+start on the build machine in this round: xvfb-run's Xvfb hung in the kernel).
+SystemParametersInfoW is KernelEx's on both systems: kexbasen forwards it to MSLU in every mode, which calls the A
+function, so on 98 SE with KernelEx SPI 0x1008 (W) answers 98's own A answer, TRUE with 1 - what 95 gives now (stock
+98 SE answers ERROR_CALL_NOT_IMPLEMENTED; the reference runs have KernelEx disabled).
+
+Gradient title bars for KernelEx programs only - design, not built. Windows 95 paints captions inside 16-bit USER
+for every process; changing that code is excluded. What KernelEx could do without touching 95 code: subclass each
+top-level window (and each window with WS_CAPTION) of a KernelEx process when it is created (a WH_CBT hook on
+every GUI thread of the process would see HCBT_CREATEWND, also for dialogs, which 16-bit USER creates itself; the
+Unicode window layer's CBT hook only lives during its own CreateWindowExW calls, so this is a new hook per thread),
+and after the original procedure has handled WM_NCPAINT, WM_NCACTIVATE, WM_SETTEXT, WM_SETICON
+and the system-menu changes, paint the caption bar over again: draw 95's own DrawCaption (icon and text) into a
+memory bitmap twice, once active and once inactive; pixels that show ActiveCaption in the first and
+InactiveCaption in the second are background, every other pixel is text or icon; fill the background with the
+gradient and copy the rest; the caption buttons are left out of the area (their position from the styles and
+SM_CXSIZE). Only windows of KernelEx processes would change; DrawCaption(DC_GRADIENT) for KernelEx programs could
+use the same drawing. Not built, because it cannot be done safely and correctly yet: (1) 98's gradient is not
+known exactly - the three measured pixels of the title bar (392 pixels wide, 000080 to 1084D0: green 4 at x 30, 73
+at x 196, 128 at x 332; blue 131, 172, 206) do not fit a blend over the whole bar (green would be 10, 66, 112); they
+fit roughly one from about x 19 to x 341 (after the icon, before the buttons), but red (0, 8, 14) misses that by one,
+so the start, end and rounding or banding would be a guess; a 98 SE run that prints whole caption rows for several
+widths, styles and colour pairs decides it; (2) USER repaints the
+caption outside these messages in places only a 95 run shows (FlashWindow, the minimize/restore animation, menu
+mode, a caption button pressed and released), so the solid caption would show through and flicker; (3) a subclass
+changes GWL_WNDPROC as programs see it, and the Unicode window layer keeps its own thunks in that field (the WND's
+lpfnWndProc); (4) at 256 colours or fewer 98 draws no gradient (not measured on 95's drivers); (5) nothing of
+this can be tested without a VM run on 95. A ring-3 subclass cannot crash 95 itself, but a mistake reaches every
+window of every KernelEx program, so it needs (1)-(5) first.
 
 **DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (95 has no
 Still Image drivers, so it is a 98 SE without imaging devices: StiCreateInstanceA/W give an IStillImage object of the
@@ -1473,10 +1518,10 @@ with this build:
 | `verify/k98aux.c` (the DLLs 95 lacks) | all load | all load (KernelEx's aux95 DLLs) |
 | `verify/k98iph.c` (IPHLPAPI) | reference | the same tables and parameters; interface numbers are each stack's own |
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
-| `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | reference (parity run 2026-12-19) | 33 lines differed; fixed to 98's answers except GetVersion, SM_MOUSEPRESENT/SM_MOUSEWHEELPRESENT and the machine's device IDs (see Monitors above); not rerun yet |
+| `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | reference (parity run 2026-12-19) | 33 lines differed; fixed to 98's answers except GetVersion, SM_MOUSEPRESENT/SM_MOUSEWHEELPRESENT and the machine's device IDs (see Monitors above); rerun on 95 2026-12-19: the same, except ENUM_REGISTRY_SETTINGS' fields (DM_DISPLAYFLAGS where 98 has DM_LOGPIXELS - fixed in round 3, not rerun), the device IDs and monitor name (95 enumerates PCI as `PCI\VEN_1234&DEV_1111\...` without SUBSYS/REV, driver Display\0001; its monitor has no FriendlyName: machine state) and SystemParametersInfoW (KernelEx's on 98 too) |
 | `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | reference (2026-12-19) | GetMouseMovePoints fixed to 98's answers; Ex is KernelEx's on both; the thunks' leftover values not copied; not rerun yet |
 | `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | reference (`seq`, 2026-12-19) | `seq` fixed to 98's sequence; not rerun yet; `hold`/`sys`/`none` not run |
-| `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | reference (2026-12-19) | fixed to 98's answers except the cursor-dependent TME_QUERY line; the probe now places the cursor and prints GetWindowInfo cbSize 59/61; not rerun yet |
+| `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | reference (2026-12-19) | fixed to 98's answers; rerun on 95 2026-12-19: only the TME_QUERY line after TME_LEAVE still differed (COMCTL32's query looks only at hwndTrack) - fixed in round 3, not rerun |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98auxp.c` (parity round: CFGMGR32 mark functions, POWRPROF schemes and PowerCfg keys, USP10 allocators, HID, STI, IPHLPAPI GetAdapterIndex/GetRTTAndHopCount; `k98auxp args` on 98 SE only) | run (parity run 1; STI, HID, CFGMGR32 marks, IPHLPAPI, POWRPROF reading copied from it; `args` not run yet) | run on 95 with updates: CFGMGR32 (4.10.1422), IPHLPAPI (4.00.1500), USP10 are Microsoft's there, so those lines measured Microsoft's DLLs (under Wine with the aux95 DLLs: CFGMGR32 mark functions 8/12 argument bytes, HID/STI as described above; IPHLPAPI cannot run under Wine - aux95's WsControl path overflows Wine's stack, also before this round) The probe now prints, for each DLL, whether it came from the system folder and its file version, so a log shows whose DLL answered |
@@ -1604,7 +1649,11 @@ Windows 98 SE does (measured there: CR4 = 200h, OSFXSR only; an unmasked SSE exc
 Tested with `verify/ksse.c` (6 SSE, 3 x87 and 2 mixed threads checking their registers after every yield, the
 exception behaviour, new threads, 2000 threads created and ended, the VxD's counters) and `verify/ksse2gen.c` (SSE2
 code as gcc makes it, 8 threads, results bit-identical to a single-threaded run), on Windows 95 with the VxD and on
-Windows 98 SE: the same results. With a DOS box doing x87 work and a second test process at the same time: no
+Windows 98 SE: the same results (parity run 2026-12-19, with KernelEx disabled for the probe on 98 SE: one line differs
+- an unmasked SSE divide by zero raised no exception on 98 SE, while 95 with the VxD raises c000001d, as 98 SE did on
+2026-12-06 on the same VM with KernelEx enabled for ksse; whether KernelEx or a change of that VM since makes the
+difference is not measured, so the VxD stays as it is - running ksse on 98 SE with KernelEx on and off in one session
+decides it; IsProcessorFeaturePresent's SSE answers are KernelEx's on both systems, stock 98 SE answers 0). With a DOS box doing x87 work and a second test process at the same time: no
 wrong value; 10 minutes: 7.5 million SSE and 2.6 million x87 checks, 11 million in the DOS box, all correct. A
 test build of the VxD that enables SSE without switching the registers makes ksse fail (230 976 of 271 230 checks
 wrong) - the test sees what the VxD prevents.
