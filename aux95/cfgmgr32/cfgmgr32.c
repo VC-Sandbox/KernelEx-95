@@ -523,15 +523,18 @@ static CONFIGRET marks(DEVINST dn, ULONG f)
 {
 	DEVINST c;
 	HKEY k;
-	SetLastError(0);
+	CONFIGRET r;
 	if (f)
-		return CR_INVALID_FLAG;
-	if (!(k = open_node(dn)))
-		return CR_INVALID_DEVNODE;
-	RegCloseKey(k);
-	if (relative(&c, dn, "Child") == CR_SUCCESS)
-		return CR_CALL_NOT_IMPLEMENTED;
-	return CR_SUCCESS;
+		r = CR_INVALID_FLAG;
+	else if (!(k = open_node(dn)))
+		r = CR_INVALID_DEVNODE;
+	else
+	{
+		RegCloseKey(k);
+		r = relative(&c, dn, "Child") == CR_SUCCESS ? CR_CALL_NOT_IMPLEMENTED : CR_SUCCESS;
+	}
+	SetLastError(0);   /* after the registry reads, so whatever they leave is not seen */
+	return r;
 }
 X95 CONFIGRET WINAPI x95_CM_Reset_Children_Marks(DEVINST dn, ULONG f) { return marks(dn, f); }
 X95 CONFIGRET WINAPI x95_CM_Reset_Children_Marks_Ex(DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : marks(dn, f); }
