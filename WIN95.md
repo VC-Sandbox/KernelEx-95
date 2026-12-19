@@ -55,7 +55,11 @@ value used again for another object is no longer signalled by the old timer and 
 timer runs. KernelEx's own timer-queue timers (kexbasen ThreadPool.c: CreateTimerQueueTimer, RegisterWaitForSingleObject
 timeouts) stop the same way when DeleteTimerQueueTimer or the wait's end closes them - a periodic one went on
 signalling its old handle value before. SetWaitableTimer on a value that is no handle fails with ERROR_INVALID_HANDLE (was
-ERROR_INVALID_PARAMETER) and CancelWaitableTimer on one fails too (it returned TRUE). Still different from 98
+ERROR_INVALID_PARAMETER) and CancelWaitableTimer on one fails too (it returned TRUE). fResume TRUE succeeds with last error 0, as 98
+SE measured (`verify/k98wt.c`, parity run 1; it was ERROR_NOT_SUPPORTED). 98 SE itself, in that run, woke the
+alertable SleepEx with WAIT_IO_COMPLETION without calling the completion routine (and a periodic routine ran fewer
+than 3 times in 600 ms); 95 calls it on the setting thread - not copied, since a routine that never runs is a defect
+and one run is no proof. Still different from 98
 (`verify/k98wt.c`; under Wine, `tools/wttest.c` shows exactly these against NT's answers): a timer's name is shared
 with events (CreateEventA/OpenEventA on a timer name succeed, CreateWaitableTimerA/OpenWaitableTimerA on an event
 name return the event, Set/CancelWaitableTimer accept an event); CancelWaitableTimer from another process does not
@@ -199,7 +203,9 @@ one behaviour.
 | KERNEL32 | calendars (GetCalendarInfoA answers only the two-digit-year limit, as 98), EnumCalendarInfoExA, EnumDateFormatsExA, write watching (VirtualAlloc `MEM_WRITE_WATCH`, GetWriteWatch, ResetWriteWatch: the written pages exactly, through the page table Dirty bits with VKRNLEX.VXD's help - see "Write watching" below; `verify/k98ww.c`), RequestDeviceWakeup (FALSE as 98), VirtualUnlock (98's range checks; 98 locks nothing, so the pages stay as they are), DefineDosDeviceA (SUBST drives through Int 21h 71AAh, as 98 makes them), SetMessageWaitingIndicator (FALSE with ERROR_INVALID_PARAMETER for every handle and count, as measured on 98 with NULL, bad, event, file and mailslot handles; which check inside 98 refuses them was not traced), plus the `common/k95imp.c` functions |
 | USER32 | GetTitleBarInfo, GetScrollBarInfo, GetMenuBarInfo, Get/SetMenuInfo (stored; MNS_NOTIFYBYPOS menus send WM_MENUCOMMAND with 98's parameters; other MNS_ styles are not drawn), EndMenu, GetComboBoxInfo, GetListBoxInfo, GetWindowModuleFileNameW, Register/UnregisterDeviceNotification, GetClipboardSequenceNumber (a clipboard viewer in KernelEx core counts the changes), BlockInput (a journal playback hook makes Windows ignore keyboard and mouse until BlockInput(FALSE) or the blocking thread ends; Ctrl+Alt+Del still cancels it, as on 98), message-only windows (CreateWindowExA/W with parent HWND_MESSAGE, which 95's USER rejects: the window becomes a child of a hidden per-thread root, so as on 98 - measured with `verify/k98msgw.c` - it is never visible, not enumerated and gets no broadcasts, while sent and posted messages arrive; GetParent, GetAncestor, FindWindowA and FindWindowExA - which on 98 finds them with a NULL parent - answer as 98; GetWindowLong/SetWindowLong show and take 98's top-level style (WS_CLIPSIBLINGS, WS_CAPTION unless WS_POPUP, WS_EX_WINDOWEDGE; no WS_CHILD), the size is held to the minimum tracking size as on 98, and EnumWindows, EnumThreadWindows, EnumChildWindows(desktop) and FindWindow(Ex) never show the hidden roots or, from the desktop, the windows below them (still showing them: GetWindow/GetTopWindow walks of the top-level list, GetWindowInfo's style, the CREATESTRUCT style a window gets in WM_CREATE, which is the real child style, and EnumProps, which lists the window's KexMessageWindow95 property). Opera 12 and Pixelformer need them), AlignRects (rules derived from 98's answers, see below), DrawMenuBarTemp (98's is a thunk to 16-bit USER.EXE's DRAWMENUBARTEMP; Windows 95's USER.EXE 4.00.950 exports the same function, ordinal 662, so 95 calls it the same way through QT_Thunk) |
 | GDI32 | SetMagicColors (98's is a thunk to GDI.EXE's SETMAGICCOLORS, which 95's GDI.EXE has: the same call), ColorCorrectPalette (98 corrects with GDI.EXE's ICM 2 engine, which 95 lacks; without a colour transform the palette stays as it is: 98's DC and palette checks - not the entry range - and TRUE; with ICM switched on, 98's default transform on a system without a monitor profile is sRGB to sRGB, so the entries most likely stay too - reasoned, `verify/k98gdi.c` [ccpal] logs the profile and the entries with ICM on); pattern brushes larger than 8x8 and from DIB sections (below) |
-| ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); CryptDuplicateHash (`k95_cryptdup.c`: 95's ADVAPI32 hides the provider's hash handle, so for programs KernelEx runs the hash functions keep a record of each hash - algorithm, key, HMAC info, data up to 1 MB per hash and 8 MB per process, finishing - and the copy is a new hash with the record replayed; it needs the provider to export CPDuplicateHash, as on 98, and a MAC/HMAC key still alive; under Wine (`tools/cduptest.c`) MD5, SHA-1 and HMAC copies give the same digests as Wine's own function; argument error codes reasoned; `verify/k98cdup.c`); CryptDuplicateKey still fails with ERROR_CALL_NOT_IMPLEMENTED (a key's state cannot be rebuilt through CryptoAPI 1.0); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); RegNotifyChangeKeyValue (below; RegCloseKey and RegSetValueA are replaced on 95 only to report closes and writes to its watches) |
+| ADVAPI32 | CryptEnumProviders, CryptEnumProviderTypes, CryptGet/SetDefaultProvider, CryptContextAddRef (CryptReleaseContext replaced on 95); CryptDuplicateHash (`k95_cryptdup.c`: 95's ADVAPI32 hides the provider's hash handle, so for programs KernelEx runs the hash functions keep a record of each hash - algorithm, key, HMAC info, data up to 1 MB per hash and 8 MB per process, finishing - and the copy is a new hash with the record replayed; it needs the provider to export CPDuplicateHash, as on 98, and a MAC/HMAC key still alive; under Wine (`tools/cduptest.c`) MD5, SHA-1 and HMAC copies give the same digests as Wine's own function; argument error codes reasoned; `verify/k98cdup.c`); a NULL output pointer succeeds with the last error untouched, as 98 SE (parity run 1); CryptDuplicateKey still fails
+with ERROR_CALL_NOT_IMPLEMENTED (a key's state cannot be rebuilt through CryptoAPI 1.0; 98 SE duplicates an RC4 key
+from CryptDeriveKey and the copy decrypts - parity run 1); RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); RegNotifyChangeKeyValue (below; RegCloseKey and RegSetValueA are replaced on 95 only to report closes and writes to its watches) |
 | SHELL32 4.72 | the `*_RunDLLA/W` entries (4.00's ANSI functions; PrintersGetCommand_RunDLLA/W and SHInvokePrinterCommandA/W translate 4.72's printer command line `action,len1,len2,buf1 buf2` to the shared-memory block 4.00's PrintersGetCommand_RunDLL takes), DuplicateIcon, ExtractAssociatedIconW/ExA (4.00's ExtractAssociatedIconA), FreeIconList, InternalExtractIconListA/W (0, as 98's), RealShellExecute(Ex)A/W (ShellExecuteEx, as 4.72 fills it), ShellHookProc (98's own stub), DllInstall (S_OK as 98; 4.00 has no REGINST data to register), SHExitWindowsEx, SHGetPathFromIDListW, SHGetNewLinkInfo (95's ordinal 179), DllGetVersion (95's real 4.00), SHQueryRecycleBin, SHEmptyRecycleBin (4.00's own command 141; without confirmation the bin is emptied directly), SHGetSettings; SHGetDataFromIDListW is E_NOTIMPL as on 98 |
 | COMCTL32 | FlatSB_* on the standard scroll bars, Init/GetMUILanguage, ImageList_Duplicate, ImageList_DrawIndirect; ImageList_Read reads streams with flag 0x1000 (written by newer COMCTL32 versions, e.g. in Delphi 2009+ forms) and, for lists with a mask, 0x2000 as 98 does (without a mask 98 refuses 0x2000, as 95's 4.70 does); DllInstall (S_OK as 98); rebar bands of Internet Explorer 4's size on 4.70 (below) |
 | COMDLG32 | LoadAlterBitmap (a bitmap resource of the installed COMDLG32 with one colour replaced; Windows 95's COMDLG32 - also every Microsoft update for 95 - has no bitmap resources, so for 98's ids 38, 576 and 800 KernelEx draws its own pictures, not Microsoft's, with 98's sizes, 4-bit VGA colours and background colour per part, and applies the same replacement; the last error is left alone as on 98); WantArrows, dwLBSubclass, dwOKSubclass (the subclass procedures of 98's own dialog controls: outside those dialogs, the only place a program can call them, 98 SE's answer every message with 0 and WantArrows' WM_GETDLGCODE with DLGC_WANTARROWS \| DLGC_WANTCHARS - measured by calling 98 SE's COMDLG32 as a black box under wine; `k98stub internal` checks it on 98 SE). Ordinal 100 (unnamed) stays missing: nothing on 98 SE imports it |
@@ -520,6 +526,24 @@ agree: a pass that ran while a subkey was being deleted saw a shifted subkey lis
 watch for an empty subkey's deletion (under wine, `tools/k95rntest.c`; 98 does not signal it). ATTRIBUTES and SECURITY:
 9x keys have neither; 98 accepts them and never signals.
 
+**Locale data (LOCALES).** Windows 98 SE's LOCALE.NLS has locales 95 lacks (3009, 3409, 1404; 042F and 0C1A are
+valid too), LCTYPEs 95 lacks (59h/5Ah ISO names, 1006h SYEARMONTH, 1007h/1008h currency names, 100Ah/1011h/1012h code
+pages, 1013h) and newer values (Latin American Spanish formats, "a.m."/"p.m.", AM/PM for English UK/Australia,
+currency symbols and ISO codes, ...). `verify/k98loc.c` measured every LCID x LCTYPE on stock 98 SE and on 95 (parity
+run 1); `tools/k95locgen.py` keeps 98's 892 answers that 95 lacks or gives differently (`k95/k95loctab.h`, measured
+answers only), and `k95/k95_locale.c` gives them to KernelEx programs on 95: GetLocaleInfoA (a value the user changed
+stays 95's registry answer; LOCALE_RETURN_NUMBER/USE_CP_ACP work on them), KernelEx's GetLocaleInfoW, IsValidLocale
+(98's new locales; LCID_INSTALLED as the same-language locale; Serbian Latin 081A refused, as 98 SE does),
+EnumSystemLocalesA (98 SE's order; 400A-500A, 042F, 0C1A added, 081A gone; 1404/3009/3409 valid but not listed, as on
+98) and GetNumberFormatA/GetCurrencyFormatA/GetDateFormatA/GetTimeFormatA without a caller's format (numbers and
+currency composed with 98's patterns, dates and times with 98's format strings and designators). A host test over
+95's logged answers gives 98 SE's values, its supported list and its number/currency lines exactly. Machine-dependent
+and left alone: LCID_INSTALLED and the installed list (98's test machine had the Multilanguage Support, 95u not).
+Not covered: in that run GetLocaleInfoA stopped answering after some 40 locales in one process, on 98 SE (from Hebrew
+040D on) and on 95 (from Dutch 0413 on) alike, so 98's data for those languages is not known yet - the probe now
+dumps each locale in a child process; LOCALE_FONTSIGNATURE (the log cut it at its first zero byte; now printed in
+hex; Chinese Hong Kong 0C04 differs); the W format functions and EnumSystemLocalesW, which MSLU serves from 95's data.
+
 **ExpandEnvironmentStringsA with no buffer.** Windows 98 answers a NULL buffer with the size the result needs
 (whatever nSize says); Windows 95 fails with ERROR_INVALID_PARAMETER, so MSLU's ExpandEnvironmentStringsW failed too
 and Firefox 8 did not add its folder to PATH. On 95 the size is asked with an empty buffer, which 95 already answers
@@ -527,8 +551,9 @@ as 98. `verify/k98env.c` (both functions, sizes 0 to result+2, unknown variables
 log on 95. A NULL source: 98 expands whatever lies at linear address 0 (12, ERROR_ENVVAR_NOT_FOUND on the 98 SE test
 machine); 95 refused it with ERROR_INVALID_PARAMETER. Since the function writes at most nSize bytes this is harmless,
 so on 95 the string at address 0 is now expanded too (read under an exception guard; 95's answer stays if the page is
-not readable). Reasoned that 95's page 0 holds the same kind of data; the probe's two new "(null) buf" lines and the
-NULL-buffer line decide (not yet run).
+not readable). Parity run 1: 98 SE answered 12 (ERROR_ENVVAR_NOT_FOUND) - bytes of the real-mode interrupt table, so
+machine-dependent -, while 95 with this build still answered 0/ERROR_INVALID_PARAMETER: the read of address 0 faults
+on 95 (the guard takes 95's answer). 98's value cannot be had there; it stays 95's.
 
 **Unloading order (FreeLibrary).** When FreeLibrary unloads a DLL, Windows 98 SE calls its DLL_PROCESS_DETACH while
 the DLLs it imports still hold its references and detaches them after it. Windows 95 drops those references first,
@@ -1272,10 +1297,7 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
 - INDICDLL.DLL: 98 SE's exports ordinals 1-7, 95's 1-3 (no names). No Windows 98 SE system file imports it; its
   only user is 98's own INTERNAT.EXE (the keyboard language indicator), which loads it by name at run time - the
   two belong together, and 95's INTERNAT works with 95's INDICDLL. Nothing to fill in; no program of the list uses it.
-- locales: 98 SE has locales 95 lacks (Hindi 0439 measured) and more locale strings. `verify/k98loc.c` collects the
-  data (every valid LCID, GetLocaleInfoA/W for every LCTYPE, the formats) that KernelEx's own locale overrides on 95
-  need; not implemented until that log exists from 98 SE (the overrides must give 98's measured answers, not
-  Microsoft's files).
+- locales: done for what the 98 SE log holds - see "Locale data" below.
 - the ASPI layer each Windows ships: Windows 95's WNASPI32.DLL (1996, 16 KB) leaves HA_Unique in SC_HA_INQUIRY at 0,
   and InfraRecorder 0.50 takes byte 3 of it as the number of targets to scan, so it finds no drive ("unable to find
   any disc devices"); Windows 98 SE ships another build (1999, 36 KB), and the 98 test machine had Adaptec's 2002 ASPI,
