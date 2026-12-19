@@ -48,4 +48,5 @@ EXPORTS
 	"_SubstituteOtlGlyphs@28"=k95stub__SubstituteOtlGlyphs_28 @45
 	UspAllocCache=k95stub_UspAllocCache @46
 	UspAllocTemp=k95stub_UspAllocTemp @47
+	UspDllControl=k95stub_UspDllControl @48
 	UspFreeMem=k95stub_UspFreeMem @49
