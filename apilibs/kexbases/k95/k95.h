@@ -15,6 +15,12 @@
 	extern "C" ret WINAPI k95_##name params __asm__("_k95_" #name "@" #N); \
 	extern "C" ret WINAPI k95_##name params
 
+/* the same for an export whose name another DLL's K95API already uses with other answers (tools/k95gen.py lists
+ * export "name" of this DLL with function k95_<func>) */
+#define K95APIX(dll, ret, name, func, N, params) \
+	extern "C" ret WINAPI k95_##func params __asm__("_k95_" #func "@" #N); \
+	extern "C" ret WINAPI k95_##func params
+
 /* DLLVERSIONINFO (DllGetVersion of COMCTL32, SHLWAPI) */
 typedef struct { DWORD cbSize, dwMajorVersion, dwMinorVersion, dwBuildNumber, dwPlatformID; } k95_dllversion;
 

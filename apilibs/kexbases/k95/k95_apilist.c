@@ -1957,8 +1957,13 @@ extern "C" void k95sym_DeskSetCurrentScheme(void) __asm__("_k95_DeskSetCurrentSc
 extern "C" void k95sym_DeskSetCurrentSchemeA(void) __asm__("_k95_DeskSetCurrentSchemeA@4");
 extern "C" void k95sym_DeskSetCurrentSchemeW(void) __asm__("_k95_DeskSetCurrentSchemeW@4");
 extern "C" void k95sym_DisplayClassInstaller(void) __asm__("_k95_DisplayClassInstaller@12");
+extern "C" void k95sym_desk_DllCanUnloadNow(void) __asm__("_k95_desk_DllCanUnloadNow@0");
+extern "C" void k95sym_desk_DllGetClassObject(void) __asm__("_k95_desk_DllGetClassObject@12");
 extern "C" void k95sym_DllInitialize(void) __asm__("_k95_DllInitialize@12");
+extern "C" void k95sym_desk_DllRegisterServer(void) __asm__("_k95_desk_DllRegisterServer@0");
+extern "C" void k95sym_desk_DllUnregisterServer(void) __asm__("_k95_desk_DllUnregisterServer@0");
 extern "C" void k95sym_DoAdvancedProperties(void) __asm__("_k95_DoAdvancedProperties@16");
+extern "C" void k95sym_InstallGraphicsDriver(void) __asm__("_k95_InstallGraphicsDriver@12");
 extern "C" void k95sym_InstallScreenSaverA(void) __asm__("_k95_InstallScreenSaverA@16");
 extern "C" void k95sym_InstallScreenSaverW(void) __asm__("_k95_InstallScreenSaverW@16");
 
@@ -1968,14 +1973,19 @@ static const apilib_named_api k95_desk_cpl_named_apis[] =
 	DECL_API("DeskSetCurrentSchemeA", k95sym_DeskSetCurrentSchemeA),
 	DECL_API("DeskSetCurrentSchemeW", k95sym_DeskSetCurrentSchemeW),
 	DECL_API("DisplayClassInstaller", k95sym_DisplayClassInstaller),
+	DECL_API("DllCanUnloadNow", k95sym_desk_DllCanUnloadNow),
+	DECL_API("DllGetClassObject", k95sym_desk_DllGetClassObject),
 	DECL_API("DllInitialize", k95sym_DllInitialize),
+	DECL_API("DllRegisterServer", k95sym_desk_DllRegisterServer),
+	DECL_API("DllUnregisterServer", k95sym_desk_DllUnregisterServer),
 	DECL_API("DoAdvancedProperties", k95sym_DoAdvancedProperties),
+	DECL_API("InstallGraphicsDriver", k95sym_InstallGraphicsDriver),
 	DECL_API("InstallScreenSaverA", k95sym_InstallScreenSaverA),
 	DECL_API("InstallScreenSaverW", k95sym_InstallScreenSaverW),
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_desk_cpl_kinds[] = "ffffffff";
+static const char k95_desk_cpl_kinds[] = "fffffffffffff";
 
 static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };
 
@@ -2022,9 +2032,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[927];
-apilib_named_api k95_kept_apis[927];
-extern "C" const int k95_kept_apis_size = 927;
+extern "C" apilib_named_api k95_kept_apis[932];
+apilib_named_api k95_kept_apis[932];
+extern "C" const int k95_kept_apis_size = 932;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2740,13 +2750,13 @@ extern "C" const int k95_kept_apis_size = 927;
  *   DESK.CPL.DeskSetCurrentSchemeA: k95/*.c
  *   DESK.CPL.DeskSetCurrentSchemeW: k95/*.c
  *   DESK.CPL.DisplayClassInstaller: k95/*.c
- *   DESK.CPL.DllCanUnloadNow: left out (no argument count)
- *   DESK.CPL.DllGetClassObject: left out (no argument count)
+ *   DESK.CPL.DllCanUnloadNow: k95/*.c
+ *   DESK.CPL.DllGetClassObject: k95/*.c
  *   DESK.CPL.DllInitialize: k95/*.c
- *   DESK.CPL.DllRegisterServer: left out (no argument count)
- *   DESK.CPL.DllUnregisterServer: left out (no argument count)
+ *   DESK.CPL.DllRegisterServer: k95/*.c
+ *   DESK.CPL.DllUnregisterServer: k95/*.c
  *   DESK.CPL.DoAdvancedProperties: k95/*.c
- *   DESK.CPL.InstallGraphicsDriver: left out (no argument count)
+ *   DESK.CPL.InstallGraphicsDriver: k95/*.c
  *   DESK.CPL.InstallScreenSaverA: k95/*.c
  *   DESK.CPL.InstallScreenSaverW: k95/*.c
  */

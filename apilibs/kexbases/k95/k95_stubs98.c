@@ -444,8 +444,8 @@ K95API("COMDLG32", HBITMAP, LoadAlterBitmap, 12, (int id, DWORD rgbReplace, DWOR
  * COMDLG32 4.00 exports them only as "not implemented" stubs. A program can only call them outside 98's dialogs,
  * where 98 has no saved procedure: measured by calling 98 SE's COMDLG32 as a black box (under wine) on a plain edit
  * control - every message answers 0, except WantArrows' WM_GETDLGCODE: DLGC_WANTARROWS | DLGC_WANTCHARS (81h).
- * The same answers here. Reasoned: the last error is left alone (under wine 98's left 0; k98stub internal on 98 SE
- * decides). */
+ * The same answers here, last error left alone. On Windows 98 SE itself `k98stub internal` faults in the first call
+ * (WantArrows on a plain edit, WM_NULL - parity run 1): that fault is not copied, these clean answers stay. */
 K95API("COMDLG32", LRESULT, WantArrows, 16, (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp))
 {
 	return msg == WM_GETDLGCODE ? DLGC_WANTARROWS | DLGC_WANTCHARS : 0;
