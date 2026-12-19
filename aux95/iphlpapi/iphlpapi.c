@@ -870,35 +870,11 @@ X95 DWORD WINAPI x95_GetFriendlyIfIndex(DWORD IfIndex)
 	return IfIndex & 0x00ffffff;
 }
 
-/* the index of the adapter GetInterfaceInfo lists under that name (case-insensitive); reasoned: Windows 98 SE's
-   answer for an unknown name is printed by verify/k98auxp.c */
+/* Windows 98 SE's GetAdapterIndex is not supported: ERROR_NOT_SUPPORTED for the names GetInterfaceInfo lists, an
+   unknown name and NULL, the index left alone (measured, verify/k98auxp.c parity run 1) */
 X95 DWORD WINAPI x95_GetAdapterIndex(LPWSTR AdapterName, PULONG IfIndex)
 {
-	ULONG inst[64];
-	MIB_IFROW r;
-	int n, i;
-	char want[MAX_ADAPTER_NAME * 2];
-	if (!AdapterName || !IfIndex)
-		return ERROR_INVALID_PARAMETER;
-	if (!WideCharToMultiByte(CP_ACP, 0, AdapterName, -1, want, sizeof(want), NULL, NULL))
-		return ERROR_INVALID_PARAMETER;
-	n = if_list(inst, 64);
-	for (i = 0 ; i < n ; i++)
-	{
-		char name[MAX_ADAPTER_NAME + 1];
-		DWORD len;
-		if (!if_row(inst[i], &r) || r.dwType == MIB_IF_TYPE_LOOPBACK)
-			continue;
-		len = if_name_len(&r);
-		memcpy(name, r.bDescr, len);
-		name[len] = 0;
-		if (!lstrcmpiA(name, want))
-		{
-			*IfIndex = r.dwIndex;
-			return NO_ERROR;
-		}
-	}
-	return ERROR_INVALID_PARAMETER;
+	return ERROR_NOT_SUPPORTED;
 }
 
 /* the hop count and round trip time to a host: ICMP echoes (Windows 95's ICMP.DLL) with the time to live raised
@@ -915,11 +891,10 @@ X95 BOOL WINAPI x95_GetRTTAndHopCount(DWORD DestIpAddress, PULONG HopCount, ULON
 	HANDLE h;
 	ULONG ttl;
 	BOOL ok = FALSE;
+	DWORD err = 0;
+	/* 98 SE: a NULL HopCount or MaxHops 0 give FALSE with the last error left alone (measured) */
 	if (!HopCount || !RTT || !MaxHops)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	if (!(icmp = LoadLibraryA("ICMP.DLL")))
 		return FALSE;
 	create = (void*) GetProcAddress(icmp, "IcmpCreateFile");
@@ -938,7 +913,8 @@ X95 BOOL WINAPI x95_GetRTTAndHopCount(DWORD DestIpAddress, PULONG HopCount, ULON
 			o.Ttl = (BYTE) ttl;
 			if (!echo(h, DestIpAddress, data, sizeof(data), &o, reply, sizeof(reply), 4000))
 			{
-				if (GetLastError() == 11013 || GetLastError() == 11012)   /* IP_TTL_EXPIRED_TRANSIT/_REASSEM */
+				err = GetLastError();
+				if (err == 11013 || err == 11012)   /* IP_TTL_EXPIRED_TRANSIT/_REASSEM */
 					continue;
 				break;
 			}
@@ -948,12 +924,16 @@ X95 BOOL WINAPI x95_GetRTTAndHopCount(DWORD DestIpAddress, PULONG HopCount, ULON
 				*RTT = e->RoundTripTime;
 				ok = TRUE;
 			}
-			else if (e->Status != 11013 && e->Status != 11012)
+			else if ((err = e->Status) != 11013 && e->Status != 11012)
 				break;
 		}
 		close(h);
 	}
 	FreeLibrary(icmp);
+	/* a host that never answers: 98 SE fails with IP_REQ_TIMED_OUT (11010) and leaves HopCount alone (measured with
+	   192.0.2.1); the ICMP status or error is passed on, a timeout where ICMP.DLL gives none */
+	if (!ok)
+		SetLastError(err && err != 11013 && err != 11012 ? err : 11010);
 	return ok;
 }
 
