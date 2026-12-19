@@ -14,6 +14,7 @@
 #include "kexcoresdk.h"
 #include <dbt.h>
 #include <string.h>
+#include <stdlib.h>
 
 #ifndef OBJID_WINDOW
 #define OBJID_WINDOW 0
@@ -652,6 +653,158 @@ K95API("USER32", BOOL, GetMenuBarInfo, 16, (HWND hwnd, LONG idObject, LONG idIte
 	}
 	pmbi->hMenu = menu;
 	return TRUE;
+}
+
+/******************************* system metrics *******************************/
+
+/* The wheel on Windows 95: 95's USER knows no wheel. Microsoft's IntelliPoint driver for 95 runs a window of class
+ * "MouseZ", title "Magellan MSWHEEL", which answers the registered messages "MSH_WHEELSUPPORT_MSG" (wheel present)
+ * and "MSH_SCROLL_LINES_MSG" (lines per notch) - the public zmouse.h interface. 98's USER answers
+ * SM_MOUSEWHEELPRESENT and SPI_GETWHEELSCROLLLINES itself (default 3 lines, HKCU\Control Panel\Desktop\
+ * WheelScrollLines). */
+static HWND mswheel_window(void)
+{
+	return FindWindowA("MouseZ", "Magellan MSWHEEL");
+}
+
+static BOOL mswheel_ask(const char* msg, DWORD* out)
+{
+	HWND w = mswheel_window();
+	UINT m;
+	DWORD r = 0;
+	if (!w || !(m = RegisterWindowMessageA(msg)))
+		return FALSE;
+	if (!SendMessageTimeoutA(w, m, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &r))
+		return FALSE;
+	*out = r;
+	return TRUE;
+}
+
+static LONG wheel_lines_set = -1;      /* kexbases is shared: one value for the session, as USER's own */
+
+/* SPI_GETWHEELSCROLLLINES for 95 (SystemParametersInfo_fix.c): the value set this session, else the registry,
+ * else IntelliPoint's, else 98's default 3 - reasoned, verify/k98mon.c */
+extern "C" UINT k95_wheel_scroll_lines(void)
+{
+	char buf[16];
+	DWORD type, n = sizeof(buf), v;
+	HKEY k;
+	if (wheel_lines_set >= 0)
+		return (UINT) wheel_lines_set;
+	if (RegOpenKeyExA(HKEY_CURRENT_USER, "Control Panel\\Desktop", 0, KEY_READ, &k) == ERROR_SUCCESS)
+	{
+		LONG r = RegQueryValueExA(k, "WheelScrollLines", NULL, &type, (BYTE*) buf, &n);
+		RegCloseKey(k);
+		if (r == ERROR_SUCCESS && type == REG_SZ && n && buf[0] >= '0' && buf[0] <= '9')
+		{
+			buf[sizeof(buf) - 1] = 0;
+			/* strtoul, not atoi: "4294967295" is WHEEL_PAGESCROLL, which atoi would clip to 7FFFFFFFh */
+			return (UINT) strtoul(buf, NULL, 10);
+		}
+	}
+	if (mswheel_ask("MSH_SCROLL_LINES_MSG", &v))
+		return v;
+	return 3;
+}
+
+/* SPI_SETWHEELSCROLLLINES for 95: kept for the session, written as 98 writes it with SPIF_UPDATEINIFILE */
+extern "C" BOOL k95_set_wheel_scroll_lines(UINT lines, UINT fWinIni)
+{
+	wheel_lines_set = (LONG) lines;
+	if (fWinIni & SPIF_UPDATEINIFILE)
+	{
+		HKEY k;
+		char buf[16];
+		wsprintfA(buf, "%u", lines);
+		if (RegCreateKeyA(HKEY_CURRENT_USER, "Control Panel\\Desktop", &k) == ERROR_SUCCESS)
+		{
+			RegSetValueExA(k, "WheelScrollLines", 0, REG_SZ, (const BYTE*) buf, lstrlenA(buf) + 1);
+			RegCloseKey(k);
+		}
+	}
+	if (fWinIni & SPIF_SENDCHANGE)
+		SendMessageTimeoutA(HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETWHEELSCROLLLINES, 0, SMTO_ABORTIFHUNG, 1000, NULL);
+	return TRUE;
+}
+
+/* GetSystemMetrics: Windows 95 answers 0 for the indices Windows 98 added (75-81). For programs KernelEx runs, they
+ * answer as on a one-display 98 (the values multimon.h's own stubs give): SM_XVIRTUALSCREEN/SM_YVIRTUALSCREEN 0,
+ * SM_CXVIRTUALSCREEN/SM_CYVIRTUALSCREEN the screen size, SM_CMONITORS 1, SM_SAMEDISPLAYFORMAT TRUE;
+ * SM_MOUSEWHEELPRESENT from IntelliPoint's wheel window (0 without it, as 95's mouse driver reports no wheel).
+ * Every other index - and any of these, should 95's USER ever answer it - is 95's own. Before, multimon.h-built
+ * programs saw the monitor functions (KernelEx fills them in) and then 0 monitors. verify/k98mon.c */
+K95API("USER32", int, GetSystemMetrics, 4, (int nIndex))
+{
+	int r = GetSystemMetrics(nIndex);
+	DWORD v;
+	if (r || nIndex < SM_MOUSEWHEELPRESENT || nIndex > SM_SAMEDISPLAYFORMAT)
+		return r;
+	switch (nIndex)
+	{
+	case SM_MOUSEWHEELPRESENT:
+		return mswheel_ask("MSH_WHEELSUPPORT_MSG", &v) && v ? TRUE : FALSE;
+	case SM_CXVIRTUALSCREEN:
+		return GetSystemMetrics(SM_CXSCREEN);
+	case SM_CYVIRTUALSCREEN:
+		return GetSystemMetrics(SM_CYSCREEN);
+	case SM_CMONITORS:
+	case SM_SAMEDISPLAYFORMAT:
+		return 1;
+	default:                    /* SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN */
+		return 0;
+	}
+}
+
+/******************************** mouse points ********************************/
+
+/* GetMouseMovePoints: 98's USER32 exports it (5 arguments; KernelEx's GetMouseMovePointsEx calls it on 98). 98 keeps
+ * a history of the last 64 mouse positions; 95's USER keeps none and gives a program no way to see the mouse
+ * moves of other windows, so no history can be built. With valid arguments the point is not found
+ * (ERROR_POINT_NOT_FOUND, -1), the documented answer for a point that is not in the history - programs then use
+ * the point they have. Invalid size or resolution: -1, ERROR_INVALID_PARAMETER. Reasoned; verify/k98u32n.c. */
+#ifndef GMMP_USE_DISPLAY_POINTS
+#define GMMP_USE_DISPLAY_POINTS 1
+#define GMMP_USE_HIGH_RESOLUTION_POINTS 2
+#endif
+#ifndef ERROR_POINT_NOT_FOUND
+#define ERROR_POINT_NOT_FOUND 1171
+#endif
+K95API("USER32", int, GetMouseMovePoints, 20, (UINT cbSize, LPMOUSEMOVEPOINT lppt, LPMOUSEMOVEPOINT lpptBuf,
+		int nBufPoints, DWORD resolution))
+{
+	if (cbSize != sizeof(MOUSEMOVEPOINT) || !lppt || nBufPoints < 0 || nBufPoints > 64 ||
+			(resolution != GMMP_USE_DISPLAY_POINTS && resolution != GMMP_USE_HIGH_RESOLUTION_POINTS))
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return -1;
+	}
+	SetLastError(ERROR_POINT_NOT_FOUND);
+	return -1;
+}
+
+/********************************* power thunks *********************************/
+
+/* 98's USER32 exports four thunks into 16-bit USER's OnNow power code (argument counts from their export entries:
+ * 0, 0, 2 and 1). Windows 95 has no OnNow power management: no sleep has started, no resume was automatic, and
+ * there is no device hold state or idle timer to touch - 0 for each (reasoned; verify/k98u32n.c prints 98's). */
+K95API("USER32", BOOL, HasSystemSleepStarted, 0, (void))
+{
+	return FALSE;
+}
+
+K95API("USER32", BOOL, UserIsSystemResumeAutomatic, 0, (void))
+{
+	return FALSE;
+}
+
+K95API("USER32", DWORD, UserSetDeviceHoldState, 8, (DWORD a, DWORD b))
+{
+	return 0;
+}
+
+K95API("USER32", DWORD, UserTickleTimer, 4, (DWORD a))
+{
+	return 0;
 }
 
 /******************************** clipboard ********************************/

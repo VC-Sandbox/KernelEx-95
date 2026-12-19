@@ -605,6 +605,48 @@ Not possible on 95:
 - a few internal USER/GDI functions stay failing stubs, as do device features without drivers (HID devices,
   ACPI power states). The generated `k95_apilist.c` lists every function and what it is.
 
+**Monitors, metrics, wheel, power and input** (`common/k95imp.c`, `apilibs/kexbases/k95/k95_user32.c`,
+`k95_kernel32.c`, `User32/SystemParametersInfo_fix.c`; 2026-12-18). All of this reaches only programs KernelEx
+resolves (its API tables); KernelEx's own DLLs, DOS programs and 16-bit programs never see it. Nothing here is
+measured on 98 SE or 95 yet - each point is marked reasoned and has a probe that decides it (`verify/k98mon.c`,
+`k98u32n.c`, `k98stes.c`, `k98win2.c`; the probes ran under Wine only, as a smoke test):
+- GetSystemMetrics 75-81 (replaced for programs on 95 - the one Windows 95 function changed here, and only for the
+  indices where 95's own answer is 0): SM_XVIRTUALSCREEN/SM_YVIRTUALSCREEN 0, SM_CXVIRTUALSCREEN/SM_CYVIRTUALSCREEN
+  the screen size, SM_CMONITORS 1, SM_SAMEDISPLAYFORMAT TRUE (multimon.h's values for one display; before, a
+  multimon.h-built program found KernelEx's monitor functions and then 0 monitors), SM_MOUSEWHEELPRESENT from
+  IntelliPoint's wheel window ("MouseZ"/"Magellan MSWHEEL", the public zmouse.h interface), else 0.
+- SPI_GETWHEELSCROLLLINES / SPI_SETWHEELSCROLLLINES, which 95's USER refuses: the value set this session, else
+  HKCU\Control Panel\Desktop\WheelScrollLines, else IntelliPoint's MSH_SCROLL_LINES_MSG answer, else 3; a set
+  writes that value with SPIF_UPDATEINIFILE. ANSI only (SystemParametersInfoW goes through KernelEx's Unicode layer;
+  the probe shows whether it arrives).
+- GetMonitorInfoA's szDevice is `\\.\DISPLAY1`, the name EnumDisplayDevicesA gives (was "DISPLAY");
+  EnumDisplayDevicesA's DeviceString is the adapter's DriverDesc (Display class key 0000); EnumDisplaySettingsExA and
+  ChangeDisplaySettingsExA take NULL or `\\.\DISPLAY1` and refuse other names (ChangeDisplaySettingsExA also a
+  non-NULL hwnd, DISP_CHANGE_BADPARAM); ENUM_CURRENT/REGISTRY_SETTINGS that 95's own refuses come from the screen DC.
+  Still open (waiting for the 98 log): DeviceID/DeviceKey (empty) and a monitor entry below `\\.\DISPLAY1`.
+- SetThreadExecutionState (was: always ES_CONTINUOUS, no effect): a state per thread, the previous one returned,
+  undefined bits refused (0); while a live thread holds ES_DISPLAY_REQUIRED or ES_SYSTEM_REQUIRED continuously, a
+  helper thread re-sets the screen saver's own "active" value every 20 s (no ini write, no broadcast), which should
+  restart USER's screen-saver countdown - `k98stes hold 150` on 95 decides it. Not done: APM idle suspend and monitor
+  power-down timers (95's VPOWERD offers programs no busy request).
+- GetMouseMovePoints and the four OnNow thunks of 98's USER32 (HasSystemSleepStarted, UserIsSystemResumeAutomatic,
+  UserSetDeviceHoldState, UserTickleTimer; argument counts from 98's export entries) are now in the tables: 95's
+  USER keeps no mouse history, so GetMouseMovePoints (and KernelEx's GetMouseMovePointsEx, which calls it) answers
+  -1 with ERROR_POINT_NOT_FOUND after the documented argument checks (ERROR_INVALID_PARAMETER); the thunks answer 0.
+- RealChildWindowFromPoint passes over children whose WM_NCHITTEST is HTTRANSPARENT (group boxes) except static
+  controls, as documented (was ChildWindowFromPointEx); GetWindowInfo's WS_ACTIVECAPTION follows the foreground
+  window (GetActiveWindow also names a background thread's window); SendInput with a count of 0 fails with
+  ERROR_INVALID_PARAMETER.
+- Not changed, and why: WM_MOUSEWHEEL is not produced (95's mouse driver does not read the wheel; with IntelliPoint
+  95 programs get MSH_MOUSEWHEEL, and turning it into WM_MOUSEWHEEL needs a message hook in every GUI thread of a
+  KernelEx program; 95's own controls would still not scroll). GetAltTabInfo still fails (95's Alt+Tab window is
+  16-bit USER's, its layout is not known without reading USER.EXE's code; needs the 98 log first). Menu background
+  brushes, cyMax scrolling and the other MNS_ styles (would mean patching 16-bit USER's menu painting, per process).
+  The remaining traces of the message-only window emulation (GetWindow walks, GetWindowInfo style, CREATESTRUCT
+  style, the property): hooking GetWindow/GetTopWindow is possible for KernelEx programs, the CREATESTRUCT needs a
+  WM_NCCREATE rewrite - not done in this round. AnimateWindow effects, FlashWindowEx counts, GetCursorInfo's show
+  state and InSendMessageEx's ISMEX_NOTIFY/CALLBACK/REPLIED are as before (`k98win2.c` records 98's answers).
+
 **Typed default values in the registry** (`apilibs/kexbases/k95/k95_regdef.c`). Windows 95's registry keeps only a
 string as a key's default (unnamed) value: RegSetValueEx with an empty name and REG_DWORD, REG_BINARY, REG_EXPAND_SZ
 or REG_MULTI_SZ fails with ERROR_INVALID_PARAMETER, and REGEDIT drops such lines; 98 stores them. They cannot be
@@ -1049,6 +1091,10 @@ with this build:
 | `verify/k98aux.c` (the DLLs 95 lacks) | all load | all load (KernelEx's aux95 DLLs) |
 | `verify/k98iph.c` (IPHLPAPI) | reference | the same tables and parameters; interface numbers are each stack's own |
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
+| `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | not yet run | not yet run (2026-12-18; Wine smoke test only) |
+| `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | not yet run | not yet run |
+| `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | not yet run | not yet run |
+| `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | not yet run | not yet run |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98cab.c` new parts (FCI with LZX/Quantum: layout and files; LZX/Quantum cabinets from KernelEx's FCI extracted by FDI, also with a Quantum memory outside 10..21; FDITruncateCabinet with every file callback logged; `k98cab qbad 0..3`) | not run yet | not run yet (under Wine with the aux95 DLL: every file extracted with the expected CRC; `qbad` 0..3 FCIERR_MCI_FAIL) |

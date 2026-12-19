@@ -31,6 +31,7 @@ static inline BOOL k95_is_win95(void)
 #define K95_MAX_CRYPTREF 64
 #define K95_MAX_RASWATCH 16
 #define K95_MAX_WW 64
+#define K95_MAX_STES 32
 /* a MEM_WRITE_WATCH reservation (k95_kernel32.c): lk = pages locked by VKRNLEX.VXD (their Dirty bit is tracked),
  * wr = written since the last reset; both NULL when the VxD does not track (every committed page counts as
  * written) */
@@ -53,6 +54,8 @@ typedef struct
 	DWORD block_tid, block_caller, block_next;
 	struct { DWORD tid; HHOOK get, call; HMENU menu; UINT id; } nbp[8];            /* MNS_NOTIFYBYPOS hooks */
 	void* hashlog;                                                            /* CryptDuplicateHash records */
+	struct { DWORD tid; HANDLE th; DWORD es; } stes[K95_MAX_STES];               /* SetThreadExecutionState */
+	HANDLE stes_keeper;                                                       /* its idle-reset thread */
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */

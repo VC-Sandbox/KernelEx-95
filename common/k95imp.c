@@ -28,7 +28,7 @@
  *  display, SendInput, TrackMouseEvent (COMCTL32), GetCursorInfo, GetWindowInfo, GetGUIThreadInfo, FlashWindowEx,
  *  AnimateWindow, InSendMessageEx, RealChildWindowFromPoint, GetWindowModuleFileNameA, NotifyWinEvent,
  *  BroadcastSystemMessageA, EnumDisplayDevicesA, EnumDisplaySettingsExA, ChangeDisplaySettingsExA,
- *  SetThreadExecutionState, IsSystemResumeAutomatic, GetDevicePowerState, RequestWakeupLatency, CancelIo,
+ *  IsSystemResumeAutomatic, GetDevicePowerState, RequestWakeupLatency, CancelIo,
  *  GetCPInfoExA.
  */
 
@@ -505,10 +505,7 @@ extern "C" void k95_timer_closed(HANDLE h)
 }
 
 /* ---- power: Windows 95 cannot report or request these; the answers of a system without those features ---- */
-K95IMP("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE esFlags), (esFlags))
-{
-	return ES_CONTINUOUS; /* "previous state"; non-zero = success */
-}
+/* SetThreadExecutionState for programs on 95: apilibs/kexbases/k95/k95_kernel32.c (per-thread state, idle reset) */
 
 K95IMP("KERNEL32", BOOL, IsSystemResumeAutomatic, 0, (void), ())
 {
@@ -725,6 +722,7 @@ K95STR(lstrcatW)
 /********************************* USER32 *********************************/
 /* ---- monitors: Windows 95 has one display; the same answers multimon.h gives programs on such a system ---- */
 #define K95_PRIMARY_MONITOR ((HMONITOR) 0x12340042)
+#define K95_DISPLAY1 "\\\\.\\DISPLAY1"
 
 static BOOL k95_on_screen(LONG x, LONG y)
 {
@@ -770,8 +768,8 @@ K95IMP("USER32", BOOL, GetMonitorInfoA, 8, (HMONITOR hMonitor, LPMONITORINFO lpm
 	if (!SystemParametersInfoA(SPI_GETWORKAREA, 0, &lpmi->rcWork, 0))
 		lpmi->rcWork = lpmi->rcMonitor;
 	lpmi->dwFlags = MONITORINFOF_PRIMARY;
-	if (lpmi->cbSize == sizeof(MONITORINFOEXA))
-		lstrcpyA(((LPMONITORINFOEXA) lpmi)->szDevice, "DISPLAY");
+	if (lpmi->cbSize == sizeof(MONITORINFOEXA)) /* the name EnumDisplayDevicesA gives the adapter, as on 98 */
+		lstrcpyA(((LPMONITORINFOEXA) lpmi)->szDevice, K95_DISPLAY1);
 	return TRUE;
 }
 
@@ -792,27 +790,72 @@ K95IMP("USER32", BOOL, EnumDisplayMonitors, 16, (HDC hdc, LPCRECT lprcClip, MONI
 	return lpfnEnum ? lpfnEnum(K95_PRIMARY_MONITOR, hdc, &rc, dwData) : FALSE;
 }
 
+/* the display adapter's description: DriverDesc of the Display class key 0000, as the Device Manager shows it
+ * (98 SE's DeviceString is the adapter's driver description - PARITY_INVENTORY MONITOR; verify/k98mon.c) */
+static void k95_display_desc(char* out, DWORD size)
+{
+	HKEY k;
+	DWORD type, n = size;
+	lstrcpyA(out, "Display");
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Services\\Class\\Display\\0000", 0,
+			KEY_READ, &k) == ERROR_SUCCESS)
+	{
+		if (RegQueryValueExA(k, "DriverDesc", NULL, &type, (BYTE*) out, &n) != ERROR_SUCCESS || type != REG_SZ || !out[0])
+			lstrcpyA(out, "Display");
+		out[size - 1] = 0;
+		RegCloseKey(k);
+	}
+}
+
+/* NULL or the one adapter's name: TRUE */
+static BOOL k95_is_display1(LPCSTR name)
+{
+	return !name || !lstrcmpiA(name, K95_DISPLAY1);
+}
+
 K95IMP("USER32", BOOL, EnumDisplayDevicesA, 16, (LPCSTR lpDevice, DWORD iDevNum, PDISPLAY_DEVICEA lpDisplayDevice,
 		DWORD dwFlags), (lpDevice, iDevNum, lpDisplayDevice, dwFlags))
 {
 	if (lpDevice || iDevNum != 0 || !lpDisplayDevice || lpDisplayDevice->cb < sizeof(DISPLAY_DEVICEA))
 		return FALSE;
 	memset((BYTE*) lpDisplayDevice + sizeof(DWORD), 0, sizeof(DISPLAY_DEVICEA) - sizeof(DWORD));
-	lstrcpyA(lpDisplayDevice->DeviceName, "\\\\.\\DISPLAY1");
-	lstrcpyA(lpDisplayDevice->DeviceString, "Display");
+	lstrcpyA(lpDisplayDevice->DeviceName, K95_DISPLAY1);
+	k95_display_desc(lpDisplayDevice->DeviceString, sizeof(lpDisplayDevice->DeviceString));
 	lpDisplayDevice->StateFlags = DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE;
 	return TRUE;
 }
 
+/* 95's EnumDisplaySettingsA takes no device name; the one adapter's name means the display, another name fails.
+ * ENUM_CURRENT_SETTINGS / ENUM_REGISTRY_SETTINGS, when 95's own refuses them: the mode in use, from the screen DC
+ * (reasoned; verify/k98mon.c compares the fields with 98 SE's). EDS_RAWMODE changes nothing: 95 lists every mode
+ * its driver has. */
 K95IMP("USER32", BOOL, EnumDisplaySettingsExA, 16, (LPCSTR lpszDeviceName, DWORD iModeNum, LPDEVMODEA lpDevMode,
 		DWORD dwFlags), (lpszDeviceName, iModeNum, lpDevMode, dwFlags))
 {
-	return EnumDisplaySettingsA(lpszDeviceName, iModeNum, lpDevMode);
+	HDC dc;
+	if (!k95_is_display1(lpszDeviceName))
+		return FALSE;
+	if (EnumDisplaySettingsA(NULL, iModeNum, lpDevMode))
+		return TRUE;
+	if ((iModeNum != ENUM_CURRENT_SETTINGS && iModeNum != ENUM_REGISTRY_SETTINGS) || !lpDevMode)
+		return FALSE;
+	if (!(dc = GetDC(NULL)))
+		return FALSE;
+	lpDevMode->dmBitsPerPel = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
+	lpDevMode->dmPelsWidth = GetDeviceCaps(dc, HORZRES);
+	lpDevMode->dmPelsHeight = GetDeviceCaps(dc, VERTRES);
+	lpDevMode->dmDisplayFrequency = GetDeviceCaps(dc, VREFRESH);
+	lpDevMode->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+	ReleaseDC(NULL, dc);
+	return TRUE;
 }
 
+/* the one adapter only; hwnd is reserved (must be NULL) - reasoned, verify/k98mon.c */
 K95IMP("USER32", LONG, ChangeDisplaySettingsExA, 20, (LPCSTR lpszDeviceName, LPDEVMODEA lpDevMode, HWND hwnd,
 		DWORD dwflags, LPVOID lParam), (lpszDeviceName, lpDevMode, hwnd, dwflags, lParam))
 {
+	if (!k95_is_display1(lpszDeviceName) || hwnd)
+		return DISP_CHANGE_BADPARAM;
 	return ChangeDisplaySettingsA(lpDevMode, dwflags);
 }
 
@@ -820,7 +863,7 @@ K95IMP("USER32", LONG, ChangeDisplaySettingsExA, 20, (LPCSTR lpszDeviceName, LPD
 K95IMP("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize), (cInputs, pInputs, cbSize))
 {
 	UINT i;
-	if (cbSize != sizeof(INPUT) || !pInputs)
+	if (cbSize != sizeof(INPUT) || !pInputs || !cInputs)  /* count 0 too: reasoned, verify/k98win2.c */
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return 0;
@@ -878,7 +921,9 @@ K95IMP("USER32", BOOL, GetWindowInfo, 8, (HWND hwnd, PWINDOWINFO pwi), (hwnd, pw
 	MapWindowPoints(hwnd, NULL, (LPPOINT) &pwi->rcClient, 2);
 	pwi->dwStyle = GetWindowLongA(hwnd, GWL_STYLE);
 	pwi->dwExStyle = GetWindowLongA(hwnd, GWL_EXSTYLE);
-	pwi->dwWindowStatus = GetActiveWindow() == hwnd ? WS_ACTIVECAPTION : 0;
+	/* the caption is drawn active only for the foreground window; GetActiveWindow is per thread and also names the
+	 * active window of a background thread (reasoned; verify/k98win2.c) */
+	pwi->dwWindowStatus = GetForegroundWindow() == hwnd ? WS_ACTIVECAPTION : 0;
 	pwi->cxWindowBorders = pwi->rcClient.left - pwi->rcWindow.left;
 	pwi->cyWindowBorders = pwi->rcWindow.bottom - pwi->rcClient.bottom;
 	pwi->atomWindowType = (ATOM) GetClassLongA(hwnd, GCW_ATOM);
@@ -930,7 +975,28 @@ K95IMP("USER32", DWORD, InSendMessageEx, 4, (LPVOID lpReserved), (lpReserved))
 K95IMP("USER32", HWND, RealChildWindowFromPoint, 12, (HWND hwndParent, POINT ptParentClientCoords),
 		(hwndParent, ptParentClientCoords))
 {
-	return ChildWindowFromPointEx(hwndParent, ptParentClientCoords, CWP_SKIPINVISIBLE);
+	/* as documented for 98: like ChildWindowFromPoint, but a visible child whose WM_NCHITTEST answers HTTRANSPARENT
+	 * at the point (a group box) is passed over for the next child below it there; static controls are returned
+	 * even when transparent. With nothing else below, the parent (reasoned; verify/k98win2.c). */
+	HWND hit = ChildWindowFromPointEx(hwndParent, ptParentClientCoords, CWP_SKIPINVISIBLE), child;
+	POINT scr = ptParentClientCoords;
+	if (!hit || hit == hwndParent)
+		return hit;
+	ClientToScreen(hwndParent, &scr);
+	for (child = GetWindow(hwndParent, GW_CHILD) ; child ; child = GetWindow(child, GW_HWNDNEXT))
+	{
+		RECT rc;
+		DWORD r = 0;
+		char cls[8];
+		if (!(GetWindowLongA(child, GWL_STYLE) & WS_VISIBLE) || !GetWindowRect(child, &rc) || !PtInRect(&rc, scr))
+			continue;
+		if (!SendMessageTimeoutA(child, WM_NCHITTEST, 0, MAKELPARAM(scr.x, scr.y), SMTO_ABORTIFHUNG | SMTO_BLOCK,
+				1000, &r) || (LONG) r != HTTRANSPARENT)
+			return child;
+		if (GetClassNameA(child, cls, sizeof(cls)) && !lstrcmpiA(cls, "Static"))
+			return child;
+	}
+	return hwndParent;
 }
 
 K95IMP("USER32", UINT, GetWindowModuleFileNameA, 12, (HWND hwnd, LPSTR pszFileName, UINT cchFileNameMax),

@@ -46,7 +46,7 @@ UNIMPL_FUNC(KERNEL32_SetCriticalSectionSpinCount, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetMessageWaitingIndicator(void) __asm__("_k95_SetMessageWaitingIndicator@8");
 UNIMPL_FUNC(KERNEL32_SetProcessAffinityMask, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_SetProcessPriorityBoost, 0x02); /* as on Windows 98 */
-extern "C" void k95sym_SetThreadExecutionState(void) __asm__("_SetThreadExecutionState@4");
+extern "C" void k95sym_SetThreadExecutionState(void) __asm__("_k95_SetThreadExecutionState@4");
 UNIMPL_FUNC(KERNEL32_SetThreadIdealProcessor, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_SetThreadPriorityBoost, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetWaitableTimer(void) __asm__("_SetWaitableTimer@24");
@@ -154,13 +154,16 @@ extern "C" void k95sym_GetListBoxInfo(void) __asm__("_k95_GetListBoxInfo@4");
 extern "C" void k95sym_GetMenuBarInfo(void) __asm__("_k95_GetMenuBarInfo@16");
 extern "C" void k95sym_GetMenuInfo(void) __asm__("_k95_GetMenuInfo@8");
 extern "C" void k95sym_GetMonitorInfoA(void) __asm__("_GetMonitorInfoA@8");
+extern "C" void k95sym_GetMouseMovePoints(void) __asm__("_k95_GetMouseMovePoints@20");
 extern "C" void k95sym_GetParent(void) __asm__("_k95_GetParent@4");
 UNIMPL_FUNC(USER32_GetProcessDefaultLayout, 0x01); /* as on Windows 98 */
 extern "C" void k95sym_GetScrollBarInfo(void) __asm__("_k95_GetScrollBarInfo@12");
+extern "C" void k95sym_GetSystemMetrics(void) __asm__("_k95_GetSystemMetrics@4");
 extern "C" void k95sym_GetTitleBarInfo(void) __asm__("_k95_GetTitleBarInfo@8");
 extern "C" void k95sym_GetWindowInfo(void) __asm__("_GetWindowInfo@8");
 extern "C" void k95sym_GetWindowModuleFileNameA(void) __asm__("_GetWindowModuleFileNameA@12");
 extern "C" void k95sym_GetWindowModuleFileNameW(void) __asm__("_k95_GetWindowModuleFileNameW@12");
+extern "C" void k95sym_HasSystemSleepStarted(void) __asm__("_k95_HasSystemSleepStarted@0");
 UNIMPL_FUNC(USER32_IMPGetIMEA, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_IMPGetIMEW, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_IMPQueryIMEA, 0x01); /* as on Windows 98 */
@@ -185,6 +188,9 @@ extern "C" void k95sym_SetWinEventHook(void) __asm__("_SetWinEventHook@28");
 extern "C" void k95sym_TrackMouseEvent(void) __asm__("_TrackMouseEvent@4");
 extern "C" void k95sym_UnhookWinEvent(void) __asm__("_UnhookWinEvent@4");
 extern "C" void k95sym_UnregisterDeviceNotification(void) __asm__("_k95_UnregisterDeviceNotification@4");
+extern "C" void k95sym_UserIsSystemResumeAutomatic(void) __asm__("_k95_UserIsSystemResumeAutomatic@0");
+extern "C" void k95sym_UserSetDeviceHoldState(void) __asm__("_k95_UserSetDeviceHoldState@8");
+extern "C" void k95sym_UserTickleTimer(void) __asm__("_k95_UserTickleTimer@4");
 UNIMPL_FUNC(USER32_WINNLSEnableIME, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_WINNLSGetEnableStatus, 0x01); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_WINNLSGetIMEHotkey, 0x01); /* as on Windows 98 */
@@ -221,13 +227,16 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("GetMenuBarInfo", k95sym_GetMenuBarInfo),
 	DECL_API("GetMenuInfo", k95sym_GetMenuInfo),
 	DECL_API("GetMonitorInfoA", k95sym_GetMonitorInfoA),
+	DECL_API("GetMouseMovePoints", k95sym_GetMouseMovePoints),
 	DECL_API("GetParent", k95sym_GetParent),
 	DECL_API("GetProcessDefaultLayout", USER32_GetProcessDefaultLayout_stub),
 	DECL_API("GetScrollBarInfo", k95sym_GetScrollBarInfo),
+	DECL_API("GetSystemMetrics", k95sym_GetSystemMetrics),
 	DECL_API("GetTitleBarInfo", k95sym_GetTitleBarInfo),
 	DECL_API("GetWindowInfo", k95sym_GetWindowInfo),
 	DECL_API("GetWindowModuleFileNameA", k95sym_GetWindowModuleFileNameA),
 	DECL_API("GetWindowModuleFileNameW", k95sym_GetWindowModuleFileNameW),
+	DECL_API("HasSystemSleepStarted", k95sym_HasSystemSleepStarted),
 	DECL_API("IMPGetIMEA", USER32_IMPGetIMEA_stub),
 	DECL_API("IMPGetIMEW", USER32_IMPGetIMEW_stub),
 	DECL_API("IMPQueryIMEA", USER32_IMPQueryIMEA_stub),
@@ -252,6 +261,9 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("TrackMouseEvent", k95sym_TrackMouseEvent),
 	DECL_API("UnhookWinEvent", k95sym_UnhookWinEvent),
 	DECL_API("UnregisterDeviceNotification", k95sym_UnregisterDeviceNotification),
+	DECL_API("UserIsSystemResumeAutomatic", k95sym_UserIsSystemResumeAutomatic),
+	DECL_API("UserSetDeviceHoldState", k95sym_UserSetDeviceHoldState),
+	DECL_API("UserTickleTimer", k95sym_UserTickleTimer),
 	DECL_API("WINNLSEnableIME", USER32_WINNLSEnableIME_stub),
 	DECL_API("WINNLSGetEnableStatus", USER32_WINNLSGetEnableStatus_stub),
 	DECL_API("WINNLSGetIMEHotkey", USER32_WINNLSGetIMEHotkey_stub),
@@ -259,7 +271,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffooffofffooooofffffffffffoffffffffffffffffffffffffffffffffff";
+static const char k95_user32_kinds[] = "fffffooffofffoooooffffffffffffoffoffffffffffffffffffffffffffffffffffff";
 
 extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 extern "C" void k95sym_CreateBrushIndirect(void) __asm__("_k95_CreateBrushIndirect@4");
@@ -1972,9 +1984,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[907];
-apilib_named_api k95_kept_apis[907];
-extern "C" const int k95_kept_apis_size = 907;
+extern "C" apilib_named_api k95_kept_apis[913];
+apilib_named_api k95_kept_apis[913];
+extern "C" const int k95_kept_apis_size = 913;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2013,7 +2025,7 @@ extern "C" const int k95_kept_apis_size = 907;
  *   KERNEL32.ResetWriteWatch: k95/*.c
  *   KERNEL32.SetCalendarInfoA: k95/*.c
  *   KERNEL32.SetMessageWaitingIndicator: k95/*.c
- *   KERNEL32.SetThreadExecutionState: k95imp.c
+ *   KERNEL32.SetThreadExecutionState: k95/*.c
  *   KERNEL32.SetWaitableTimer: k95imp.c
  *   KERNEL32.SignalSysMsgHandlers: k95/*.c
  *   KERNEL32.SwitchToFiber: not implemented on 95
@@ -2050,14 +2062,15 @@ extern "C" const int k95_kept_apis_size = 907;
  *   USER32.GetMenuBarInfo: k95/*.c
  *   USER32.GetMenuInfo: k95/*.c
  *   USER32.GetMonitorInfoA: k95imp.c
- *   USER32.GetMouseMovePoints: left out (no argument count)
+ *   USER32.GetMouseMovePoints: k95/*.c
  *   USER32.GetParent: k95/*.c
  *   USER32.GetScrollBarInfo: k95/*.c
+ *   USER32.GetSystemMetrics: k95/*.c
  *   USER32.GetTitleBarInfo: k95/*.c
  *   USER32.GetWindowInfo: k95imp.c
  *   USER32.GetWindowModuleFileNameA: k95imp.c
  *   USER32.GetWindowModuleFileNameW: k95/*.c
- *   USER32.HasSystemSleepStarted: left out (no argument count)
+ *   USER32.HasSystemSleepStarted: k95/*.c
  *   USER32.InSendMessageEx: k95imp.c
  *   USER32.MonitorFromPoint: k95imp.c
  *   USER32.MonitorFromRect: k95imp.c
@@ -2073,9 +2086,9 @@ extern "C" const int k95_kept_apis_size = 907;
  *   USER32.TrackMouseEvent: k95imp.c
  *   USER32.UnhookWinEvent: k95imp.c
  *   USER32.UnregisterDeviceNotification: k95/*.c
- *   USER32.UserIsSystemResumeAutomatic: left out (no argument count)
- *   USER32.UserSetDeviceHoldState: left out (no argument count)
- *   USER32.UserTickleTimer: left out (no argument count)
+ *   USER32.UserIsSystemResumeAutomatic: k95/*.c
+ *   USER32.UserSetDeviceHoldState: k95/*.c
+ *   USER32.UserTickleTimer: k95/*.c
  *   GDI32.ColorCorrectPalette: k95/*.c
  *   GDI32.CreateBrushIndirect: k95/*.c
  *   GDI32.CreateDIBPatternBrush: k95/*.c
