@@ -983,13 +983,80 @@ K95IMP("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize
 	return cInputs;
 }
 
+typedef BOOL (WINAPI *tme_t)(LPTRACKMOUSEEVENT);
+
+/* TME_QUERY of one window through COMCTL32: TRUE when it tracks hover or leave there (flags, window and hover time
+ * into *out) */
+static BOOL tme_query_window(tme_t tme, HWND h, LPTRACKMOUSEEVENT out)
+{
+	TRACKMOUSEEVENT q;
+	if (!h || !IsWindow(h) || GetWindowThreadProcessId(h, NULL) != GetCurrentThreadId())
+		return FALSE;
+	memset(&q, 0, sizeof(q));
+	q.cbSize = sizeof(q);
+	q.dwFlags = TME_QUERY;
+	q.hwndTrack = h;
+	if (!tme(&q) || !(q.dwFlags & (TME_HOVER | TME_LEAVE)))
+		return FALSE;
+	out->dwFlags = q.dwFlags;
+	out->hwndTrack = h;
+	out->dwHoverTime = q.dwHoverTime;
+	return TRUE;
+}
+
+typedef struct { tme_t tme; LPTRACKMOUSEEVENT out; BOOL found; } tme_find_t;
+
+static BOOL CALLBACK tme_find_child(HWND h, LPARAM l)
+{
+	tme_find_t* f = (tme_find_t*) l;
+	f->found = tme_query_window(f->tme, h, f->out);
+	return !f->found;
+}
+
+static BOOL CALLBACK tme_find_top(HWND h, LPARAM l)
+{
+	tme_find_t* f = (tme_find_t*) l;
+	f->found = tme_query_window(f->tme, h, f->out);
+	if (!f->found)
+		EnumChildWindows(h, tme_find_child, l);
+	return !f->found;
+}
+
+/* TME_QUERY as 98 SE answers it: the tracking of the calling thread, whatever hwndTrack says (k98win2: hwndTrack
+ * NULL after TME_LEAVE of the probe's window gives TME_LEAVE, that window, hover 0). COMCTL32's emulation (5.81 on
+ * the measured 95, read from its code) keeps the tracking per window and its TME_QUERY only looks at the window in
+ * hwndTrack - with NULL it answers "nothing tracked". So the thread's windows are asked one by one: hwndTrack, the
+ * window under the cursor and its parents, then every window of the thread. Nothing tracked: flags 0, hwnd NULL,
+ * hover 0, TRUE (98 and COMCTL32 alike). */
+static BOOL tme_query(tme_t tme, LPTRACKMOUSEEVENT t)
+{
+	tme_find_t f;
+	POINT pt;
+	HWND h;
+	if (tme_query_window(tme, t->hwndTrack, t))
+		return TRUE;
+	if (GetCursorPos(&pt))
+		for (h = WindowFromPoint(pt) ; h ; h = (GetWindowLongA(h, GWL_STYLE) & WS_CHILD) ? GetParent(h) : NULL)
+			if (tme_query_window(tme, h, t))
+				return TRUE;
+	f.tme = tme;
+	f.out = t;
+	f.found = FALSE;
+	EnumThreadWindows(GetCurrentThreadId(), tme_find_top, (LPARAM) &f);
+	if (f.found)
+		return TRUE;
+	t->dwFlags = 0;
+	t->hwndTrack = NULL;
+	t->dwHoverTime = 0;
+	return TRUE;
+}
+
 /* COMCTL32 4.70 and later (Internet Explorer 3+) offer the same function to Windows 95. 98 SE (verify/k98win2.c)
  * never changes the last error here (COMCTL32's first call leaves 127 from its own GetProcAddress of USER32's
  * TrackMouseEvent), fails a wrong cbSize (COMCTL32 accepts it) and leaves the caller's structure as it was
- * (COMCTL32 writes 400 over HOVER_DEFAULT) - except for TME_QUERY, which fills it. */
+ * (COMCTL32 writes 400 over HOVER_DEFAULT) - except for TME_QUERY, which fills it (tme_query above). */
 K95IMP("USER32", BOOL, TrackMouseEvent, 4, (LPTRACKMOUSEEVENT lpEventTrack), (lpEventTrack))
 {
-	typedef BOOL (WINAPI *tme_t)(LPTRACKMOUSEEVENT);
 	static tme_t tme;
 	DWORD le = GetLastError();
 	TRACKMOUSEEVENT copy;
@@ -1006,8 +1073,10 @@ K95IMP("USER32", BOOL, TrackMouseEvent, 4, (LPTRACKMOUSEEVENT lpEventTrack), (lp
 		not_implemented();
 		return FALSE;
 	}
-	if (lpEventTrack->dwFlags & TME_QUERY)
-		r = tme(lpEventTrack);
+	if ((lpEventTrack->dwFlags & TME_QUERY) && !(lpEventTrack->dwFlags & 0x3FFFFFFC))
+		r = tme_query(tme, lpEventTrack);
+	else if (lpEventTrack->dwFlags & TME_QUERY)
+		r = tme(lpEventTrack);   /* unknown flags with it: COMCTL32 refuses them */
 	else
 	{
 		copy = *lpEventTrack;
