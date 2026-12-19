@@ -1939,18 +1939,38 @@ MSLU (unicows.dll) must be in SYSTEM, as on 98 (the setup offers to download it 
 Two Windows 95 limits the setup works around or lives with (both measured):
 
 - **RunOnce value names.** Windows 95 does not run a RunOnce value whose name is 32 characters or longer (measured,
-  `k98ronc`, parity logs s98x/u95x: 31 runs, 32-255 stay unrun and are not deleted, the values after them still
-  run; HKCU the same; a '!' name of 41 stays too; 98 SE runs every one up to 255, each value deleted before it
-  runs). When a DLL is in use during a reinstall,
+  `k98ronc`, parity logs s98f/u95e: 31 runs, 32-255 stay unrun and are not deleted, so they stay for good, and the
+  values after them still run; HKCU the same; a '!' name of 41 stays too). 98 SE runs every one up to 255 in the
+  key's order, each value deleted before it runs ('!' too); HKLM's values run one after the other, HKCU's are
+  started without waiting on both systems (their log order varies). When a DLL is in use during a reinstall,
   `UpdateDLL.nsh` registers it at the next boot through RunOnce; on 95 the value is named after the file only
   (`Register sheet.dll`), on 98 it keeps the stock name (`Register C:\WINDOWS\KernelEx\sheet.dll`).
-  Not changed for other programs yet (inventory RUNONCE): the RunOnce pass is Explorer's, a Windows 95 program for
-  every user, so it is not patched; what KernelEx could do is run the long-named values that KernelEx programs write
-  (noticed in its RegSetValueEx) at their place in the pass, through a short-named value of its own written next to
-  them. That needs facts not measured yet, or it would run values twice or in another order than 98: the exact
-  length limit, whether 95 skips such a value or ends the pass there (values after it), whether it deletes it, and
-  when 95 and 98 delete a value (before or after running it, '!' names). `verify/k98ronc.c` (setup, restart,
-  report) logs exactly this for names of 10-255 characters in HKLM and HKCU RunOnce, each followed by a short one.
+  For the values KernelEx programs write, KernelEx-95 gives 98's result (inventory RUNONCE); the pass itself is
+  Explorer's and runs every program's values, so it is not patched:
+  - record (`apilibs/kexbases/k95/k95_runonce.c`, called by kexbases' RegSetValueExA/W after a successful write,
+    95 only): a value name of 32 or more characters that is then in HKLM's or HKCU's
+    `Software\Microsoft\Windows\CurrentVersion\RunOnce` is noted as a value of `Software\KernelEx\RunOnce95` in
+    the same root (only while HKLM\Software\KernelEx exists; never in MPREXE). 9x key handles cannot be compared:
+    the test is a value of that name with the written type and data in RunOnce, and the same value count and
+    longest name as the written key. RegSetValueA writes only default values, so it never writes such a name.
+  - rename (`core/runonce95.cpp`, KernelEx.dll's MprStart in MPREXE, in the same waited thread as the DIRNUL step
+    and before it): records whose value is gone are dropped; from the first recorded value to the end of the key,
+    every value is written again in the key's order, the recorded ones under a unique name of 31 characters or less
+    (first 26 characters without a leading '!', then `~` and a number), the others with the same name, type and
+    data; values before the first recorded one are not touched. A value written again goes to the end of the key's
+    order (or back to its own place), so the order is the one the program wrote, as 98 runs it. The records are
+    then deleted (the key when empty; HKCU\Software\KernelEx when it is empty after that). 95 then runs and deletes
+    the renamed values itself. Long names written by Windows 95 programs keep their names and stay as on 95.
+  - Must be measured (next VM run, see `verify/k98ronc.c`): that MprStart's thread has renamed the values before
+    Explorer's pass reads the key (95 starts the shell after MPREXE's logon; if the shell came first, `report` would
+    list the `~N` names as `[left]`), that 95's registry appends a value written again (the run order lines), and
+    the profile case (with user profiles, MPREXE may start before the user's hive is HKCU; its records then wait).
+    Not covered and not measured: RunServicesOnce (run by MPREXE itself, perhaps before the MPRServices entries),
+    RunOnce\Setup and RunOnceEx (Internet Explorer's IERNONCE). `k98ronc setupx`/`reportx` measure the first two on
+    98 SE and 95 with a separate restart.
+  - How to check: on 95 run `k98ronc setup` as a KernelEx program, restart, `k98ronc report`: every line should
+    equal 98 SE's log (HKCU's order apart), with `[rec] ... records: 0`. Repeat with KernelEx disabled for
+    K98RONC.EXE (`off`): the output must stay 95's (the long names `[left]`, no record made).
 - **Folders removed at reboot.** NSIS removes an in-use folder with a `DIRNUL=` line in WININIT.INI. Windows 95's
   WININIT deletes every file but not the folder (measured); 98's removes the folder. WININIT runs in real mode
   before Windows, so it is not patched. For DIRNUL lines that KernelEx programs write, KernelEx-95 does what 98's

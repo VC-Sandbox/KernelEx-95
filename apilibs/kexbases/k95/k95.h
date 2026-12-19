@@ -104,4 +104,8 @@ extern "C" BOOL WINAPI k95_VirtualFree(LPVOID, SIZE_T, DWORD) __asm__("_k95_Virt
  * (sub TRUE); the LAST_SET watches on k it concerns are signalled */
 extern "C" void k95_rn_written(HKEY k, BOOL sub);
 
+/* RunOnce values with long names (k95_runonce.c): RegSetValueExA_fix wrote a value with a name of 32 or more
+ * characters; it is recorded when it is in HKLM's or HKCU's RunOnce key */
+extern "C" void k95_runonce_written(HKEY hKey, LPCSTR name, DWORD type, const BYTE* data, DWORD cb);
+
 #endif
