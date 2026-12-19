@@ -26,6 +26,12 @@
  *  - [cp]  the DC's current position after DrawTextA/W of prefixed strings (MoveToEx(1, 2) before each call);
  *  - (round 5, after all the lines above) [wid] the extent of each byte 00h-FFh per font, and [rows] the drawn rows
  *          of DrawTextA with DT_WORDBREAK (left, right, centred) in a tall narrow rectangle plus DT_CALCRECT's answer.
+ *  - (round 6, after all the lines above) [rows2] the same rows for more strings and rectangles: a path whose first
+ *          word is wider than the rectangle with DT_RIGHT, the narrow rectangle at its [dt] place, 64 pixels wide (the
+ *          width DT_CALCRECT widens Courier New's long text to) from the top and 80 pixels above it (the lines
+ *          below 128); [msw] DT_END_ELLIPSIS with and without DT_MODIFYSTRING (single line, word break) in one-line
+ *          rectangles 40 to 80 pixels wide, for strings with and without tabs (the System font's "and\tthe..."
+ *          that fits exactly but is cut one character more with DT_MODIFYSTRING).
  *  The W strings are the A strings mapped with 98 SE's code page 1252 (80h = U+20AC, 8Eh = U+017D, 9Eh = U+017E;
  *  the other bytes used are ASCII or Latin-1), written out here so that every system gets the same W text.
  *  Run on stock 98 SE (the reference), on 95 with KernelEx (default mode) and with KernelEx off (95's own answers).
@@ -614,6 +620,72 @@ static void wid_rows(int fi)
 		}
 }
 
+/* [rows2] (round 6) the rows of more DT_WORDBREAK layouts, in the [rows] format with the rectangle's letter;
+ * [msw] (round 6) end ellipses with and without DT_MODIFYSTRING in one-line rectangles of each width 40-80 */
+static void dump_rows(void)
+{
+	int x, y, y0 = -1, l = BW, rr = -1;
+	GdiFlush();
+	memset(bits, 0, sizeof(bits));
+	GetBitmapBits(bm, sizeof(bits), bits);
+	for (y = 0; y <= BH; y++) {
+		int bl = BW, br = -1;
+		if (y < BH)
+			for (x = 0; x < BW; x++)
+				if (!(bits[y * (BW / 8) + x / 8] & (0x80 >> (x % 8)))) {
+					if (x < bl) bl = x;
+					br = x;
+				}
+		if (br >= 0) {
+			if (y0 < 0)
+				y0 = y;
+			if (bl < l) l = bl;
+			if (br > rr) rr = br;
+		} else if (y0 >= 0) {
+			fprintf(g, " %d-%d:%d-%d", y0, y - 1, l, rr);
+			y0 = -1;
+			l = BW;
+			rr = -1;
+		}
+	}
+	fprintf(g, "\n");
+}
+
+static void rows2_msw(int fi)
+{
+	static const int ss[] = { 15, 2, 17, 22, 9, 8 };
+	static const UINT ff[] = { DT_WORDBREAK, DT_WORDBREAK | DT_RIGHT, DT_WORDBREAK | DT_CENTER };
+	static const RECT rr[] = { { 10, 0, 70, 128 }, { 10, 10, 70, 40 }, { 10, 0, 74, 128 }, { 10, -80, 74, 128 } };
+	static const char* const ms[] = { "Tab\there\tand\tthere", "and\tthere", "andxthere", "Supercalifragilistic" };
+	static const UINT mf[] = { DT_END_ELLIPSIS | DT_SINGLELINE, DT_END_ELLIPSIS | DT_SINGLELINE | DT_MODIFYSTRING,
+		DT_END_ELLIPSIS | DT_WORDBREAK, DT_END_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING };
+	unsigned i, k, ri;
+	int w;
+	char tag[64];
+	for (i = 0; i < sizeof(ss) / sizeof(ss[0]); i++)
+		for (k = 0; k < sizeof(ff) / sizeof(ff[0]); k++)
+			for (ri = 0; ri < sizeof(rr) / sizeof(rr[0]); ri++) {
+				RECT rc = rr[ri], rcc = rr[ri];
+				int r, rc2;
+				char ab[128];
+				strcpy(ab, strs[ss[i]]);
+				clear();
+				r = DrawTextA(dc, ab, -1, &rc, ff[k]);
+				rc2 = DrawTextA(dc, ab, -1, &rcc, ff[k] | DT_CALCRECT);
+				fprintf(g, "rows2 f%d s%d f%x r%c = %d calc %d rc %ld,%ld,%ld,%ld:", fi, ss[i], ff[k], 'A' + ri, r, rc2,
+					rcc.left, rcc.top, rcc.right, rcc.bottom);
+				dump_rows();
+			}
+	for (i = 0; i < sizeof(ms) / sizeof(ms[0]); i++)
+		for (k = 0; k < sizeof(mf) / sizeof(mf[0]); k++)
+			for (w = 40; w <= 80; w++) {
+				RECT rc = { 10, 10, 10, 26 };
+				rc.right = 10 + w;
+				sprintf(tag, "msw f%d m%u f%x w%d", fi, i, mf[k], w);
+				one(tag, 0, ms[i], -1, &rc, mf[k], NULL);
+			}
+}
+
 static void setup_dc(void)
 {
 	dc = CreateCompatibleDC(NULL);
@@ -687,6 +759,15 @@ int main(int argc, char** argv)
 		g_quiet = 1;
 		f = setfont(fi);
 		wid_rows(fi);
+		SelectObject(dc, GetStockObject(SYSTEM_FONT));
+		if (f)
+			DeleteObject(f);
+	}
+	for (fi = 0; fi < 4; fi++) {
+		HFONT f;
+		g_quiet = 1;
+		f = setfont(fi);
+		rows2_msw(fi);
 		SelectObject(dc, GetStockObject(SYSTEM_FONT));
 		if (f)
 			DeleteObject(f);
