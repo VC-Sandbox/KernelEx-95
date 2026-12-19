@@ -617,7 +617,7 @@ English-only LCTYPEs 2, 6, 58h, 1013h. Windows 95 with KernelEx off shows the sa
 k98loc_off: Japanese 0411 three LCTYPEs, every other language from 11h nothing) except Russian 0419, which answers
 on the updated 95 machine (u95b/u95c) and not on plain 95 (u95) - so installed language support plays a part; what
 exactly is not known. `verify/k98loc.c range LO HI` (new, run.sh rows k98loc_r01/r11/r11_off/r13/r19/r20/r40)
-runs one language range in one fresh process, logs HKLM\System\CurrentControlSet\Control\Nls (two levels) and
+runs one language range in one fresh process, logs HKLM\System\CurrentControlSet\Control\Nls (two levels; a value longer than 512 bytes is named and skipped, not the end of the list) and
 the system folder's *.NLS files, and "why" lines with the last error of each GetLocaleInfoA (with and without
 LOCALE_NOUSEROVERRIDE, and the size query) fresh, after Sleep(3000), in a CREATE_NEW_PROCESS_GROUP child, in a
 CREATE_NEW_CONSOLE child and after the range's dumps; until that log exists nothing changes for these locales. French Monaco 180C stays 95's (not valid):

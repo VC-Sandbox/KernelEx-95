@@ -153,7 +153,12 @@ static void regdump(HKEY root, const char* path, int depth)
 	for (i = 0 ; ; i++) {
 		nn = sizeof(name);
 		nd = sizeof(data);
-		if (RegEnumValueA(k, i, name, &nn, NULL, &type, data, &nd) != ERROR_SUCCESS)
+		r = RegEnumValueA(k, i, name, &nn, NULL, &type, data, &nd);
+		if (r == ERROR_MORE_DATA) {                 /* a long value: name it, go on with the next */
+			fprintf(g, "reg %s value %lu: more than %u bytes\n", path, i, (unsigned) sizeof(data));
+			continue;
+		}
+		if (r != ERROR_SUCCESS)
 			break;
 		fprintf(g, "reg %s [%s] type %lu", path, name, type);
 		if (type == REG_SZ || type == REG_EXPAND_SZ)
