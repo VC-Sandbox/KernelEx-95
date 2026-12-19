@@ -959,9 +959,10 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
   neither, so it shows a runtime error on 98 SE as well (on 95 its unpacking had not finished when the test looked).
 - test artifacts: VLC 2.0.5 shows its first-run privacy dialog on 95 because the 98 test image already held a VLC
   profile; the Acrobat Reader "unexpected error" box comes from the test starting the NT installer redistributable.
-- still open: TopOCR 2.4 (Armadillo-protected; on 95 the protector's own child process ends with exit code
-  FFFFFFFF before the parent can attach, so it shows "Error while unpacking program, code 2"; on 98 SE it starts. The
-  protector's code is encrypted, so the trigger is not found yet).
+- Windows 95 itself: TopOCR 2.4 (Armadillo-protected) shows "Error while unpacking program, code 2" on plain
+  Windows 95 with no KernelEx installed at all, exactly as with KernelEx-95; on 98 SE it starts. The protector's
+  child process ends (exit code FFFFFFFF) before the parent can attach to it; the protector's code is encrypted, so
+  which 95 behaviour it trips on is not known. Not something KernelEx-95 causes.
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
