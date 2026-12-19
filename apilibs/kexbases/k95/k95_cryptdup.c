@@ -19,9 +19,9 @@
  *    a program's hash is not in the record, so a copy made after that would not hold it;
  *  - the key a MAC/HMAC hash was created with, and a key hashed with CryptHashSessionKey, must still exist (the
  *    provider copies them itself on 98);
- *  - argument errors: pdwReserved not NULL, phHash NULL or a handle that is not a hash -> ERROR_INVALID_PARAMETER
- *    (as Windows 2000's ADVAPI32 and Wine), dwFlags -> NTE_BAD_FLAGS (as documented; Wine's provider gives 87);
- *    98's order of these checks is not measured.
+ *  - argument errors, as 98 SE answers them (verify/k98cdup.c, parity run 1): pdwReserved not NULL or a handle
+ *    that is not a hash -> ERROR_INVALID_PARAMETER, dwFlags -> NTE_BAD_FLAGS; phHash NULL with a valid hash ->
+ *    TRUE, last error untouched, no copy made (98's order of the checks beyond these is not measured).
  *  CryptDuplicateKey still fails with ERROR_CALL_NOT_IMPLEMENTED (k95_advapi32.c): a key's state cannot be rebuilt
  *  through CryptoAPI 1.0 (a random session key exports only wrapped in another key).
  *  Windows 98/ME: none of this (Windows 95 tables only); programs KernelEx does not run use 95's ADVAPI32 as it is.
@@ -319,7 +319,7 @@ K95API("ADVAPI32", BOOL, CryptDuplicateHash, 16, (HCRYPTHASH hHash, DWORD* pdwRe
 	HCRYPTHASH nh;
 	DWORD i;
 	BOOL ok = TRUE;
-	if (pdwReserved || !phHash)
+	if (pdwReserved)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -352,6 +352,14 @@ K95API("ADVAPI32", BOOL, CryptDuplicateHash, 16, (HCRYPTHASH hHash, DWORD* pdwRe
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
+	}
+	if (!phHash)
+	{
+		/* 98 SE (verify/k98cdup.c, parity run 1): a NULL output pointer succeeds, last error untouched; nothing
+		 * is created */
+		if (ops)
+			HeapFree(GetProcessHeap(), 0, ops);
+		return TRUE;
 	}
 	if (!provider_duplicates(copy.prov))
 	{
