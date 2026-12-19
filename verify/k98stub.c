@@ -398,6 +398,35 @@ static void t_shell(int install)
 		PRE(); ic = ((EAIA) f)(NULL, a, &idx);
 		fprintf(g, "ExtractAssociatedIconA(.txt, 0) -> (%lu) path is notepad: %s, index %u", LE(), lstrcmpiA(a, np) ? "no" : "yes", idx);
 		icon_info(ic); fprintf(g, "\n");
+		/* more cases (inventory item ASSOCICON: which outcomes leave 126 on 95 and 87 on 98) */
+		{
+			static const char* ext[] = { "K98STUB.BMP", "K98STUB.K98NOASSOC", "K98STUB.INI", NULL };
+			char p2[MAX_PATH], before[MAX_PATH];
+			int k;
+			for (k = 0 ; ext[k] ; k++)
+			{
+				GetTempPathA(MAX_PATH, p2); lstrcatA(p2, ext[k]);
+				CloseHandle(CreateFileA(p2, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL));
+				lstrcpyA(before, p2); idx = 0;
+				PRE(); ic = ((EAIA) f)(NULL, p2, &idx);
+				fprintf(g, "ExtractAssociatedIconA(%s, 0) -> (%lu) path changed: %s, index %u", strrchr(ext[k], '.'), LE(),
+					lstrcmpiA(before, p2) ? "yes" : "no", idx);
+				icon_info(ic); fprintf(g, "\n");
+				DeleteFileA(before);
+			}
+			GetSystemDirectoryA(p2, MAX_PATH); lstrcatA(p2, "\\SHELL32.DLL"); idx = 3;
+			PRE(); ic = ((EAIA) f)(NULL, p2, &idx);
+			fprintf(g, "ExtractAssociatedIconA(SHELL32.DLL, 3) -> (%lu) index %u", LE(), idx); icon_info(ic); fprintf(g, "\n");
+			GetSystemDirectoryA(p2, MAX_PATH); lstrcatA(p2, "\\SHELL32.DLL"); idx = 9999;
+			PRE(); ic = ((EAIA) f)(NULL, p2, &idx);
+			fprintf(g, "ExtractAssociatedIconA(SHELL32.DLL, 9999) -> (%lu) index %u", LE(), idx); icon_info(ic); fprintf(g, "\n");
+			lstrcpyA(p2, "C:\\K98STUB\\NONE.TXT"); idx = 0;
+			PRE(); ic = ((EAIA) f)(NULL, p2, &idx);
+			fprintf(g, "ExtractAssociatedIconA(missing .TXT, 0) -> (%lu) index %u", LE(), idx); icon_info(ic); fprintf(g, "\n");
+			lstrcpyA(p2, "C:\\K98STUB\\NONE.EXE"); idx = 0;
+			PRE(); ic = ((EAIA) f)(NULL, p2, &idx);
+			fprintf(g, "ExtractAssociatedIconA(missing .EXE, 0) -> (%lu) index %u", LE(), idx); icon_info(ic); fprintf(g, "\n");
+		}
 	}
 	if ((f = fn("SHELL32.DLL", "ExtractAssociatedIconW")))
 	{
@@ -426,12 +455,75 @@ static void t_shell(int install)
 		h = NULL; sz = 0x7777;
 		PRE(); idx = ((EIRIA) f)(NULL, np, 0, &sz, &h);
 		fprintf(g, "ExtractIconResInfoA(NULL, notepad, 0) -> %u (%lu) size %u handle %s\n", idx, LE(), sz, h ? "set" : "NULL");
+		/* valid inputs (inventory items EXTRICON, EXTRICON-CORR: does 98's 32-bit code ever succeed?) */
+		{
+			char p2[MAX_PATH], sys[MAX_PATH];
+			static const struct { const char* file; int sysdir; WORD index; } c[] = { { "SHELL32.DLL", 1, 0 },
+				{ "SHELL32.DLL", 1, 3 }, { "EXPLORER.EXE", 0, 0 }, { "USER.EXE", 1, 0 }, { "PROGMAN.EXE", 0, 0 },
+				{ "K98STUB.ICO", 2, 0 }, { "K98STUB\\NONE.EXE", 3, 0 } };
+			int k;
+			HANDLE hinst = GetModuleHandleA(NULL);
+			GetSystemDirectoryA(sys, MAX_PATH);
+			/* a one-image 16x16 4-bit .ico */
+			{
+				static BYTE ico[6 + 16 + 40 + 64 + 128 + 64];
+				DWORD wr;
+				HANDLE fh;
+				memset(ico, 0, sizeof(ico));
+				ico[2] = 1; ico[4] = 1;                          /* type icon, 1 image */
+				ico[6] = 16; ico[7] = 16; ico[8] = 16;           /* 16x16, 16 colours */
+				ico[10] = 1; ico[12] = 4;                        /* planes, bpp */
+				*(DWORD*) (ico + 14) = 40 + 64 + 128 + 64;       /* size */
+				*(DWORD*) (ico + 18) = 22;                       /* offset */
+				*(DWORD*) (ico + 22) = 40; *(LONG*) (ico + 26) = 16; *(LONG*) (ico + 30) = 32;
+				*(WORD*) (ico + 34) = 1; *(WORD*) (ico + 36) = 4;
+				GetTempPathA(MAX_PATH, p2); lstrcatA(p2, "K98STUB.ICO");
+				fh = CreateFileA(p2, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+				WriteFile(fh, ico, sizeof(ico), &wr, NULL);
+				CloseHandle(fh);
+			}
+			for (k = 0 ; k < 7 ; k++)
+			{
+				int hi;
+				if (c[k].sysdir == 1)
+					sprintf(p2, "%s\\%s", sys, c[k].file);
+				else if (c[k].sysdir == 0)
+					sprintf(p2, "%s\\%s", win, c[k].file);
+				else if (c[k].sysdir == 2)
+				{
+					GetTempPathA(MAX_PATH, p2); lstrcatA(p2, c[k].file);
+				}
+				else
+					sprintf(p2, "C:\\%s", c[k].file);
+				for (hi = 0 ; hi < 2 ; hi++)
+				{
+					h = NULL; sz = 0x7777;
+					PRE(); idx = ((EIRIA) f)(hi ? hinst : NULL, p2, c[k].index, &sz, &h);
+					fprintf(g, "ExtractIconResInfoA(%s, %s, %u) -> %u (%lu) size %u handle %s\n", hi ? "module" : "NULL",
+						c[k].file, c[k].index, idx, LE(), sz, h ? "set" : "NULL");
+				}
+				if (k == 0)
+				{
+					PRE(); idx = ((EIRIA) f)(NULL, p2, 0, NULL, &h);
+					fprintf(g, "ExtractIconResInfoA(NULL, SHELL32.DLL, 0, NULL size) -> %u (%lu)\n", idx, LE());
+				}
+			}
+			GetTempPathA(MAX_PATH, p2); lstrcatA(p2, "K98STUB.ICO");
+			DeleteFileA(p2);
+		}
 	}
 	if ((f = fn("SHELL32.DLL", "ExtractIconResInfoW")))
 	{
+		WCHAR w2[MAX_PATH];
+		char p2[MAX_PATH];
 		h = NULL; sz = 0x7777;
 		PRE(); idx = ((EIRIW) f)(NULL, wnp, 0, &sz, &h);
 		fprintf(g, "ExtractIconResInfoW(NULL, notepad, 0) -> %u (%lu) size %u handle %s\n", idx, LE(), sz, h ? "set" : "NULL");
+		GetSystemDirectoryA(p2, MAX_PATH); lstrcatA(p2, "\\SHELL32.DLL");
+		MultiByteToWideChar(CP_ACP, 0, p2, -1, w2, MAX_PATH);
+		h = NULL; sz = 0x7777;
+		PRE(); idx = ((EIRIW) f)(GetModuleHandleA(NULL), w2, 3, &sz, &h);
+		fprintf(g, "ExtractIconResInfoW(module, SHELL32.DLL, 3) -> %u (%lu) size %u handle %s\n", idx, LE(), sz, h ? "set" : "NULL");
 	}
 	if ((f = fn("SHELL32.DLL", "ExtractVersionResource16W")))
 	{
@@ -559,16 +651,23 @@ static void t_common(int internal)
 	if (internal)
 	{
 		static const char* names[] = { "WantArrows", "dwLBSubclass", "dwOKSubclass" };
-		HWND e = CreateWindowA("EDIT", "", WS_POPUP, 0, 0, 50, 20, NULL, NULL, NULL, NULL);
+		HWND e = CreateWindowA("EDIT", "abc", WS_POPUP, 0, 0, 50, 20, NULL, NULL, NULL, NULL);
 		int i;
 		for (i = 0 ; i < 3 ; i++)
 		{
 			SUBP f = (SUBP) fn("COMDLG32.DLL", names[i]);
 			if (f)
 			{
-				LRESULT r;
-				PRE(); r = f(e, WM_NULL, 0, 0);
-				fprintf(g, "%s(edit, WM_NULL) -> %ld (%lu)\n", names[i], (long) r, LE());
+				static const UINT msgs[] = { WM_NULL, WM_GETDLGCODE, WM_GETTEXTLENGTH, WM_KEYDOWN, WM_CHAR };
+				static const WPARAM wps[] = { 0, 0, 0, VK_UP, 'A' };
+				static const char* mn[] = { "WM_NULL", "WM_GETDLGCODE", "WM_GETTEXTLENGTH", "WM_KEYDOWN VK_UP", "WM_CHAR A" };
+				int m;
+				for (m = 0 ; m < 5 ; m++)
+				{
+					LRESULT r;
+					PRE(); r = f(e, msgs[m], wps[m], 0);
+					fprintf(g, "%s(edit, %s) -> %ld (%lu)\n", names[i], mn[m], (long) r, LE());
+				}
 			}
 		}
 		DestroyWindow(e);
