@@ -34,7 +34,10 @@
 #define __ASM_IS_L33T__
 
 #define EXT_TLS_SIZE         1024
-#define EXT_TLS_BITMAP_SIZE  ((EXT_TLS_SIZE - 1) / (8 * sizeof(DWORD)) + 1)
+/* win95 port (TLSCOUNT): Windows 95 numbers its TLS indexes as Windows 98 does (below), which needs 16 more
+ * extended slots: the indexes 63..78 that 98 keeps in the TIB */
+#define EXT_TLS_SIZE_95      (EXT_TLS_SIZE + 16)
+#define EXT_TLS_BITMAP_SIZE  ((EXT_TLS_SIZE_95 - 1) / (8 * sizeof(DWORD)) + 1)
 
 /* win95 port: the native TLS table differs - set by init_exttls(), proven on both systems (probes/k32lay):
  *                                   98/ME   95
@@ -49,6 +52,22 @@ static DWORD tls_total = 80 - 1 + EXT_TLS_SIZE;
 static DWORD tls_ext_offs = (80 - 1) * 4 + 0x88;   /* TIB offset of slot tls_last */
 #define TIB_TLS_SLOTS(tib)   ((LPVOID*) ((DWORD) (tib) + 0x88))
 
+/* win95 port (TLSCOUNT): the TlsAlloc index sequence of KernelEx 4.5.2 on Windows 98 SE, given on Windows 95 too.
+ * On 98 the native indexes are 0..78 (79 is the extended table); once they are used up, 4.5.2's TlsAlloc continues
+ * at 79 + 32 = 111 (its scan of the third tlsInUseBits dword ends at 79, and the word loop then adds 32) up to
+ * 1102: 79 + 992 = 1071 indexes in all. Windows 95 has 64 native slots, so 4.5.2's code there gave 0..62, then
+ * 64..1086 (1086). Here Windows 95 gives 0..62 natively, 63..78 from the extended table and then 111..1102, the
+ * same numbers and the same count as 98 (reasoned from 4.5.2's code and 98's tlsInUseBits being 3 dwords, bits 80..95
+ * never set; verify/k98tlsc.c prints 98's sequence - if 98 continues at 96 instead, set K95_TLS_EXT_GAP to 96).
+ * Each extended index has its own bitmap bit (index - 63): 4.5.2's TlsAlloc marks bit (index - first extended
+ * index) while TlsFree clears bit (index - 79), so on 98 TlsFree of an extended index fails or frees another index,
+ * and a later TlsAlloc hands out an index still in use - not copied to 95.
+ * Indexes 63..78 are not in the TIB on 95 (95's TDB has no room after slot 63): code that reads TLS slots straight
+ * from the TIB instead of calling TlsGetValue sees them only on 98. */
+#define K95_TLS_NATIVE_98    79    /* 98's native indexes 0..78 */
+#define K95_TLS_EXT_GAP      111   /* 98's first extended index under 4.5.2 */
+static BOOL k95_tls;
+
 /* Process extended TLS bitmap. */
 static DWORD ExtTlsBitmap[EXT_TLS_BITMAP_SIZE];
 
@@ -60,7 +79,7 @@ static DWORD lasterror_offs;
 static LPVOID* AllocExtTlsSlots()
 {
 	LPVOID* p;
-	p = (LPVOID*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(LPVOID) * EXT_TLS_SIZE);
+	p = (LPVOID*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(LPVOID) * (k95_tls ? EXT_TLS_SIZE_95 : EXT_TLS_SIZE));
 	if (!p) 
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 	return p;
@@ -96,8 +115,9 @@ BOOL init_exttls(void)
 		tls_last = 64 - 1;
 		tls_bitmap_size = 2;
 		tdb_tls_offs = 0x98;
-		tls_total = tls_last + EXT_TLS_SIZE;
+		tls_total = K95_TLS_NATIVE_98 + EXT_TLS_SIZE;   /* 1103, as 98: ext[index - 63], 1040 slots */
 		tls_ext_offs = tls_last * 4 + 0x88;
+		k95_tls = TRUE;
 	}
 	else 
 	{
@@ -164,7 +184,28 @@ DWORD WINAPI TlsAlloc_new(void)
 		}
 	}
 
-	for (i = 0 ; i < EXT_TLS_BITMAP_SIZE ; i++, index += 32)
+	if (k95_tls)
+	{
+		/* Windows 95: 63..78, then 111..1102 (see K95_TLS_EXT_GAP); bit = index - 63 */
+		for (index = tls_last ; index < tls_total ; index++)
+		{
+			DWORD bit;
+			if (index == K95_TLS_NATIVE_98)
+				index = K95_TLS_EXT_GAP;
+			bit = index - tls_last;
+			if (!(ExtTlsBitmap[bit / 32] & (1 << (bit % 32))))
+			{
+				ExtTlsBitmap[bit / 32] |= 1 << (bit % 32);
+				_LeaveSysLevel(TlsLock);
+				return index;
+			}
+		}
+		_LeaveSysLevel(TlsLock);
+		SetLastError(ERROR_NO_MORE_ITEMS);
+		return TLS_OUT_OF_INDEXES;
+	}
+
+	for (i = 0 ; i < EXT_TLS_SIZE / 32 ; i++, index += 32)
 	{
 		if (ExtTlsBitmap[i] == 0xffffffff)
 			continue;

@@ -17,7 +17,7 @@ VMM behaviour) and checked on the running system with small probe programs; no W
 | Import loop frame | ImplicitImports cursor at `[ebp-4Ch]` | `[ebp-48h]` | `ExportFrom*Static95_thunk` in `core/thunks.cpp` |
 | PDB `pExeMODREF` | +98h | +94h | `core/k9xlayout.h` |
 | PDB size (KernelEx keeps a pointer right after it) | 0C4h | 0C0h | `core/k9xlayout.h` |
-| PDB `tlsInUseBits` | 3 dwords (80 TLS slots) | 2 dwords (64 slots) | `kexbasen/kernel32/TlsExt.c` |
+| PDB `tlsInUseBits` | 3 dwords (80 TLS slots) | 2 dwords (64 slots) | `kexbasen/kernel32/TlsExt.c`: for programs KernelEx runs, TlsAlloc gives 98's index numbers and count (0..78, then 111..1102: 1071, as 4.5.2 on 98 - reasoned from 4.5.2's code, `verify/k98tlsc.c` checks); 63..78 come from the extended table on 95, so they are not in the TIB; each extended index has its own bitmap bit (4.5.2 on 98 frees the wrong bit in TlsFree - not copied). A program KernelEx does not run keeps 95's 64 slots |
 | MODREF `ImplicitImports` | +1Ch | +20h | `core/k9xlayout.h` |
 | K32 object type | byte; process 6, thread 7 | dword; process 5, thread 6 | `core/internals.cpp` |
 | TIB inside the TDB | TDB+8 | TDB+10h | `TlsExt.c` works from the TIB |
