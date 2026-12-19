@@ -15,23 +15,30 @@ UNIMPL_FUNC(KERNEL32_DeleteFiber, 1); /* real on Windows 98 - not implemented on
 extern "C" void k95sym_EnumCalendarInfoExA(void) __asm__("_k95_EnumCalendarInfoExA@16");
 extern "C" void k95sym_EnumDateFormatsExA(void) __asm__("_k95_EnumDateFormatsExA@12");
 extern "C" void k95sym_EnumSystemCodePagesA(void) __asm__("_k95_EnumSystemCodePagesA@8");
+extern "C" void k95sym_EnumSystemLocalesA(void) __asm__("_k95_EnumSystemLocalesA@8");
 extern "C" void k95sym_ExpandEnvironmentStringsA(void) __asm__("_k95_ExpandEnvironmentStringsA@12");
 extern "C" void k95sym_FreeLibrary(void) __asm__("_k95_FreeLibrary@4");
 extern "C" void k95sym_FreeLibraryAndExitThread(void) __asm__("_k95_FreeLibraryAndExitThread@8");
 extern "C" void k95sym_GetCPInfo(void) __asm__("_k95_GetCPInfo@8");
 extern "C" void k95sym_GetCPInfoExA(void) __asm__("_k95_GetCPInfoExA@12");
 extern "C" void k95sym_GetCalendarInfoA(void) __asm__("_k95_GetCalendarInfoA@24");
+extern "C" void k95sym_GetCurrencyFormatA(void) __asm__("_k95_GetCurrencyFormatA@24");
+extern "C" void k95sym_GetDateFormatA(void) __asm__("_k95_GetDateFormatA@24");
 extern "C" void k95sym_GetDevicePowerState(void) __asm__("_GetDevicePowerState@8");
 extern "C" void k95sym_GetFileAttributesExA(void) __asm__("_GetFileAttributesExA@12");
+extern "C" void k95sym_GetLocaleInfoA(void) __asm__("_k95_GetLocaleInfoA@16");
 extern "C" void k95sym_GetLongPathNameA(void) __asm__("_GetLongPathNameA@12");
+extern "C" void k95sym_GetNumberFormatA(void) __asm__("_k95_GetNumberFormatA@24");
 UNIMPL_FUNC(KERNEL32_GetProcessPriorityBoost, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_GetThreadPriorityBoost, 0x02); /* as on Windows 98 */
+extern "C" void k95sym_GetTimeFormatA(void) __asm__("_k95_GetTimeFormatA@24");
 extern "C" void k95sym_GetWriteWatch(void) __asm__("_k95_GetWriteWatch@24");
 extern "C" void k95sym_InterlockedCompareExchange(void) __asm__("_InterlockedCompareExchange@12");
 extern "C" void k95sym_InterlockedExchangeAdd(void) __asm__("_InterlockedExchangeAdd@8");
 extern "C" void k95sym_IsDebuggerPresent(void) __asm__("_IsDebuggerPresent@0");
 extern "C" void k95sym_IsSystemResumeAutomatic(void) __asm__("_IsSystemResumeAutomatic@0");
 extern "C" void k95sym_IsValidCodePage(void) __asm__("_k95_IsValidCodePage@4");
+extern "C" void k95sym_IsValidLocale(void) __asm__("_k95_IsValidLocale@8");
 extern "C" void k95sym_K32_NtCreateFile(void) __asm__("_k95_K32_NtCreateFile@44");
 extern "C" void k95sym_K32_RtlNtStatusToDosError(void) __asm__("_K32_RtlNtStatusToDosError@4");
 extern "C" void k95sym_OpenWaitableTimerA(void) __asm__("_OpenWaitableTimerA@12");
@@ -76,23 +83,30 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("EnumCalendarInfoExA", k95sym_EnumCalendarInfoExA),
 	DECL_API("EnumDateFormatsExA", k95sym_EnumDateFormatsExA),
 	DECL_API("EnumSystemCodePagesA", k95sym_EnumSystemCodePagesA),
+	DECL_API("EnumSystemLocalesA", k95sym_EnumSystemLocalesA),
 	DECL_API("ExpandEnvironmentStringsA", k95sym_ExpandEnvironmentStringsA),
 	DECL_API("FreeLibrary", k95sym_FreeLibrary),
 	DECL_API("FreeLibraryAndExitThread", k95sym_FreeLibraryAndExitThread),
 	DECL_API("GetCPInfo", k95sym_GetCPInfo),
 	DECL_API("GetCPInfoExA", k95sym_GetCPInfoExA),
 	DECL_API("GetCalendarInfoA", k95sym_GetCalendarInfoA),
+	DECL_API("GetCurrencyFormatA", k95sym_GetCurrencyFormatA),
+	DECL_API("GetDateFormatA", k95sym_GetDateFormatA),
 	DECL_API("GetDevicePowerState", k95sym_GetDevicePowerState),
 	DECL_API("GetFileAttributesExA", k95sym_GetFileAttributesExA),
+	DECL_API("GetLocaleInfoA", k95sym_GetLocaleInfoA),
 	DECL_API("GetLongPathNameA", k95sym_GetLongPathNameA),
+	DECL_API("GetNumberFormatA", k95sym_GetNumberFormatA),
 	DECL_API("GetProcessPriorityBoost", KERNEL32_GetProcessPriorityBoost_stub),
 	DECL_API("GetThreadPriorityBoost", KERNEL32_GetThreadPriorityBoost_stub),
+	DECL_API("GetTimeFormatA", k95sym_GetTimeFormatA),
 	DECL_API("GetWriteWatch", k95sym_GetWriteWatch),
 	DECL_API("InterlockedCompareExchange", k95sym_InterlockedCompareExchange),
 	DECL_API("InterlockedExchangeAdd", k95sym_InterlockedExchangeAdd),
 	DECL_API("IsDebuggerPresent", k95sym_IsDebuggerPresent),
 	DECL_API("IsSystemResumeAutomatic", k95sym_IsSystemResumeAutomatic),
 	DECL_API("IsValidCodePage", k95sym_IsValidCodePage),
+	DECL_API("IsValidLocale", k95sym_IsValidLocale),
 	DECL_API("K32_NtCreateFile", k95sym_K32_NtCreateFile),
 	DECL_API("K32_RtlNtStatusToDosError", k95sym_K32_RtlNtStatusToDosError),
 	DECL_API("OpenWaitableTimerA", k95sym_OpenWaitableTimerA),
@@ -125,7 +139,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_kernel32_kinds[] = "fffofffsfffoooooffffffffffffofffffffffffffffffffffffoosfss";
+static const char k95_kernel32_kinds[] = "fffofffsfffooooooffooffofoffofffffoofffffffffffffffffffffffoosfss";
 
 extern "C" void k95sym_AlignRects(void) __asm__("_k95_AlignRects@16");
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -2006,9 +2020,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[919];
-apilib_named_api k95_kept_apis[919];
-extern "C" const int k95_kept_apis_size = 919;
+extern "C" apilib_named_api k95_kept_apis[926];
+apilib_named_api k95_kept_apis[926];
+extern "C" const int k95_kept_apis_size = 926;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2023,21 +2037,28 @@ extern "C" const int k95_kept_apis_size = 919;
  *   KERNEL32.EnumCalendarInfoExA: k95/*.c
  *   KERNEL32.EnumDateFormatsExA: k95/*.c
  *   KERNEL32.EnumSystemCodePagesA: k95/*.c
+ *   KERNEL32.EnumSystemLocalesA: k95/*.c
  *   KERNEL32.ExpandEnvironmentStringsA: k95/*.c
  *   KERNEL32.FreeLibrary: k95/*.c
  *   KERNEL32.FreeLibraryAndExitThread: k95/*.c
  *   KERNEL32.GetCPInfo: k95/*.c
  *   KERNEL32.GetCPInfoExA: k95/*.c
  *   KERNEL32.GetCalendarInfoA: k95/*.c
+ *   KERNEL32.GetCurrencyFormatA: k95/*.c
+ *   KERNEL32.GetDateFormatA: k95/*.c
  *   KERNEL32.GetDevicePowerState: k95imp.c
  *   KERNEL32.GetFileAttributesExA: k95imp.c
+ *   KERNEL32.GetLocaleInfoA: k95/*.c
  *   KERNEL32.GetLongPathNameA: k95imp.c
+ *   KERNEL32.GetNumberFormatA: k95/*.c
+ *   KERNEL32.GetTimeFormatA: k95/*.c
  *   KERNEL32.GetWriteWatch: k95/*.c
  *   KERNEL32.InterlockedCompareExchange: k95imp.c
  *   KERNEL32.InterlockedExchangeAdd: k95imp.c
  *   KERNEL32.IsDebuggerPresent: k95imp.c
  *   KERNEL32.IsSystemResumeAutomatic: k95imp.c
  *   KERNEL32.IsValidCodePage: k95/*.c
+ *   KERNEL32.IsValidLocale: k95/*.c
  *   KERNEL32.K32_NtCreateFile: k95/*.c
  *   KERNEL32.K32_RtlNtStatusToDosError: k95imp.c
  *   KERNEL32.OpenWaitableTimerA: k95imp.c

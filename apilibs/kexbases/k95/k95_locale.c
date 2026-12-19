@@ -1,0 +1,487 @@
+/*
+ *  KernelEx - Windows 95 port (GPL v2)
+ *
+ *  LOCALES: Windows 98 SE's locale data for the programs KernelEx runs on Windows 95.
+ *
+ *  Windows 98 SE's LOCALE.NLS has more than 95's: locales 95 lacks (English Zimbabwe 3009, English Philippines 3409,
+ *  Chinese Macau 1404 - Macedonian 042F and Serbian Cyrillic 0C1A are valid on 98 SE too), the LCTYPEs 98 added
+ *  (LOCALE_SISO639LANGNAME/SISO3166CTRYNAME 59h/5Ah, SYEARMONTH 1006h, SENGCURRNAME/SNATIVECURRNAME 1007h/1008h,
+ *  the EBCDIC/Mac code pages 100Ah/1011h/1012h, ...) and newer values (Latin American Spanish date and time formats,
+ *  "a.m."/"p.m.", currency symbols and ISO codes, AM/PM for English UK/Australia, ...). verify/k98loc.c measured
+ *  every LCID x LCTYPE on stock 98 SE and on 95 (parity run 1); tools/k95locgen.py keeps 98's answers that 95's
+ *  differ from (k95loctab.h - measured answers only, no Microsoft file). Here, on Windows 95 only (K95API tables):
+ *  - GetLocaleInfoA answers those LCID/LCTYPE pairs with 98's string (for the locale's defaults and for a user
+ *    locale whose value the user did not change - 95 answers a changed one from the registry, as 98 does); any
+ *    other pair is 95's. LOCALE_RETURN_NUMBER and LOCALE_USE_CP_ACP work on these values as on 95's. A locale only
+ *    98 has answers only what 98 answered (LOCALE_FONTSIGNATURE, which the log cannot hold whole, from the locale
+ *    of the same language 95 has: 1404 -> 0404, 3009/3409 -> 0409). KernelEx's GetLocaleInfoW converts these.
+ *  - IsValidLocale accepts the five locales 98 added (LCID_INSTALLED as for that same-language locale, 042F/0C1A
+ *    as Russian 0419: the same code page) and refuses Serbian Latin 081A, which 98 SE does not know.
+ *  - EnumSystemLocalesA lists in 98 SE's order: 98's supported list (with 400A-500A, 042F, 0C1A, which 95's list
+ *    lacks although 95 knows 400A-500A; without 081A; 1404/3009/3409 are valid but not listed, as on 98); for
+ *    LCID_INSTALLED 95's own entries plus those of 98's that IsValidLocale reports installed.
+ *  - GetNumberFormatA, GetCurrencyFormatA, GetDateFormatA and GetTimeFormatA without a caller's format use these
+ *    values for the locales they change: numbers and currency are composed from them (98's negative and currency
+ *    patterns; 95 formats the digits), dates and times use 98's format strings and AM/PM designators with 95's
+ *    day and month names (the locales 98 added: the same-language locale's names).
+ *  Measured: the k98loc log of 98 SE for every one of these values and the formatted lines (a model of the number
+ *  and currency composition gives 98's 96 lines exactly). Reasoned: the buffer-too-small answer (0,
+ *  ERROR_INSUFFICIENT_BUFFER, nothing written), the user-override test, the installed rule for the new locales.
+ *  Not covered: locales the 98 SE run could not dump (its GetLocaleInfoA answered nothing for any locale after
+ *  Spanish 040C in the probe's order, nor 95's after Italian 0410 - the probe now dumps each locale in a child
+ *  process); LOCALE_FONTSIGNATURE differences (Chinese Hong Kong 0C04); the W functions MSLU serves (date, time,
+ *  number, currency, EnumSystemLocalesW) keep 95's data.
+ *  Windows 98/ME: none of this (Windows 95 tables only).
+ */
+
+#include "k95.h"
+#include "k95loctab.h"
+#include <string.h>
+
+#ifndef LOCALE_RETURN_NUMBER
+#define LOCALE_RETURN_NUMBER 0x20000000
+#endif
+#ifndef LOCALE_USE_CP_ACP
+#define LOCALE_USE_CP_ACP 0x40000000
+#endif
+#define K95LOC_FONTSIG 0x58
+#define K95LOC_NEGNUMBER 0x1010
+#define K95LOC_TIMEFORMAT 0x1003
+
+int WINAPI MultiByteToWideChar_new(UINT, DWORD, LPCSTR, int, LPWSTR, int);   /* Kernel32/widecharconv.c */
+int WINAPI WideCharToMultiByte_new(UINT, DWORD, LPCWSTR, int, LPSTR, int, LPCSTR, LPBOOL);
+
+/* the locale of the same language (and code page) Windows 95 has, for the locales only 98 SE has */
+static WORD donor(WORD id)
+{
+	switch (id)
+	{
+	case 0x1404: return 0x0404;
+	case 0x3009: case 0x3409: return 0x0409;
+	case 0x042f: case 0x0c1a: return 0x0419;
+	}
+	return id;
+}
+
+static BOOL in_list(const unsigned short* l, int n, WORD id)
+{
+	int i;
+	for (i = 0 ; i < n ; i++)
+		if (l[i] == id)
+			return TRUE;
+	return FALSE;
+}
+
+static BOOL is_added(WORD id)
+{
+	return in_list(k95loc_added, K95LOC_NADDED, id);
+}
+
+static BOOL is_removed(WORD id)
+{
+	return in_list(k95loc_removed, K95LOC_NREMOVED, id);
+}
+
+/* index of (id, type) in k95loc_vals, or -1 */
+static int val_find(WORD id, DWORD type)
+{
+	int lo = 0, hi = K95LOC_NVALS - 1;
+	DWORD key = ((DWORD) id << 16) | type;
+	if (type > 0xffff)
+		return -1;
+	while (lo <= hi)
+	{
+		int mid = (lo + hi) / 2;
+		DWORD k = ((DWORD) k95loc_vals[mid].lcid << 16) | k95loc_vals[mid].type;
+		if (k == key)
+			return mid;
+		if (k < key)
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return -1;
+}
+
+/* LOCALE_SYSTEM_DEFAULT / LOCALE_USER_DEFAULT as the LCID they stand for; 0 for an LCID with a sort id (95's) */
+static WORD loc_id(LCID lc)
+{
+	if (lc == LOCALE_SYSTEM_DEFAULT)
+		lc = GetSystemDefaultLCID();
+	else if (lc == LOCALE_USER_DEFAULT)
+		lc = GetUserDefaultLCID();
+	return HIWORD(lc) ? 0 : LOWORD(lc);
+}
+
+/* does the locale use any of KernelEx's values of these types? (otherwise 95 formats; for a locale only 98 has, with
+ * the same-language locale, which gives 98's answers for Chinese Macau 1404) */
+static BOOL uses(WORD id, const WORD* types, int n)
+{
+	int i;
+	if (!id)
+		return FALSE;
+	for (i = 0 ; i < n ; i++)
+		if (val_find(id, types[i]) >= 0)
+			return TRUE;
+	return FALSE;
+}
+
+/* the user changed this value of the user's locale (95 answers it from the registry): 95's answer stands */
+static BOOL user_changed(WORD id, DWORD type)
+{
+	char a[128], b[128];
+	int ra, rb;
+	if (id != LOWORD(GetUserDefaultLCID()) || is_added(id))
+		return FALSE;
+	ra = GetLocaleInfoA(id, type, a, sizeof(a));
+	rb = GetLocaleInfoA(id, type | LOCALE_NOUSEROVERRIDE, b, sizeof(b));
+	return ra && (ra != rb || memcmp(a, b, ra));
+}
+
+static UINT ansi_cp(WORD id);
+
+K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR lpLCData, int cchData))
+{
+	WORD id = loc_id(Locale);
+	DWORD type = LCType & ~(LOCALE_NOUSEROVERRIDE | LOCALE_USE_CP_ACP | LOCALE_RETURN_NUMBER);
+	const k95loc_val* v;
+	char conv[256];
+	const char* s;
+	int i, n, len;
+	if (!id)
+		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
+	if (is_added(id) && type == K95LOC_FONTSIG)
+		return GetLocaleInfoA(donor(id), LCType, lpLCData, cchData);
+	i = val_find(id, type);
+	if (i < 0 || (!(LCType & LOCALE_NOUSEROVERRIDE) && user_changed(id, type)))
+		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
+	v = &k95loc_vals[i];
+	if (cchData < 0 || (cchData && !lpLCData))
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+	if (LCType & LOCALE_RETURN_NUMBER)
+	{
+		/* only where 95 gives a number for this LCTYPE (its own locale of that language decides) */
+		DWORD num = 0, tmp;
+		int r = GetLocaleInfoA(donor(id), LCType, (LPSTR) &tmp, sizeof(tmp));
+		if (!r)
+			return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
+		for (s = v->s ; *s ; s++)
+			if (type == LOCALE_ILANGUAGE || type == LOCALE_IDEFAULTLANGUAGE)
+				num = num * 16 + (*s <= '9' ? *s - '0' : (*s | 0x20) - 'a' + 10);
+			else
+				num = num * 10 + (*s - '0');
+		if (!cchData)
+			return r;
+		if (cchData < r)
+		{
+			SetLastError(ERROR_INSUFFICIENT_BUFFER);
+			return 0;
+		}
+		memcpy(lpLCData, &num, sizeof(num) < (unsigned) r ? sizeof(num) : r);
+		return r;
+	}
+	s = v->s;
+	len = lstrlenA(s);
+	n = v->n;
+	if ((LCType & LOCALE_USE_CP_ACP) && *s)
+	{
+		UINT cp = ansi_cp(id);
+		WCHAR w[256];
+		if (cp && cp != GetACP() && MultiByteToWideChar_new(cp, 0, s, -1, w, 256))
+		{
+			int c = WideCharToMultiByte_new(CP_ACP, 0, w, -1, conv, sizeof(conv), NULL, NULL);
+			if (c)
+			{
+				n += c - 1 - len;
+				s = conv;
+				len = c - 1;
+			}
+		}
+	}
+	if (!cchData)
+		return n;
+	if (cchData < n)
+	{
+		SetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return 0;
+	}
+	memcpy(lpLCData, s, len);
+	memset(lpLCData + len, 0, n - len);
+	return n;
+}
+
+static int get_val(WORD id, DWORD type, DWORD flags, char* buf, int size)
+{
+	buf[0] = 0;
+	return k95_GetLocaleInfoA(id, type | (flags & LOCALE_NOUSEROVERRIDE), buf, size);
+}
+
+static UINT ansi_cp(WORD id)
+{
+	char b[16];
+	UINT cp = 0;
+	const char* p;
+	if (!get_val(id, LOCALE_IDEFAULTANSICODEPAGE, LOCALE_NOUSEROVERRIDE, b, sizeof(b)))
+		return 0;
+	for (p = b ; *p >= '0' && *p <= '9' ; p++)
+		cp = cp * 10 + (*p - '0');
+	return cp;
+}
+
+static int get_int(WORD id, DWORD type, DWORD flags)
+{
+	char b[16];
+	const char* p;
+	int r = 0;
+	get_val(id, type, flags, b, sizeof(b));
+	for (p = b ; *p >= '0' && *p <= '9' ; p++)
+		r = r * 10 + (*p - '0');
+	return r;
+}
+
+K95API("KERNEL32", BOOL, IsValidLocale, 8, (LCID Locale, DWORD dwFlags))
+{
+	if (!HIWORD(Locale) && (dwFlags == LCID_SUPPORTED || dwFlags == LCID_INSTALLED))
+	{
+		WORD id = LOWORD(Locale);
+		if (is_removed(id))
+			return FALSE;
+		if (is_added(id))
+			return dwFlags == LCID_SUPPORTED || IsValidLocale(donor(id), LCID_INSTALLED);
+	}
+	return IsValidLocale(Locale, dwFlags);
+}
+
+/* EnumSystemLocalesA: 95's list is collected first (under the process lock, no program code runs then) */
+#define K95_ESL_MAX 512
+
+static BOOL CALLBACK esl_collect(LPSTR s)
+{
+	k95_proc* p = k95_peek_proc();
+	DWORD v = 0;
+	if (!p || !p->esl_list || p->esl_n >= K95_ESL_MAX)
+		return TRUE;
+	for ( ; *s ; s++)
+		v = v * 16 + (*s <= '9' ? *s - '0' : (*s | 0x20) - 'a' + 10);
+	p->esl_list[p->esl_n++] = v;
+	return TRUE;
+}
+
+K95API("KERNEL32", BOOL, EnumSystemLocalesA, 8, (LOCALE_ENUMPROCA lpLocaleEnumProc, DWORD dwFlags))
+{
+	k95_proc* p = k95_get_proc();
+	DWORD* sys;
+	DWORD* out;
+	int n, m = 0, i, j;
+	BOOL ok;
+	char buf[12];
+	if (!p || !lpLocaleEnumProc || (dwFlags != LCID_INSTALLED && dwFlags != LCID_SUPPORTED))
+		return EnumSystemLocalesA(lpLocaleEnumProc, dwFlags);
+	sys = (DWORD*) HeapAlloc(GetProcessHeap(), 0, (2 * K95_ESL_MAX + K95LOC_NORDER) * sizeof(DWORD));
+	if (!sys)
+		return EnumSystemLocalesA(lpLocaleEnumProc, dwFlags);
+	out = sys + K95_ESL_MAX;
+	EnterCriticalSection(&p->cs);
+	p->esl_list = sys;
+	p->esl_n = 0;
+	ok = EnumSystemLocalesA(esl_collect, dwFlags);
+	n = p->esl_n;
+	p->esl_list = NULL;
+	LeaveCriticalSection(&p->cs);
+	if (!ok)
+	{
+		HeapFree(GetProcessHeap(), 0, sys);
+		return FALSE;
+	}
+	/* 98 SE's order: its list, then whatever else this system lists */
+	for (i = 0 ; i < K95LOC_NORDER ; i++)
+	{
+		WORD id = k95loc_order[i];
+		BOOL has = FALSE;
+		for (j = 0 ; j < n ; j++)
+			if (sys[j] == id)
+				has = TRUE;
+		if ((has || (in_list(k95loc_enumadded, K95LOC_NENUMADDED, id) && k95_IsValidLocale(id, dwFlags)))
+				&& !is_removed(id))
+			out[m++] = id;
+	}
+	for (j = 0 ; j < n ; j++)
+		if (!in_list(k95loc_order, K95LOC_NORDER, (WORD) sys[j]) && !is_removed((WORD) sys[j]) && m < K95_ESL_MAX)
+			out[m++] = sys[j];
+	for (i = 0 ; i < m ; i++)
+	{
+		wsprintfA(buf, "%08X", (unsigned) out[i]);
+		if (!lpLocaleEnumProc(buf))
+			break;
+	}
+	HeapFree(GetProcessHeap(), 0, sys);
+	return TRUE;
+}
+
+/* the result string r (with its zero) into the caller's buffer, as the format functions answer */
+static int put_result(const char* r, LPSTR dst, int cch)
+{
+	int n = lstrlenA(r) + 1;
+	if (cch < 0 || (cch && !dst))
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+	if (!cch)
+		return n;
+	if (cch < n)
+	{
+		SetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return 0;
+	}
+	memcpy(dst, r, n);
+	return n;
+}
+
+/* the digits of |value| as 95 formats them with these settings (0 and 95's error for a bad value) */
+static int digits(WORD id, LPCSTR value, DWORD flags, BOOL money, char* out, int size, BOOL* neg)
+{
+	NUMBERFMTA f;
+	char dec[8], th[8], grp[16];
+	*neg = value && *value == '-';
+	f.NumDigits = get_int(id, money ? LOCALE_ICURRDIGITS : LOCALE_IDIGITS, flags);
+	f.LeadingZero = get_int(id, LOCALE_ILZERO, flags);
+	get_val(id, money ? LOCALE_SMONGROUPING : LOCALE_SGROUPING, flags, grp, sizeof(grp));
+	f.Grouping = grp[0] >= '0' && grp[0] <= '9' ? grp[0] - '0' : 0;   /* 9x: one group size, 0-9 */
+	get_val(id, money ? LOCALE_SMONDECIMALSEP : LOCALE_SDECIMAL, flags, dec, sizeof(dec));
+	get_val(id, money ? LOCALE_SMONTHOUSANDSEP : LOCALE_STHOUSAND, flags, th, sizeof(th));
+	f.lpDecimalSep = dec;
+	f.lpThousandSep = th;
+	f.NegativeOrder = 1;
+	return GetNumberFormatA(donor(id), 0, *neg ? value + 1 : value, &f, out, size);
+}
+
+/* pattern: '#' the number, '$' the currency symbol */
+static void compose(const char* pat, const char* num, const char* sym, char* out, int size)
+{
+	int o = 0;
+	for ( ; *pat && o < size - 1 ; pat++)
+	{
+		const char* ins = *pat == '#' ? num : *pat == '$' ? sym : NULL;
+		if (!ins)
+			out[o++] = *pat;
+		else
+			for ( ; *ins && o < size - 1 ; ins++)
+				out[o++] = *ins;
+	}
+	out[o] = 0;
+}
+
+static const WORD num_types[] = { LOCALE_SDECIMAL, LOCALE_STHOUSAND, LOCALE_SGROUPING, LOCALE_IDIGITS, LOCALE_ILZERO,
+	K95LOC_NEGNUMBER };
+static const WORD cur_types[] = { LOCALE_SCURRENCY, LOCALE_SMONDECIMALSEP, LOCALE_SMONTHOUSANDSEP, LOCALE_SMONGROUPING,
+	LOCALE_ICURRDIGITS, LOCALE_ICURRENCY, LOCALE_INEGCURR, LOCALE_ILZERO };
+
+K95API("KERNEL32", int, GetNumberFormatA, 24, (LCID Locale, DWORD dwFlags, LPCSTR lpValue, CONST NUMBERFMTA* lpFormat,
+		LPSTR lpNumberStr, int cchNumber))
+{
+	static const char* const neg[5] = { "(#)", "-#", "- #", "#-", "# -" };
+	WORD id = loc_id(Locale);
+	char d[128], r[160];
+	BOOL isneg;
+	int o;
+	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, num_types, 6))
+		return GetNumberFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpNumberStr, cchNumber);
+	if (!digits(id, lpValue, dwFlags, FALSE, d, sizeof(d), &isneg))
+		return 0;
+	o = get_int(id, K95LOC_NEGNUMBER, dwFlags);
+	compose(isneg ? neg[o <= 4 ? o : 1] : "#", d, "", r, sizeof(r));
+	return put_result(r, lpNumberStr, cchNumber);
+}
+
+K95API("KERNEL32", int, GetCurrencyFormatA, 24, (LCID Locale, DWORD dwFlags, LPCSTR lpValue,
+		CONST CURRENCYFMTA* lpFormat, LPSTR lpCurrencyStr, int cchCurrency))
+{
+	static const char* const neg[16] = { "($#)", "-$#", "$-#", "$#-", "(#$)", "-#$", "#-$", "#$-", "-# $", "-$ #",
+		"# $-", "$ #-", "$ -#", "#- $", "($ #)", "(# $)" };
+	static const char* const pos[4] = { "$#", "#$", "$ #", "# $" };
+	WORD id = loc_id(Locale);
+	char d[128], sym[16], r[192];
+	BOOL isneg;
+	int o;
+	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, cur_types, 8))
+		return GetCurrencyFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpCurrencyStr,
+				cchCurrency);
+	if (!digits(id, lpValue, dwFlags, TRUE, d, sizeof(d), &isneg))
+		return 0;
+	get_val(id, LOCALE_SCURRENCY, dwFlags, sym, sizeof(sym));
+	o = get_int(id, isneg ? LOCALE_INEGCURR : LOCALE_ICURRENCY, dwFlags);
+	compose(isneg ? neg[o & 15] : pos[o & 3], d, sym, r, sizeof(r));
+	return put_result(r, lpCurrencyStr, cchCurrency);
+}
+
+static const WORD date_types[] = { LOCALE_SSHORTDATE, LOCALE_SLONGDATE };
+
+K95API("KERNEL32", int, GetDateFormatA, 24, (LCID Locale, DWORD dwFlags, CONST SYSTEMTIME* lpDate, LPCSTR lpFormat,
+		LPSTR lpDateStr, int cchDate))
+{
+	WORD id = loc_id(Locale);
+	char fmt[128];
+	DWORD kind = dwFlags & ~LOCALE_NOUSEROVERRIDE;
+	if (lpFormat || (kind != 0 && kind != DATE_SHORTDATE && kind != DATE_LONGDATE) || !uses(id, date_types, 2))
+		return GetDateFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpDate, lpFormat, lpDateStr, cchDate);
+	if (!get_val(id, kind == DATE_LONGDATE ? LOCALE_SLONGDATE : LOCALE_SSHORTDATE, dwFlags, fmt, sizeof(fmt)))
+		return GetDateFormatA(donor(id), dwFlags, lpDate, NULL, lpDateStr, cchDate);
+	return GetDateFormatA(donor(id), 0, lpDate, fmt, lpDateStr, cchDate);
+}
+
+static const WORD time_types[] = { K95LOC_TIMEFORMAT, LOCALE_S1159, LOCALE_S2359 };
+
+K95API("KERNEL32", int, GetTimeFormatA, 24, (LCID Locale, DWORD dwFlags, CONST SYSTEMTIME* lpTime, LPCSTR lpFormat,
+		LPSTR lpTimeStr, int cchTime))
+{
+	WORD id = loc_id(Locale);
+	char fmt[128], out[256], mark[32];
+	SYSTEMTIME now;
+	const char* f;
+	BOOL quoted = FALSE;
+	int o = 0;
+	if (!uses(id, time_types, 3) || (lpFormat && (dwFlags & TIME_NOTIMEMARKER)))
+		return GetTimeFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpTime, lpFormat, lpTimeStr, cchTime);
+	if (!lpTime)
+	{
+		GetLocalTime(&now);
+		lpTime = &now;
+	}
+	if (!lpFormat && !get_val(id, K95LOC_TIMEFORMAT, dwFlags, fmt, sizeof(fmt)))
+		return GetTimeFormatA(donor(id), dwFlags, lpTime, NULL, lpTimeStr, cchTime);
+	f = lpFormat ? lpFormat : fmt;
+	/* 98's AM/PM designator as a quoted literal in place of t / tt (95 would put in its own) */
+	get_val(id, lpTime->wHour < 12 ? LOCALE_S1159 : LOCALE_S2359, dwFlags, mark, sizeof(mark));
+	for ( ; *f && o < (int) sizeof(out) - 72 ; f++)
+	{
+		if (*f == '\'')
+			quoted = !quoted;
+		if (quoted || *f != 't' || (dwFlags & TIME_NOTIMEMARKER))
+		{
+			out[o++] = *f;
+			continue;
+		}
+		{
+			BOOL one = f[1] != 't';
+			const char* m;
+			while (f[1] == 't')
+				f++;
+			if (!mark[0])
+				continue;
+			out[o++] = '\'';
+			for (m = mark ; *m && (!one || m == mark) ; m++)
+			{
+				if (*m == '\'')
+					out[o++] = '\'';
+				out[o++] = *m;
+			}
+			out[o++] = '\'';
+		}
+	}
+	out[o] = 0;
+	return GetTimeFormatA(donor(id), dwFlags & ~LOCALE_NOUSEROVERRIDE, lpTime, out, lpTimeStr, cchTime);
+}

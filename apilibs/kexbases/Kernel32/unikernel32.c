@@ -22,6 +22,7 @@
 #define _WIN32_WINDOWS 0x0410
 #define ENABLE_FILEAPIS
 #include "common.h"
+#include "kexcoresdk.h"
 #include <tlhelp32.h>
 #include "_kernel32_apilist.h"
 #include "kexseh.h" /* clang port: real SEH frames for __try/__except */
@@ -316,11 +317,21 @@ DWORD WINAPI GetFullPathNameW_new(LPCWSTR lpFileNameW, DWORD nBufferLength, LPWS
 	return ret;
 }
 
+/* win95 port (LOCALES): on Windows 95 the locale values are KernelEx's (k95/k95_locale.c: Windows 98 SE's data) */
+extern "C" int WINAPI k95_GetLocaleInfoA(LCID, LCTYPE, LPSTR, int) __asm__("_k95_GetLocaleInfoA@16");
+
+static int get_locale_info_a(LCID Locale, LCTYPE LCType, LPSTR lpLCData, int cchData)
+{
+	if ((kexGetVersion() & 0x8000ffff) == 0x80000004)
+		return k95_GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
+	return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
+}
+
 static int GetCPFromLocale(LCID Locale)
 {
 	int cp;	
 	Locale = LOWORD(Locale);
-	if (GetLocaleInfoA(Locale, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, (LPSTR)&cp, sizeof(int)))
+	if (get_locale_info_a(Locale, LOCALE_IDEFAULTANSICODEPAGE | LOCALE_RETURN_NUMBER, (LPSTR)&cp, sizeof(int)))
 		return cp;
 	else
 		return CP_ACP;
@@ -339,7 +350,7 @@ int WINAPI GetLocaleInfoW_new(
 	char *buf;
 	
 	if ((LCType & LOCALE_RETURN_NUMBER) || (cchData == 0))
-		return GetLocaleInfoA(Locale, LCType, (LPSTR) lpLCData, cchData * 2);
+		return get_locale_info_a(Locale, LCType, (LPSTR) lpLCData, cchData * 2);
 	if (!lpLCData)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
@@ -347,7 +358,7 @@ int WINAPI GetLocaleInfoW_new(
 	}
 	buf = (char*) alloca(cchData * 2);
 	buf[0] = 0;
-	ret = GetLocaleInfoA(Locale, LCType, buf, cchData * 2);
+	ret = get_locale_info_a(Locale, LCType, buf, cchData * 2);
 	if (!ret)
 		return ret;
 	if (LCType & LOCALE_USE_CP_ACP)

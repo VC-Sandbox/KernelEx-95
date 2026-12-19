@@ -58,6 +58,8 @@ typedef struct
 	HANDLE stes_keeper;                                                       /* its idle-reset thread */
 	DWORD* ecp_list;                                                          /* EnumSystemCodePagesA: the */
 	int ecp_n;                                                                /* system's list being collected */
+	DWORD* esl_list;                                                          /* EnumSystemLocalesA: the same */
+	int esl_n;
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
