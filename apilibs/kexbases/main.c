@@ -83,11 +83,16 @@ BOOL APIENTRY DllMain(HINSTANCE instance, DWORD reason, BOOL load_static)
 			if (!init_once())
 				return FALSE;
 		}
+		if (k95_is_win95())
+			k95_dirnul_attach();   /* win95 port: WININIT.INI DIRNUL lines already there (k95/k95_dirnul.c) */
 		break;
 	case DLL_PROCESS_DETACH:
 //		kexDebugPrint("KernelEx Base Shared library signing off!\n");
 		if (k95_is_win95())
+		{
 			k95_ww_detach();   /* win95 port: write-watch page locks back to the VxD (k95/k95_kernel32.c) */
+			k95_dirnul_detach();   /* win95 port: DIRNUL lines this program added (k95/k95_dirnul.c) */
+		}
 		break;
 	}
 	return TRUE;

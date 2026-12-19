@@ -1159,8 +1159,19 @@ Two Windows 95 limits the setup works around or lives with (both measured):
   `UpdateDLL.nsh` registers it at the next boot through RunOnce; on 95 the value is named after the file only
   (`Register sheet.dll`), on 98 it keeps the stock name (`Register C:\WINDOWS\KernelEx\sheet.dll`).
 - **Folders removed at reboot.** NSIS removes an in-use folder with a `DIRNUL=` line in WININIT.INI. Windows 95's
-  WININIT deletes every file but not the folder, so after uninstalling on 95 an empty `C:\WINDOWS\KernelEx`
-  folder remains (98 removes it). Any NSIS uninstaller, the stock 4.5.2 one included, behaves the same there.
+  WININIT deletes every file but not the folder (measured); 98's removes the folder. WININIT runs in real mode
+  before Windows, so it is not patched. For DIRNUL lines that KernelEx programs write, KernelEx-95 does what 98's
+  WININIT does (inventory DIRNUL): kexbases notes the WININIT.INI DIRNUL lines that were not there when a KernelEx
+  program started and are there when it ends (`apilibs/kexbases/k95/k95_dirnul.c`, kept as
+  HKLM\Software\KernelEx\Dirnul95 with their order), and at the next start KernelEx.dll, in MPREXE before the shell
+  starts, removes those folders after WININIT has deleted their files (`core/dirnul95.cpp`, RemoveDirectoryA: empty
+  folders only - reasoned) and deletes the records. Lines written by programs KernelEx does not run stay as 95
+  leaves them. Not covered: KernelEx's own uninstaller (KernelEx is gone at the next start, so an empty
+  `C:\WINDOWS\KernelEx` still remains on 95 after uninstalling - no record is made once HKLM\Software\KernelEx is
+  gone), a program ended with TerminateProcess, and a line a 95 program writes while a KernelEx program runs (taken
+  as the KernelEx program's). Not measured yet: `verify/k98dirn.c` (setup, restart, report) shows what 98's WININIT
+  does with non-empty, nested, read-only, long-named and short-named folders; this build follows the reasoned rules
+  above until it has run on 98 SE and 95.
 
 The setup is made with NSIS 2.51, like the stock one with NSIS 2 (NSIS 3 stubs do not run on Windows 95).
 `tools/build-makensis251.sh` builds makensis on Linux from the NSIS 2.51 source and uses the official stubs and
