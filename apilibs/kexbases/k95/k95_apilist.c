@@ -147,6 +147,8 @@ extern "C" void k95sym_GetMonitorInfoA(void) __asm__("_GetMonitorInfoA@8");
 extern "C" void k95sym_GetParent(void) __asm__("_k95_GetParent@4");
 UNIMPL_FUNC(USER32_GetProcessDefaultLayout, 0x01); /* as on Windows 98 */
 extern "C" void k95sym_GetScrollBarInfo(void) __asm__("_k95_GetScrollBarInfo@12");
+extern "C" void k95sym_GetSysColor(void) __asm__("_k95_GetSysColor@4");
+extern "C" void k95sym_GetSysColorBrush(void) __asm__("_k95_GetSysColorBrush@4");
 extern "C" void k95sym_GetTitleBarInfo(void) __asm__("_k95_GetTitleBarInfo@8");
 extern "C" void k95sym_GetWindowInfo(void) __asm__("_GetWindowInfo@8");
 extern "C" void k95sym_GetWindowModuleFileNameA(void) __asm__("_GetWindowModuleFileNameA@12");
@@ -171,6 +173,7 @@ UNIMPL_FUNC(USER32_SendIMEMessageExW, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SendInput(void) __asm__("_SendInput@12");
 extern "C" void k95sym_SetMenuInfo(void) __asm__("_k95_SetMenuInfo@8");
 UNIMPL_FUNC(USER32_SetProcessDefaultLayout, 0x01); /* as on Windows 98 */
+extern "C" void k95sym_SetSysColors(void) __asm__("_k95_SetSysColors@12");
 extern "C" void k95sym_SetWinEventHook(void) __asm__("_SetWinEventHook@28");
 extern "C" void k95sym_TrackMouseEvent(void) __asm__("_TrackMouseEvent@4");
 extern "C" void k95sym_UnhookWinEvent(void) __asm__("_UnhookWinEvent@4");
@@ -214,6 +217,8 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("GetParent", k95sym_GetParent),
 	DECL_API("GetProcessDefaultLayout", USER32_GetProcessDefaultLayout_stub),
 	DECL_API("GetScrollBarInfo", k95sym_GetScrollBarInfo),
+	DECL_API("GetSysColor", k95sym_GetSysColor),
+	DECL_API("GetSysColorBrush", k95sym_GetSysColorBrush),
 	DECL_API("GetTitleBarInfo", k95sym_GetTitleBarInfo),
 	DECL_API("GetWindowInfo", k95sym_GetWindowInfo),
 	DECL_API("GetWindowModuleFileNameA", k95sym_GetWindowModuleFileNameA),
@@ -238,6 +243,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("SendInput", k95sym_SendInput),
 	DECL_API("SetMenuInfo", k95sym_SetMenuInfo),
 	DECL_API("SetProcessDefaultLayout", USER32_SetProcessDefaultLayout_stub),
+	DECL_API("SetSysColors", k95sym_SetSysColors),
 	DECL_API("SetWinEventHook", k95sym_SetWinEventHook),
 	DECL_API("TrackMouseEvent", k95sym_TrackMouseEvent),
 	DECL_API("UnhookWinEvent", k95sym_UnhookWinEvent),
@@ -249,7 +255,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffooffofffooooofffffffffffoffffffffffffffffffffffffffffffffff";
+static const char k95_user32_kinds[] = "fffffooffofffooooofffffffffffoffooffffffffffffffffffffffffoffffffff";
 
 extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 extern "C" void k95sym_CreateBrushIndirect(void) __asm__("_k95_CreateBrushIndirect@4");
@@ -1946,9 +1952,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[894];
-apilib_named_api k95_kept_apis[894];
-extern "C" const int k95_kept_apis_size = 894;
+extern "C" apilib_named_api k95_kept_apis[897];
+apilib_named_api k95_kept_apis[897];
+extern "C" const int k95_kept_apis_size = 897;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2026,6 +2032,8 @@ extern "C" const int k95_kept_apis_size = 894;
  *   USER32.GetMouseMovePoints: left out (no argument count)
  *   USER32.GetParent: k95/*.c
  *   USER32.GetScrollBarInfo: k95/*.c
+ *   USER32.GetSysColor: k95/*.c
+ *   USER32.GetSysColorBrush: k95/*.c
  *   USER32.GetTitleBarInfo: k95/*.c
  *   USER32.GetWindowInfo: k95imp.c
  *   USER32.GetWindowModuleFileNameA: k95imp.c
@@ -2042,6 +2050,7 @@ extern "C" const int k95_kept_apis_size = 894;
  *   USER32.RegisterDeviceNotificationA: k95/*.c
  *   USER32.SendInput: k95imp.c
  *   USER32.SetMenuInfo: k95/*.c
+ *   USER32.SetSysColors: k95/*.c
  *   USER32.SetWinEventHook: k95imp.c
  *   USER32.TrackMouseEvent: k95imp.c
  *   USER32.UnhookWinEvent: k95imp.c

@@ -596,6 +596,30 @@ the W functions MSLU serves (RegDeleteValueW, RegQueryInfoKeyW, RegSetValueW, Re
 RegQueryMultipleValuesW) are not covered; a string default that such a program writes later leaves the named value,
 which still wins.
 
+**System colours 26-28 and the 98 effect settings** (`apilibs/kexbases/k95/k95_syscolor.c`, inventory GRADCAP).
+Windows 98 added COLOR_HOTLIGHT (26), COLOR_GRADIENTACTIVECAPTION (27) and COLOR_GRADIENTINACTIVECAPTION (28), and
+the SystemParametersInfo pairs 0x1000-0x1009 and 0x100C-0x100F (active window tracking and its z-order, menu and
+combo box animation, smooth list boxes, gradient captions, hot tracking) and 0x2000-0x2003 (foreground lock and
+active window tracking timeouts). Windows 95's colour table ends at 25 and its SystemParametersInfo fails these
+actions. For KernelEx programs on 95: GetSysColor, GetSysColorBrush and SetSysColors answer 26-28 (SetSysColors sets
+them until the next start, as 98's does; otherwise HKCU\Control Panel\Colors `HotTrackingColor`,
+`GradientActiveTitle`, `GradientInactiveTitle` - the names 98's DESK.CPL writes -, otherwise 98's "Windows Standard"
+colours 0,0,128 / 16,132,208 / 181,181,181); SystemParametersInfoA answers the actions from HKCU\Control
+Panel\Desktop `UserPreferencemask` (the documented effect bits), `ForegroundLockTimeout` and `ActiveWndTrkTimeout`,
+otherwise 98's defaults (every effect on except active window tracking and its z-order; 200000 ms; 0 ms); a SET
+lasts until the next start, with SPIF_UPDATEINIFILE it is saved, with SPIF_SENDCHANGE WM_SETTINGCHANGE is broadcast.
+All of this is reasoned (98's defaults, the registry names, error codes for a NULL pointer: ERROR_INVALID_PARAMETER),
+not measured: `verify/k98capt.c` prints GetSysColor/GetSysColorBrush 0-31, every SPI_GET of 0x1000-0x101F and
+0x2000-0x2005, SET/GET round trips, SetSysColors of 26-28, DrawCaption pixels and the probe's own title bar - run it
+on 98 SE and 95 and diff. Not changed, and still different: Windows 95 itself draws solid title bars, does not
+animate menus or combo boxes and does not lock the foreground, for every program - that drawing happens inside
+16-bit USER (non-client painting, DefDlgProc, menus), and doing it for KernelEx programs' windows only would mean
+patching USER.EXE's caption painting with a per-window test, or repainting captions after USER from 32-bit code,
+which misses dialogs (DefDlgProc calls USER's DefWindowProc directly). DrawCaption(DC_GRADIENT) also stays 95's
+(solid): the `[draw]` lines record 98's exact pixels for a later version. 0x100A/0x100B (menu underlines) are left to
+95 until the probe shows whether 98 SE knows them. SystemParametersInfoW goes through MSLU (`kexbasen`), which may
+call 95's SystemParametersInfoA directly; the `[spi] 1008 W` line shows it.
+
 **DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (no Still
 Image service on 95: StiCreateInstance gives no object and STIERR_UNSUPPORTED; enough for programs that only import it,
 such as Picasa 3's setup plug-in, whose failed load made the setup say the user may not install), SENSAPI,
