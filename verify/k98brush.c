@@ -24,10 +24,16 @@
  *  area: offset 20,20); then [invalid2] (ExtFloodFill fill types, the CreateBrushIndirect(NULL) brush drawn,
  *  FillRect with NULL / bad rectangles), [dib8brush] (the large pattern's 8x8 corner as DDB, packed DIB and DIB
  *  section brushes on the 8-bit target), [diag] (the DC answers the old 8-bit expectation code relied on) and
- *  [invalid3] (what a new CreateCompatibleBitmap holds: [invalid] 31 fills from 1,1 of one).
+ *  [invalid3] (what a new CreateCompatibleBitmap holds: [invalid] 31 fills from 1,1 of one). Then [small2]
+ *  (8x7, 7x8, 7x9, 9x7, 9x9, 7x7: is "a side below 8 fills white" the rule?), [dib8ddb] (the 8x8 DDB through
+ *  GetDIBits at 32..1 bits as packed DIB brushes on the 8-bit target: which gives 98's "dib8 ddb32 8x8" sums),
+ *  [path] (FillPath, StrokeAndFillPath, SelectClipPath + PatBlt), [emf]/[wmf] (FillRect, PatBlt, Rectangle,
+ *  FillRgn recorded into an enhanced and a Windows metafile: the brush records - whole bitmap or 8x8 corner - and
+ *  the played-back pixels) and, only with a printer name as second argument, [printer] (one page per brush printed
+ *  into K98PRN.PRN beside the log: size and checksum; needs the same driver on both systems).
  *  FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
- *  Usage: k98brush [log]       (default C:\K98BRUSH.LOG)
+ *  Usage: k98brush [log [printer]]       (default C:\K98BRUSH.LOG; [printer] only with a printer name)
  *  Build (no SSE, Windows 4.0):
  *    i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98brush.exe k98brush.c -lgdi32
  *  tools/k95brushtest.c builds it around KernelEx-95's functions for a run under wine.
@@ -491,6 +497,7 @@ static const POINT twosq[8] = { { 40, 40 }, { 380, 40 }, { 380, 300 }, { 40, 300
 static const INT twocnt[2] = { 4, 4 };
 
 #define NOPS 38
+#define NOPS2 44      /* [path] ops 38..43 (logged last) */
 
 /* frame for the flood fills: a light grey square with a black frame */
 static void flood_setup(HDC dc)
@@ -519,6 +526,11 @@ static const char* do_op(int i, HDC dc, HBRUSH br, BYTE* f, POINT* org, int* ret
 		"FillRgn ellipse", "FillRgn rect clip", "PaintRgn ellipse", "FillRgn vporg 30,20", "ExtFloodFill border",
 		"ExtFloodFill surface", "FloodFill", "Rectangle aniso x2", "FillRect other brush selected",
 		"Rectangle dashpen transparent", "Rectangle blackpen R2_XORPEN" };
+	/* ops after NOPS: [path] only (the loops above stop at NOPS, so the older lines keep their places) */
+	static const char* const names2[NOPS2 - NOPS] = {
+		"FillPath rectangle", "FillPath ellipse", "StrokeAndFillPath rect blackpen", "FillPath polygon winding",
+		"SelectClipPath + PatBlt PATCOPY", "FillPath aniso x2" };
+	const char* nm = i < NOPS ? names[i] : names2[i - NOPS];
 	RECT r;
 	HRGN rg;
 	HPEN pen = NULL;
@@ -529,7 +541,7 @@ static const char* do_op(int i, HDC dc, HBRUSH br, BYTE* f, POINT* org, int* ret
 	{
 		if (i >= 31 && i <= 33)
 			flood_setup(dc);
-		return names[i];
+		return nm;
 	}
 	sd = SaveDC(dc);
 	SelectObject(dc, br);
@@ -581,11 +593,21 @@ static const char* do_op(int i, HDC dc, HBRUSH br, BYTE* f, POINT* org, int* ret
 		*ret = Rectangle(dc, 50, 40, 750, 560); break;
 	case 37: *f = 0x5A; SelectObject(dc, GetStockObject(BLACK_PEN)); SetROP2(dc, R2_XORPEN);
 		*ret = Rectangle(dc, 50, 40, 750, 560); break;
+	/* [path]: the shape is drawn into a path (nothing drawn), then the path filled with the selected brush */
+	case 38: BeginPath(dc); Rectangle(dc, 50, 40, 750, 560); EndPath(dc); *ret = FillPath(dc); break;
+	case 39: BeginPath(dc); Ellipse(dc, 50, 40, 750, 560); EndPath(dc); *ret = FillPath(dc); break;
+	case 40: SelectObject(dc, GetStockObject(BLACK_PEN)); BeginPath(dc); Rectangle(dc, 50, 40, 750, 560); EndPath(dc);
+		*ret = StrokeAndFillPath(dc); break;
+	case 41: SetPolyFillMode(dc, WINDING); BeginPath(dc); Polygon(dc, star, 5); EndPath(dc); *ret = FillPath(dc); break;
+	case 42: BeginPath(dc); Ellipse(dc, 50, 40, 750, 560); EndPath(dc); SelectClipPath(dc, RGN_COPY);
+		*ret = PatBlt(dc, 20, 30, 700, 500, PATCOPY); break;
+	case 43: SetMapMode(dc, MM_ANISOTROPIC); SetWindowExtEx(dc, 1, 1, NULL); SetViewportExtEx(dc, 2, 2, NULL);
+		BeginPath(dc); Rectangle(dc, 10, 10, 300, 200); EndPath(dc); *ret = FillPath(dc); break;
 	}
 	RestoreDC(dc, sd);
 	if (pen)
 		DeleteObject(pen);
-	return names[i];
+	return nm;
 }
 
 /* one op on target t with brush b and with a solid brush; a log line */
@@ -1389,6 +1411,371 @@ static void sec_diag(void)
 	target_free(&t);
 }
 
+/********************************* round 9 additions (logged after [invalid3]) *********************************/
+
+/* [small2] the sizes between "a side below 8" (white on 98) and 8x8 (tiled) that were not measured: is the rule
+ * really "either side < 8"? (KernelEx-95 leaves such patterns to 95's own brush) */
+static void sec_small2(void)
+{
+	static const int sz[][2] = { { 8, 7 }, { 7, 8 }, { 7, 9 }, { 9, 7 }, { 9, 9 }, { 7, 7 } };
+	static const struct { int kind, bpp; } kinds[] = { { K_DIBSEC, 32 }, { K_DDB, 32 }, { K_PACKED, 32 } };
+	static const int ops[] = { 0, 7, 14 };
+	target t;
+	unsigned k, i, j;
+	LOG("[small2] patterns of 8x7 to 9x9 pixels: FillRect, PatBlt, Rectangle (32-bit DIB target)\n");
+	if (!target_new(&t, T_DIB32))
+		return;
+	for (k = 0 ; k < sizeof(kinds) / sizeof(kinds[0]) ; k++)
+		for (i = 0 ; i < sizeof(sz) / sizeof(sz[0]) ; i++)
+		{
+			pbrush b;
+			char nm[40];
+			make_brush(&b, kinds[k].kind, sz[i][0], sz[i][1], kinds[k].bpp);
+			sprintf(nm, "%s/%d %dx%d", kind_name[kinds[k].kind], kinds[k].bpp, sz[i][0], sz[i][1]);
+			LOG(" %-26s brush %s err %lu %s\n", nm, b.br ? "ok" : "NULL", b.err, b.got);
+			if (b.br)
+				for (j = 0 ; j < sizeof(ops) / sizeof(ops[0]) ; j++)
+					run_op(&t, &b, "", ops[j]);
+			free_brush(&b);
+		}
+	target_free(&t);
+}
+
+/* a brush of an 8x8 32-bit DDB of the pattern, made from what GetDIBits answers for it at bpp bits (a packed DIB
+ * with GetDIBits' colour table) */
+static void make_brush_dibits(pbrush* b, int bpp)
+{
+	HDC scr = GetDC(NULL), s;
+	DWORD size;
+	BITMAPINFO* pk = make_packed(8, 8, 32, FALSE, DIB_RGB_COLORS, &size);
+	HBITMAP bm = CreateCompatibleBitmap(scr, 8, 8);
+	struct { BITMAPINFOHEADER h; RGBQUAD c[256]; } bi;
+	BYTE bits[8 * 8 * 4];
+	int ncol = bpp <= 8 ? 1 << bpp : 0;
+	BYTE* p;
+	HGDIOBJ o;
+	ZeroMemory(b, sizeof(*b));
+	b->w = b->h = 8;
+	dib_new(&b->tile, 8, 8);
+	SetDIBits(scr, bm, 0, 8, (BYTE*) pk + (size - stride(8, 32) * 8), pk, DIB_RGB_COLORS);
+	s = CreateCompatibleDC(scr);
+	o = SelectObject(s, bm);
+	BitBlt(b->tile.dc, 0, 0, 8, 8, s, 0, 0, SRCCOPY);
+	SelectObject(s, o);
+	DeleteDC(s);
+	GdiFlush();
+	ZeroMemory(&bi, sizeof(bi));
+	ZeroMemory(bits, sizeof(bits));
+	bi.h.biSize = sizeof(BITMAPINFOHEADER);
+	bi.h.biWidth = 8;
+	bi.h.biHeight = 8;
+	bi.h.biPlanes = 1;
+	bi.h.biBitCount = (WORD) bpp;
+	GetDIBits(scr, bm, 0, 8, bits, (BITMAPINFO*) &bi, DIB_RGB_COLORS);
+	bi.h.biClrUsed = 0;
+	bi.h.biClrImportant = 0;
+	bi.h.biCompression = BI_RGB;
+	bi.h.biSizeImage = 0;
+	p = (BYTE*) calloc(1, sizeof(BITMAPINFOHEADER) + ncol * 4 + sizeof(bits));
+	memcpy(p, &bi.h, sizeof(BITMAPINFOHEADER));
+	memcpy(p + sizeof(BITMAPINFOHEADER), bi.c, ncol * 4);
+	memcpy(p + sizeof(BITMAPINFOHEADER) + ncol * 4, bits, stride(8, bpp) * 8);
+	SetLastError(0);
+	b->br = CreateDIBPatternBrushPt(p, DIB_RGB_COLORS);
+	b->err = GetLastError();
+	free(p);
+	free(pk);
+	DeleteObject(bm);
+	ReleaseDC(NULL, scr);
+}
+
+/* [dib8ddb] "dib8 ddb32 8x8" (Rectangle blackpen / Ellipse nullpen on the 8-bit DIB target): 98 drew sums 87a42156
+ * / 8a0f9676 with the brush of an 8x8 32-bit DDB, 95's own brush other colours, and 98's packed / DIB-section
+ * brushes of the same pixels other sums again. Which construction gives 98's DDB colours on 95? The same 8x8 DDB as
+ * packed DIBs at what GetDIBits answers for 32, 24, 16, 8, 4 and 1 bits, and as a 16-bit (5-5-5) packed DIB of the
+ * pattern. A line whose sum equals 98's "dib8 ddb32 8x8" sum names the construction KernelEx-95 could use. */
+static void sec_dib8ddb(void)
+{
+	static const int bpps[] = { 32, 24, 16, 8, 4, 1 };
+	static const int ops[] = { 15, 20 };
+	target t;
+	unsigned k, i;
+	LOG("[dib8ddb] the 8x8 DDB pattern through GetDIBits as packed DIB brushes, 8-bit DIB target\n");
+	if (!target_new(&t, T_DIB8))
+		return;
+	for (k = 0 ; k < sizeof(bpps) / sizeof(bpps[0]) + 1 ; k++)
+	{
+		pbrush b;
+		char nm[32];
+		if (k < sizeof(bpps) / sizeof(bpps[0]))
+		{
+			make_brush_dibits(&b, bpps[k]);
+			sprintf(nm, "getdibits%d", bpps[k]);
+		}
+		else
+		{
+			make_brush(&b, K_PACKED, 8, 8, 16);
+			strcpy(nm, "packed16 8x8");
+		}
+		if (!b.br)
+			LOG("  %s: no brush (err %lu)\n", nm, b.err);
+		else
+			for (i = 0 ; i < sizeof(ops) / sizeof(ops[0]) ; i++)
+				run_op(&t, &b, nm, ops[i]);
+		free_brush(&b);
+	}
+	target_free(&t);
+}
+
+/* the brushes of [path], [emf], [wmf] and [printer] */
+static const struct { int kind, bpp, w, h; const char* name; } g_brs[] = {
+	{ K_DIBSEC, 32, 753, 489, "dibsec753" }, { K_DDB, 32, 64, 64, "ddb64" }, { K_PACKED, 8, 128, 96, "packed8" },
+	{ K_MONO, 1, 16, 16, "mono16" }, { K_DDB, 32, 8, 8, "ddb8x8" } };
+#define NBRS (sizeof(g_brs) / sizeof(g_brs[0]))
+
+/* [path] fills of a path (BeginPath/EndPath) with the pattern brush selected: 98 fills them with 16-bit GDI's
+ * brush, like the shapes (8x8), or with the whole pattern? */
+static void sec_path(void)
+{
+	target t;
+	unsigned k;
+	int i;
+	LOG("[path] FillPath / StrokeAndFillPath / SelectClipPath with the brush selected (32-bit DIB target)\n");
+	if (!target_new(&t, T_DIB32))
+		return;
+	for (k = 0 ; k < NBRS ; k++)
+	{
+		pbrush b;
+		make_brush(&b, g_brs[k].kind, g_brs[k].w, g_brs[k].h, g_brs[k].bpp);
+		if (!b.br)
+			LOG("  %s: no brush\n", g_brs[k].name);
+		else
+			for (i = NOPS ; i < NOPS2 ; i++)
+				run_op(&t, &b, g_brs[k].name, i);
+		free_brush(&b);
+	}
+	target_free(&t);
+}
+
+static DWORD bytes_sum(const BYTE* p, DWORD n)
+{
+	DWORD s = 0;
+	while (n--)
+		s = s * 31 + *p++;
+	return s;
+}
+
+/* the record types of an enhanced metafile; brush records with their bitmap */
+static int CALLBACK emf_rec(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, int n, LPARAM lp)
+{
+	char* s = (char*) lp;
+	size_t l = strlen(s);
+	(void) dc; (void) ht; (void) n;
+	if (l > 900)
+		return 1;
+	if (r->iType == EMR_CREATEDIBPATTERNBRUSHPT || r->iType == EMR_CREATEMONOBRUSH)
+	{
+		/* EMRCREATEDIBPATTERNBRUSHPT and EMRCREATEMONOBRUSH have the same fields */
+		const EMRCREATEDIBPATTERNBRUSHPT* e = (const EMRCREATEDIBPATTERNBRUSHPT*) r;
+		const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) ((const BYTE*) r + e->offBmi);
+		sprintf(s + l, " %s(usage %lu, %ldx%ld/%u comp %lu, bmi %lu, bits %lu sum %08lx)",
+			r->iType == EMR_CREATEMONOBRUSH ? "mono" : "dibpt", e->iUsage, bh->biWidth, bh->biHeight, bh->biBitCount,
+			bh->biCompression, e->cbBmi, e->cbBits, bytes_sum((const BYTE*) r + e->offBits, e->cbBits));
+	}
+	else if (r->iType == EMR_CREATEBRUSHINDIRECT)
+	{
+		const EMRCREATEBRUSHINDIRECT* e = (const EMRCREATEBRUSHINDIRECT*) r;
+		sprintf(s + l, " brushind(style %u color %06lx hatch %lu)", e->lb.lbStyle, e->lb.lbColor, (DWORD) e->lb.lbHatch);
+	}
+	else
+		sprintf(s + l, " %lu", r->iType);
+	return 1;
+}
+
+/* the record functions of a Windows metafile; brush records with their bitmap */
+static void wmf_recs(HMETAFILE h, char* s)
+{
+	UINT n = GetMetaFileBitsEx(h, 0, NULL), off;
+	BYTE* p;
+	s[0] = 0;
+	if (!n || !(p = (BYTE*) malloc(n)))
+		return;
+	GetMetaFileBitsEx(h, n, p);
+	sprintf(s, "size %u:", n);
+	for (off = ((METAHEADER*) p)->mtHeaderSize * 2 ; off + 6 <= n && strlen(s) < 900 ; )
+	{
+		DWORD sz = *(DWORD*) (p + off) * 2;
+		WORD fn = *(WORD*) (p + off + 4);
+		size_t l = strlen(s);
+		if (sz < 6 || off + sz > n)
+		{
+			strcat(s, " bad record");
+			break;
+		}
+		if (fn == 0x0142 && sz >= 10 + sizeof(BITMAPINFOHEADER))     /* META_DIBCREATEPATTERNBRUSH */
+		{
+			const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) (p + off + 10);
+			sprintf(s + l, " dibpattern(style %u usage %u, %ldx%ld/%u, record %lu sum %08lx)", *(WORD*) (p + off + 6),
+				*(WORD*) (p + off + 8), bh->biWidth, bh->biHeight, bh->biBitCount, sz, bytes_sum(p + off + 10, sz - 10));
+		}
+		else if (fn == 0x01F9)                                           /* META_CREATEPATTERNBRUSH */
+			sprintf(s + l, " pattern(record %lu sum %08lx)", sz, bytes_sum(p + off + 6, sz - 6));
+		else if (fn == 0x02FC && sz >= 14)                                /* META_CREATEBRUSHINDIRECT */
+			sprintf(s + l, " brushind(style %u color %06lx)", *(WORD*) (p + off + 6), *(DWORD*) (p + off + 8));
+		else
+			sprintf(s + l, " %03x", fn);
+		if (fn == 0)
+			break;
+		off += sz;
+	}
+	free(p);
+}
+
+/* [emf] / [wmf] a FillRect, PatBlt, Rectangle and FillRgn with the brush recorded into an enhanced metafile (with
+ * the screen as reference DC) and a Windows metafile: the records the brush became (whole bitmap or 8x8 corner?)
+ * and what playing the metafile back into the 32-bit DIB target draws */
+static void sec_meta(void)
+{
+	static const int ops[] = { 0, 7, 15, 27 };
+	target t;
+	unsigned k, i;
+	HDC scr = GetDC(NULL);
+	RECT fr, rc = { 0, 0, TW, TH };
+	char* s = (char*) malloc(1024);
+	char cl[128];
+	fr.left = fr.top = 0;
+	fr.right = MulDiv(TW, GetDeviceCaps(scr, HORZSIZE) * 100, GetDeviceCaps(scr, HORZRES));
+	fr.bottom = MulDiv(TH, GetDeviceCaps(scr, VERTSIZE) * 100, GetDeviceCaps(scr, VERTRES));
+	LOG("[emf] [wmf] calls recorded into metafiles, then played back into the 32-bit DIB target\n");
+	if (!s || !target_new(&t, T_DIB32))
+		return;
+	for (k = 0 ; k < NBRS ; k++)
+	{
+		pbrush b;
+		make_brush(&b, g_brs[k].kind, g_brs[k].w, g_brs[k].h, g_brs[k].bpp);
+		if (!b.br)
+		{
+			LOG("  %s: no brush\n", g_brs[k].name);
+			continue;
+		}
+		for (i = 0 ; i < sizeof(ops) / sizeof(ops[0]) ; i++)
+		{
+			BYTE f;
+			POINT org;
+			int ret = -7, pr;
+			const char* nm;
+			HDC m = CreateEnhMetaFileA(scr, NULL, &fr, NULL);
+			HENHMETAFILE he;
+			HMETAFILE hw;
+			if (!m)
+			{
+				LOG("  emf %s: CreateEnhMetaFile failed (%lu)\n", g_brs[k].name, GetLastError());
+				break;
+			}
+			nm = do_op(ops[i], m, b.br, &f, &org, &ret, TRUE);
+			do_op(ops[i], m, b.br, &f, &org, &ret, FALSE);
+			he = CloseEnhMetaFile(m);
+			s[0] = 0;
+			EnumEnhMetaFile(NULL, he, emf_rec, s, NULL);
+			BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+			read_dc(t.dc, &g_pre);
+			pr = PlayEnhMetaFile(t.dc, he, &rc);
+			read_dc(t.dc, &g_out);
+			expect(&b, f, 0, 0, T_DIB32);
+			classify(cl, &g_exp, &g_exp8);
+			LOG("  emf %-10s %-20s ret %s records%s\n", g_brs[k].name, nm, ret ? "nonzero" : "0", s);
+			LOG("  emf %-10s %-20s play %d %s\n", g_brs[k].name, nm, pr, cl);
+			DeleteEnhMetaFile(he);
+			/* Windows metafile */
+			m = CreateMetaFileA(NULL);
+			if (!m)
+			{
+				LOG("  wmf %s: CreateMetaFile failed (%lu)\n", g_brs[k].name, GetLastError());
+				break;
+			}
+			ret = -7;
+			do_op(ops[i], m, b.br, &f, &org, &ret, FALSE);
+			hw = CloseMetaFile(m);
+			wmf_recs(hw, s);
+			BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+			read_dc(t.dc, &g_pre);
+			pr = PlayMetaFile(t.dc, hw);
+			read_dc(t.dc, &g_out);
+			classify(cl, &g_exp, &g_exp8);
+			LOG("  wmf %-10s %-20s ret %s records %s\n", g_brs[k].name, nm, ret ? "nonzero" : "0", s);
+			LOG("  wmf %-10s %-20s play %d %s\n", g_brs[k].name, nm, pr, cl);
+			DeleteMetaFile(hw);
+		}
+		free_brush(&b);
+	}
+	target_free(&t);
+	free(s);
+	ReleaseDC(NULL, scr);
+}
+
+/* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
+ * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
+ * the file's size and checksum. Equal files need the same driver on both systems. */
+static void sec_printer(const char* printer)
+{
+	HDC dc;
+	DOCINFOA di;
+	char out[MAX_PATH], *e;
+	unsigned k;
+	HANDLE fh;
+	strcpy(out, g_log);
+	e = strrchr(out, '\\');
+	strcpy(e ? e + 1 : out, "K98PRN.PRN");
+	LOG("[printer] \"%s\"\n", printer);
+	dc = CreateDCA(NULL, printer, NULL, NULL);
+	if (!dc)
+	{
+		LOG("  CreateDC failed (%lu)\n", GetLastError());
+		return;
+	}
+	LOG("  technology %d, raster caps %04x, %dx%d dpi\n", GetDeviceCaps(dc, TECHNOLOGY), GetDeviceCaps(dc, RASTERCAPS),
+		GetDeviceCaps(dc, LOGPIXELSX), GetDeviceCaps(dc, LOGPIXELSY));
+	ZeroMemory(&di, sizeof(di));
+	di.cbSize = sizeof(di);
+	di.lpszDocName = "k98brush";
+	di.lpszOutput = out;
+	DeleteFileA(out);
+	LOG("  StartDoc %d\n", StartDocA(dc, &di) > 0);
+	for (k = 0 ; k < NBRS ; k++)
+	{
+		pbrush b;
+		RECT r = { 100, 100, 1100, 700 };
+		HGDIOBJ ob;
+		int r1, r2, r3;
+		make_brush(&b, g_brs[k].kind, g_brs[k].w, g_brs[k].h, g_brs[k].bpp);
+		if (!b.br)
+			continue;
+		StartPage(dc);
+		r1 = FillRect(dc, &r, b.br);
+		ob = SelectObject(dc, b.br);
+		r2 = PatBlt(dc, 100, 800, 1000, 600, PATCOPY);
+		r3 = Rectangle(dc, 100, 1500, 1100, 2100);
+		SelectObject(dc, ob);
+		LOG("  %-10s FillRect %s PatBlt %d Rectangle %d EndPage %d\n", g_brs[k].name, r1 ? "nonzero" : "0", r2, r3,
+			EndPage(dc) > 0);
+		free_brush(&b);
+	}
+	LOG("  EndDoc %d\n", EndDoc(dc) > 0);
+	DeleteDC(dc);
+	fh = CreateFileA(out, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (fh == INVALID_HANDLE_VALUE)
+		LOG("  no output file\n");
+	else
+	{
+		DWORD n = GetFileSize(fh, NULL), got = 0;
+		BYTE* p = (BYTE*) malloc(n + 1);
+		if (p && ReadFile(fh, p, n, &got, NULL))
+			LOG("  output %lu bytes, sum %08lx\n", got, bytes_sum(p, got));
+		free(p);
+		CloseHandle(fh);
+	}
+}
+
 int main(int argc, char** argv)
 {
 	GetModuleFileNameA(NULL, g_self, sizeof(g_self));
@@ -1425,6 +1812,12 @@ int main(int argc, char** argv)
 	sec_dib8brush();
 	sec_diag();
 	sec_invalid_range("[invalid3]", NINV2, NINV3);
+	sec_small2();
+	sec_dib8ddb();
+	sec_path();
+	sec_meta();
+	if (argc >= 3)
+		sec_printer(argv[2]);
 	LOG("done\n");
 	fclose(g);
 	return 0;
