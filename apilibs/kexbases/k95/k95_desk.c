@@ -14,12 +14,17 @@
  *    - DisplayClassInstaller answers ERROR_DI_DO_DEFAULT (98 with zero arguments; Windows 95's device installer
  *      does the default work), DoAdvancedProperties 0 (98 with zero arguments; here for every call - Windows 95's
  *      Display Properties have no Advanced page of 98's), DllInitialize TRUE;
- *    - DeskSetCurrentScheme/A/W (apply a colour scheme from HKCU\Control Panel\Appearance\Schemes) are not
- *      implemented: FALSE and ERROR_CALL_NOT_IMPLEMENTED, except a NULL name, which gives FALSE with 98's last
- *      error (6 for the ANSI forms, 87 for W).
- *  Left out (a program that looks them up does not find them, as on 95): DllCanUnloadNow, DllGetClassObject,
- *  DllRegisterServer, DllUnregisterServer (Windows 95's DESK.CPL has no COM classes or registration data) and
- *  InstallGraphicsDriver (its argument count could not be measured: 98's faults on zero arguments).
+ *    - DeskSetCurrentScheme/A/W (apply a colour scheme from HKCU\Control Panel\Appearance\Schemes): measured on
+ *      Windows 98 SE itself (verify/k98desk.c), a NULL name gives FALSE with the last error left alone for the ANSI
+ *      forms and ERROR_INVALID_PARAMETER for W, an unknown scheme name FALSE with the last error left alone. The
+ *      same here; a scheme that exists is not applied (FALSE, ERROR_CALL_NOT_IMPLEMENTED - not done on 95);
+ *    - DllCanUnloadNow answers S_OK, last error left alone (98 SE, measured);
+ *    - DllGetClassObject (3 arguments), DllRegisterServer, DllUnregisterServer (none) and InstallGraphicsDriver
+ *      (3 arguments) - argument counts from the "ret N" of 98 SE's exports. Windows 95's DESK.CPL has no COM
+ *      classes and no registration data: DllGetClassObject gives CLASS_E_CLASSNOTAVAILABLE (and a NULL object),
+ *      Dll(Un)RegisterServer S_OK as there is nothing to register (as KernelEx's DllInstall for SHELL32/COMCTL32);
+ *      InstallGraphicsDriver (98's device installer installs a display driver; 98's faults with zero arguments)
+ *      fails: FALSE, ERROR_CALL_NOT_IMPLEMENTED. Reasoned, not measured.
  */
 
 #include "k95.h"
@@ -41,22 +46,54 @@ K95API("DESK.CPL", void, InstallScreenSaverW, 16, (HWND hwnd, HINSTANCE hinst, L
 	SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
 }
 
+/* does HKCU\Control Panel\Appearance\Schemes have a value of this name */
+static BOOL scheme_exists(LPCSTR name)
+{
+	HKEY k;
+	LONG r;
+	if (RegOpenKeyExA(HKEY_CURRENT_USER, "Control Panel\\Appearance\\Schemes", 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS)
+		return FALSE;
+	r = RegQueryValueExA(k, name, NULL, NULL, NULL, NULL);
+	RegCloseKey(k);
+	return r == ERROR_SUCCESS;
+}
+
+static BOOL set_scheme(LPCSTR name)
+{
+	DWORD err = GetLastError();
+	if (name && scheme_exists(name))
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+	else
+		SetLastError(err);        /* NULL or unknown: FALSE, last error kept (98 SE) */
+	return FALSE;
+}
+
 K95API("DESK.CPL", BOOL, DeskSetCurrentScheme, 4, (LPCSTR name))
 {
-	SetLastError(name ? ERROR_CALL_NOT_IMPLEMENTED : ERROR_INVALID_HANDLE);
-	return FALSE;
+	return set_scheme(name);
 }
 
 K95API("DESK.CPL", BOOL, DeskSetCurrentSchemeA, 4, (LPCSTR name))
 {
-	SetLastError(name ? ERROR_CALL_NOT_IMPLEMENTED : ERROR_INVALID_HANDLE);
-	return FALSE;
+	return set_scheme(name);
 }
 
 K95API("DESK.CPL", BOOL, DeskSetCurrentSchemeW, 4, (LPCWSTR name))
 {
-	SetLastError(name ? ERROR_CALL_NOT_IMPLEMENTED : ERROR_INVALID_PARAMETER);
-	return FALSE;
+	char a[MAX_PATH];
+	DWORD err = GetLastError();
+	if (!name)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (!WideCharToMultiByte(CP_ACP, 0, name, -1, a, sizeof(a), NULL, NULL))
+	{
+		SetLastError(err);
+		return FALSE;
+	}
+	SetLastError(err);
+	return set_scheme(a);
 }
 
 K95API("DESK.CPL", DWORD, DisplayClassInstaller, 12, (UINT function, HANDLE set, void* data))
@@ -72,4 +109,32 @@ K95API("DESK.CPL", DWORD, DoAdvancedProperties, 16, (HWND hwnd, DWORD a, DWORD b
 K95API("DESK.CPL", BOOL, DllInitialize, 12, (HINSTANCE inst, DWORD reason, LPVOID reserved))
 {
 	return TRUE;
+}
+
+K95APIX("DESK.CPL", HRESULT, DllCanUnloadNow, desk_DllCanUnloadNow, 0, (void))
+{
+	return S_OK;
+}
+
+K95APIX("DESK.CPL", HRESULT, DllGetClassObject, desk_DllGetClassObject, 12, (REFCLSID clsid, REFIID iid, LPVOID* ppv))
+{
+	if (ppv)
+		*ppv = NULL;
+	return CLASS_E_CLASSNOTAVAILABLE;
+}
+
+K95APIX("DESK.CPL", HRESULT, DllRegisterServer, desk_DllRegisterServer, 0, (void))
+{
+	return S_OK;
+}
+
+K95APIX("DESK.CPL", HRESULT, DllUnregisterServer, desk_DllUnregisterServer, 0, (void))
+{
+	return S_OK;
+}
+
+K95API("DESK.CPL", BOOL, InstallGraphicsDriver, 12, (HWND hwnd, DWORD a, DWORD b))
+{
+	SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+	return FALSE;
 }

@@ -111,8 +111,13 @@ def k95api_names(folder):
             for m in re.finditer(r'K95API\("([\w|.]+)",\s*[\w*]+,\s*(\w+),\s*(\d+),', txt):
                 out[m.group(2)] = (m.group(1).upper(), int(m.group(3)))
                 found += 1
+            # K95APIX: one DLL's export under a function of another name (two DLLs export the same name with
+            # different answers, e.g. DllCanUnloadNow of SHELL32 and DESK.CPL): key "DLL!export"
+            for m in re.finditer(r'K95APIX\("([\w.]+)",\s*[\w*]+,\s*(\w+),\s*(\w+),\s*(\d+),', txt):
+                out['%s!%s' % (m.group(1).upper(), m.group(2))] = (m.group(1).upper(), int(m.group(4)), m.group(3))
+                found += 1
             # every K95API must be written out: one built by a macro (name##A) would silently stay a failing stub
-            if found != len(re.findall(r'\bK95API\(', txt)):
+            if found != len(re.findall(r'\bK95APIX?\(', txt)):
                 raise SystemExit('%s: a K95API this script cannot read (built by a macro?) - write each one out' % f)
             for m in re.finditer(r'K95CDECL\("(\w+)",\s*(\w+)\)', txt):     # cdecl: symbol _k95_<name>
                 out[m.group(2)] = (m.group(1).upper(), None)
@@ -166,7 +171,10 @@ def main():
             e95 = {} if dll in OPTIONAL else pe_exports(find_dll(dir95, module_file(dll)))
         sizes = stdcall_sizes(dll); entries = []
         auxdef, auxstub = aux95_stubs(here, dll) if dll in OPTIONAL else ({}, {})
-        own = {nm for nm, (d, n) in api.items() if dll in d.split('|')}
+        own = {nm for nm, v in api.items() if '!' not in nm and dll in v[0].split('|')}
+        for key, v in api.items():
+            if key.startswith(dll + '!'):
+                own.add(key.split('!', 1)[1])
         # an export whose name is decorated ("_SHGetInstanceExplorer@4") is implemented under the bare name
         undec = {nm: re.sub(r'@\d+$', '', nm) for nm in set(e98) - set(e95) if re.search(r'@\d+$', nm)}
         for nm, bare in undec.items():
@@ -177,6 +185,10 @@ def main():
         for nm in sorted((set(e98) - set(e95)) | own):
             if nm in kex.get(dll, ()):
                 continue
+            if nm in own and dll + '!' + nm in api:
+                n, ident = api[dll + '!' + nm][1:]
+                lines.append('extern "C" void k95sym_%s(void) __asm__("_k95_%s@%d");' % (ident, ident, n))
+                entries.append((nm, 'k95sym_%s' % ident)); report.append('%s.%s: k95/*.c' % (dll, nm)); continue
             if nm in own:
                 ident = re.sub(r'@\d+$', '', nm)
                 if api[nm][1] is None:
