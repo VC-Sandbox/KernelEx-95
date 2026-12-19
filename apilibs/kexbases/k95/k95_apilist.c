@@ -164,8 +164,13 @@ extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
 extern "C" void k95sym_BlockInput(void) __asm__("_k95_BlockInput@4");
 extern "C" void k95sym_BroadcastSystemMessageA(void) __asm__("_BroadcastSystemMessageA@20");
 extern "C" void k95sym_ChangeDisplaySettingsExA(void) __asm__("_ChangeDisplaySettingsExA@20");
+extern "C" void k95sym_CreateDialogIndirectParamA(void) __asm__("_k95_CreateDialogIndirectParamA@20");
+extern "C" void k95sym_CreateDialogParamA(void) __asm__("_k95_CreateDialogParamA@20");
 extern "C" void k95sym_CreateWindowExA(void) __asm__("_k95_CreateWindowExA@48");
 extern "C" void k95sym_DefWindowProcA(void) __asm__("_k95_DefWindowProcA@16");
+extern "C" void k95sym_DialogBoxIndirectParamA(void) __asm__("_k95_DialogBoxIndirectParamA@20");
+extern "C" void k95sym_DialogBoxParamA(void) __asm__("_k95_DialogBoxParamA@20");
+extern "C" void k95sym_DrawCaption(void) __asm__("_k95_DrawCaption@16");
 extern "C" void k95sym_DrawMenuBarTemp(void) __asm__("_k95_DrawMenuBarTemp@20");
 extern "C" void k95sym_EndMenu(void) __asm__("_k95_EndMenu@0");
 extern "C" void k95sym_EnumChildWindows(void) __asm__("_k95_EnumChildWindows@12");
@@ -178,6 +183,7 @@ extern "C" void k95sym_EnumWindows(void) __asm__("_k95_EnumWindows@8");
 extern "C" void k95sym_FillRect(void) __asm__("_k95_FillRect@12");
 extern "C" void k95sym_FindWindowA(void) __asm__("_k95_FindWindowA@8");
 extern "C" void k95sym_FindWindowExA(void) __asm__("_k95_FindWindowExA@16");
+extern "C" void k95sym_FlashWindow(void) __asm__("_k95_FlashWindow@8");
 extern "C" void k95sym_FlashWindowEx(void) __asm__("_FlashWindowEx@4");
 extern "C" void k95sym_GetAltTabInfo(void) __asm__("_GetAltTabInfo@20");
 extern "C" void k95sym_GetClipboardSequenceNumber(void) __asm__("_k95_GetClipboardSequenceNumber@0");
@@ -208,6 +214,9 @@ UNIMPL_FUNC(USER32_IMPQueryIMEW, 0x01); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_IMPSetIMEA, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_IMPSetIMEW, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_InSendMessageEx(void) __asm__("_InSendMessageEx@4");
+extern "C" void k95sym_MessageBoxA(void) __asm__("_k95_MessageBoxA@16");
+extern "C" void k95sym_MessageBoxExA(void) __asm__("_k95_MessageBoxExA@20");
+extern "C" void k95sym_MessageBoxIndirectA(void) __asm__("_k95_MessageBoxIndirectA@4");
 extern "C" void k95sym_MonitorFromPoint(void) __asm__("_MonitorFromPoint@12");
 extern "C" void k95sym_MonitorFromRect(void) __asm__("_MonitorFromRect@8");
 extern "C" void k95sym_MonitorFromWindow(void) __asm__("_MonitorFromWindow@8");
@@ -241,8 +250,13 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("BlockInput", k95sym_BlockInput),
 	DECL_API("BroadcastSystemMessageA", k95sym_BroadcastSystemMessageA),
 	DECL_API("ChangeDisplaySettingsExA", k95sym_ChangeDisplaySettingsExA),
+	DECL_API("CreateDialogIndirectParamA", k95sym_CreateDialogIndirectParamA),
+	DECL_API("CreateDialogParamA", k95sym_CreateDialogParamA),
 	DECL_API("CreateWindowExA", k95sym_CreateWindowExA),
 	DECL_API("DefWindowProcA", k95sym_DefWindowProcA),
+	DECL_API("DialogBoxIndirectParamA", k95sym_DialogBoxIndirectParamA),
+	DECL_API("DialogBoxParamA", k95sym_DialogBoxParamA),
+	DECL_API("DrawCaption", k95sym_DrawCaption),
 	DECL_API("DrawMenuBarTemp", k95sym_DrawMenuBarTemp),
 	DECL_API("EndMenu", k95sym_EndMenu),
 	DECL_API("EnumChildWindows", k95sym_EnumChildWindows),
@@ -255,6 +269,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("FillRect", k95sym_FillRect),
 	DECL_API("FindWindowA", k95sym_FindWindowA),
 	DECL_API("FindWindowExA", k95sym_FindWindowExA),
+	DECL_API("FlashWindow", k95sym_FlashWindow),
 	DECL_API("FlashWindowEx", k95sym_FlashWindowEx),
 	DECL_API("GetAltTabInfo", k95sym_GetAltTabInfo),
 	DECL_API("GetClipboardSequenceNumber", k95sym_GetClipboardSequenceNumber),
@@ -285,6 +300,9 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("IMPSetIMEA", USER32_IMPSetIMEA_stub),
 	DECL_API("IMPSetIMEW", USER32_IMPSetIMEW_stub),
 	DECL_API("InSendMessageEx", k95sym_InSendMessageEx),
+	DECL_API("MessageBoxA", k95sym_MessageBoxA),
+	DECL_API("MessageBoxExA", k95sym_MessageBoxExA),
+	DECL_API("MessageBoxIndirectA", k95sym_MessageBoxIndirectA),
 	DECL_API("MonitorFromPoint", k95sym_MonitorFromPoint),
 	DECL_API("MonitorFromRect", k95sym_MonitorFromRect),
 	DECL_API("MonitorFromWindow", k95sym_MonitorFromWindow),
@@ -313,7 +331,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffooffoffofoooooffffffffffffoffooofffffffffffffffffffffffffofffffffffff";
+static const char k95_user32_kinds[] = "fffffoooooooffoffofooooooffffffffffffoffoooffffffffffffooofffffffffffffofffffffffff";
 
 extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 extern "C" void k95sym_CreateBrushIndirect(void) __asm__("_k95_CreateBrushIndirect@4");
@@ -2068,9 +2086,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[950];
-apilib_named_api k95_kept_apis[950];
-extern "C" const int k95_kept_apis_size = 950;
+extern "C" apilib_named_api k95_kept_apis[959];
+apilib_named_api k95_kept_apis[959];
+extern "C" const int k95_kept_apis_size = 959;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2140,8 +2158,13 @@ extern "C" const int k95_kept_apis_size = 950;
  *   USER32.BlockInput: k95/*.c
  *   USER32.BroadcastSystemMessageA: k95imp.c
  *   USER32.ChangeDisplaySettingsExA: k95imp.c
+ *   USER32.CreateDialogIndirectParamA: k95/*.c
+ *   USER32.CreateDialogParamA: k95/*.c
  *   USER32.CreateWindowExA: k95/*.c
  *   USER32.DefWindowProcA: k95/*.c
+ *   USER32.DialogBoxIndirectParamA: k95/*.c
+ *   USER32.DialogBoxParamA: k95/*.c
+ *   USER32.DrawCaption: k95/*.c
  *   USER32.DrawMenuBarTemp: k95/*.c
  *   USER32.EndMenu: k95/*.c
  *   USER32.EnumChildWindows: k95/*.c
@@ -2154,6 +2177,7 @@ extern "C" const int k95_kept_apis_size = 950;
  *   USER32.FillRect: k95/*.c
  *   USER32.FindWindowA: k95/*.c
  *   USER32.FindWindowExA: k95/*.c
+ *   USER32.FlashWindow: k95/*.c
  *   USER32.FlashWindowEx: k95imp.c
  *   USER32.GetAltTabInfo: k95imp.c
  *   USER32.GetClipboardSequenceNumber: k95/*.c
@@ -2176,6 +2200,9 @@ extern "C" const int k95_kept_apis_size = 950;
  *   USER32.GetWindowModuleFileNameW: k95/*.c
  *   USER32.HasSystemSleepStarted: k95/*.c
  *   USER32.InSendMessageEx: k95imp.c
+ *   USER32.MessageBoxA: k95/*.c
+ *   USER32.MessageBoxExA: k95/*.c
+ *   USER32.MessageBoxIndirectA: k95/*.c
  *   USER32.MonitorFromPoint: k95imp.c
  *   USER32.MonitorFromRect: k95imp.c
  *   USER32.MonitorFromWindow: k95imp.c

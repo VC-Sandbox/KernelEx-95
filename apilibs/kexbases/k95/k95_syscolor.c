@@ -233,6 +233,7 @@ K95API("USER32", BOOL, SetSysColors, 12, (int cElements, CONST INT* lpaElements,
 		ret = SetSysColors(n, idx, rgb) && ret;   /* 95 broadcasts WM_SYSCOLORCHANGE itself */
 	else
 		PostMessageA(HWND_BROADCAST, WM_SYSCOLORCHANGE, 0, 0);   /* as 98 does after any SetSysColors (reasoned) */
+	k95_gradcap_changed();   /* 27/28: gradient title bars of KernelEx programs repaint (k95_gradcap.c) */
 	return ret;
 }
 
@@ -342,6 +343,8 @@ extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni
 			DWORD m = (fx_registry() & ~bit) | (fx_mask & bit);
 			save_registry("UserPreferencemask", REG_BINARY, &m, 4);
 		}
+		if (uiAction == 0x1009)   /* SPI_SETGRADIENTCAPTIONS: captions repaint (k95_gradcap.c) */
+			k95_gradcap_changed();
 		settings_changed(uiAction, fWinIni);
 		*ret = TRUE;
 		return TRUE;

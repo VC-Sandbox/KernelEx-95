@@ -449,6 +449,8 @@ static LRESULT CALLBACK UniCreateCBT(int code, WPARAM wParam, LPARAM lParam)
 
 static HWINEVENTHOOK UniCreateBegin()
 {
+	if (k95_is_win95())
+		k95_gradcap_thread(); /* win95 port: gradient title bars, this thread's hook (k95/k95_gradcap.c) */
 	HWINEVENTHOOK h = SetWinCreateEvent(UnicodeEvent);
 	if (h)
 		return h;

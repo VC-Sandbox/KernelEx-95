@@ -1215,6 +1215,7 @@ K95API("USER32", HWND, CreateWindowExA, 48, (DWORD dwExStyle, LPCSTR lpClassName
 	if (hWndParent == K95_HWND_MESSAGE)
 		return k95_create_message_window(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hMenu,
 			hInstance, lpParam);
+	k95_gradcap_thread();   /* gradient title bars: this thread's hook (k95_gradcap.c) */
 	h = CreateWindowExA(dwExStyle, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu,
 		hInstance, lpParam);
 	k95_rebar_created(h);   /* IE4-size rebar bands on COMCTL32 4.70 (k95_rebar.c) */
