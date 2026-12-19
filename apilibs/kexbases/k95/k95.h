@@ -60,6 +60,7 @@ typedef struct
 	DWORD block_tid, block_caller, block_next;
 	struct { DWORD tid; HHOOK get, call; HMENU menu; UINT id; } nbp[8];            /* MNS_NOTIFYBYPOS hooks */
 	void* hashlog;                                                            /* CryptDuplicateHash records */
+	void* keylog;                                                             /* CryptDuplicateKey records */
 	struct { DWORD tid; HANDLE th; DWORD es; } stes[K95_MAX_STES];               /* SetThreadExecutionState */
 	HANDLE stes_keeper;                                                       /* its idle-reset thread */
 	DWORD* ecp_list;                                                          /* EnumSystemCodePagesA: the */

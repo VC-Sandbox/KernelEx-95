@@ -10,7 +10,7 @@
  *  The enumeration and default-provider functions read and write those keys. CryptContextAddRef keeps its extra
  *  references here, and CryptReleaseContext (replaced on Windows 95 only) drops one of them before it releases
  *  the provider for real. CryptDuplicateHash: k95_cryptdup.c (a record of each hash, replayed). CryptDuplicateKey
- *  fails with ERROR_CALL_NOT_IMPLEMENTED: a key's state cannot be rebuilt through CryptoAPI 1.0.
+ *  likewise for derived and imported keys (k95_cryptdup.c).
  */
 
 #include "k95.h"
@@ -305,9 +305,4 @@ K95API("ADVAPI32", BOOL, CryptReleaseContext, 8, (HCRYPTPROV hProv, DWORD dwFlag
 	return real(hProv, dwFlags);
 }
 
-/* CryptDuplicateHash: k95_cryptdup.c */
-K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReserved, DWORD dwFlags, HCRYPTKEY* phKey))
-{
-	SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-	return FALSE;
-}
+/* CryptDuplicateHash, CryptDuplicateKey: k95_cryptdup.c */

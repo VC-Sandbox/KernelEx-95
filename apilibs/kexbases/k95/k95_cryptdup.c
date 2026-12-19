@@ -22,8 +22,17 @@
  *  - argument errors, as 98 SE answers them (verify/k98cdup.c, parity run 1): pdwReserved not NULL or a handle
  *    that is not a hash -> ERROR_INVALID_PARAMETER, dwFlags -> NTE_BAD_FLAGS; phHash NULL with a valid hash ->
  *    TRUE, last error untouched, no copy made (98's order of the checks beyond these is not measured).
- *  CryptDuplicateKey still fails with ERROR_CALL_NOT_IMPLEMENTED (k95_advapi32.c): a key's state cannot be rebuilt
- *  through CryptoAPI 1.0 (a random session key exports only wrapped in another key).
+ *  CryptDuplicateKey (below) works the same way for keys made with CryptDeriveKey or CryptImportKey: the key's record
+ *  holds how it was made (for a derived key, a copy of the hash's record at that moment, so the hash may be gone)
+ *  and what changed its state since (CryptSetKeyParam, and the data CryptEncrypt/CryptDecrypt ran through it - an
+ *  RC4 key's position in its key stream); the copy is made again from that and fed the same data. 98 SE
+ *  (verify/k98cdup.c, parity run 1): CryptDuplicateKey on an RC4 key derived from an MD5 hash succeeds and the copy
+ *  decrypts what the original encrypts. Keys from CryptGenKey (random) or CryptGetUserKey, keys whose record broke
+ *  (more than K95_HLOG_MAX bytes, a key parameter not listed in key_param_size, the hash's record broken) and keys
+ *  of a provider without CPDuplicateKey still fail with ERROR_CALL_NOT_IMPLEMENTED, as before; so do a reserved
+ *  pointer, flags and a NULL output pointer - 98 SE's answers to these are not measured for keys. An imported key
+ *  needs its import key (hPubKey) still to exist. Data a hash takes in through CryptEncrypt/CryptDecrypt (their
+ *  hHash) now goes into the hash's record too.
  *  Windows 98/ME: none of this (Windows 95 tables only); programs KernelEx does not run use 95's ADVAPI32 as it is.
  */
 
@@ -43,7 +52,7 @@ typedef struct k95_hlog
 	HCRYPTPROV prov;
 	ALG_ID alg;
 	HCRYPTKEY key;
-	BOOL broken;            /* more than K95_HLOG_MAX bytes */
+	BOOL broken;            /* more than K95_HLOG_MAX bytes (or a key parameter that cannot be recorded) */
 	BYTE* ops;              /* records: BYTE op, DWORD a, DWORD b, DWORD n, n bytes */
 	DWORD len, cap;
 	struct k95_hlog* next;
@@ -260,8 +269,8 @@ K95API("ADVAPI32", BOOL, CryptDestroyHash, 4, (HCRYPTHASH hHash))
 	return r;
 }
 
-/* the provider's DLL exports CPDuplicateHash (98 asks the provider) */
-static BOOL provider_duplicates(HCRYPTPROV prov)
+/* the provider's DLL exports fn (CPDuplicateHash, CPDuplicateKey: 98 asks the provider) */
+static BOOL provider_has(HCRYPTPROV prov, const char* fn)
 {
 	char name[256], key[400], image[MAX_PATH], exp[MAX_PATH];
 	DWORD n = sizeof(name), t, ni = sizeof(image);
@@ -297,7 +306,7 @@ static BOOL provider_duplicates(HCRYPTPROV prov)
 	}
 	if (!m)
 		return FALSE;
-	has = GetProcAddress(m, "CPDuplicateHash") != NULL;
+	has = GetProcAddress(m, fn) != NULL;
 	if (loaded)
 		FreeLibrary(m);
 	return has;
@@ -310,6 +319,64 @@ static DWORD rd(const BYTE* p)
 	return v;
 }
 
+/* a new hash on prov with the record's state: created, then every recorded call made again (through the functions
+ * above, so the new hash has a record of its own); FALSE with the provider's last error */
+static BOOL replay_hash(HCRYPTPROV prov, ALG_ID alg, HCRYPTKEY key, const BYTE* ops, DWORD len, HCRYPTHASH* out)
+{
+	HCRYPTHASH nh;
+	DWORD i;
+	BOOL ok = TRUE;
+	if (!k95_CryptCreateHash(prov, alg, key, 0, &nh))
+		return FALSE;
+	for (i = 0 ; ok && i < len ; )
+	{
+		BYTE op = ops[i];
+		DWORD a = rd(ops + i + 1), b = rd(ops + i + 5), n = rd(ops + i + 9);
+		BYTE* d = (BYTE*) ops + i + 13;
+		switch (op)
+		{
+		case OP_DATA:
+			ok = k95_CryptHashData(nh, d, n, a);
+			break;
+		case OP_SESSIONKEY:
+			ok = k95_CryptHashSessionKey(nh, (HCRYPTKEY) a, b);
+			break;
+		case OP_PARAM:
+			if (a == HP_HMAC_INFO && n >= 12)
+			{
+				HMAC_INFO hi;
+				DWORD ni = rd(d + 4), no = rd(d + 8);
+				hi.HashAlgid = rd(d);
+				hi.pbInnerString = ni ? d + 12 : NULL;
+				hi.cbInnerString = ni;
+				hi.pbOuterString = no ? d + 12 + ni : NULL;
+				hi.cbOuterString = no;
+				ok = k95_CryptSetHashParam(nh, a, (BYTE*) &hi, b);
+			}
+			else if (n)
+				ok = k95_CryptSetHashParam(nh, a, d, b);
+			break;
+		case OP_FINAL:
+		{
+			BYTE v[64];
+			DWORD vn = sizeof(v);
+			ok = k95_CryptGetHashParam(nh, HP_HASHVAL, v, &vn, 0);
+			break;
+		}
+		}
+		i += 13 + n;
+	}
+	if (!ok)
+	{
+		DWORD e = GetLastError();
+		k95_CryptDestroyHash(nh);
+		SetLastError(e);
+		return FALSE;
+	}
+	*out = nh;
+	return TRUE;
+}
+
 K95API("ADVAPI32", BOOL, CryptDuplicateHash, 16, (HCRYPTHASH hHash, DWORD* pdwReserved, DWORD dwFlags, HCRYPTHASH* phHash))
 {
 	k95_proc* p;
@@ -317,8 +384,7 @@ K95API("ADVAPI32", BOOL, CryptDuplicateHash, 16, (HCRYPTHASH hHash, DWORD* pdwRe
 	k95_hlog copy;
 	BYTE* ops = NULL;
 	HCRYPTHASH nh;
-	DWORD i;
-	BOOL ok = TRUE;
+	BOOL ok;
 	if (pdwReserved)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
@@ -361,7 +427,7 @@ K95API("ADVAPI32", BOOL, CryptDuplicateHash, 16, (HCRYPTHASH hHash, DWORD* pdwRe
 			HeapFree(GetProcessHeap(), 0, ops);
 		return TRUE;
 	}
-	if (!provider_duplicates(copy.prov))
+	if (!provider_has(copy.prov, "CPDuplicateHash"))
 	{
 		if (ops)
 			HeapFree(GetProcessHeap(), 0, ops);
@@ -375,59 +441,496 @@ K95API("ADVAPI32", BOOL, CryptDuplicateHash, 16, (HCRYPTHASH hHash, DWORD* pdwRe
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 		return FALSE;
 	}
-	if (!k95_CryptCreateHash(copy.prov, copy.alg, copy.key, 0, &nh))
-	{
-		if (ops)
-			HeapFree(GetProcessHeap(), 0, ops);
-		return FALSE;
-	}
-	for (i = 0 ; ok && i < copy.len ; )
-	{
-		BYTE op = ops[i];
-		DWORD a = rd(ops + i + 1), b = rd(ops + i + 5), n = rd(ops + i + 9);
-		BYTE* d = ops + i + 13;
-		switch (op)
-		{
-		case OP_DATA:
-			ok = k95_CryptHashData(nh, d, n, a);
-			break;
-		case OP_SESSIONKEY:
-			ok = k95_CryptHashSessionKey(nh, (HCRYPTKEY) a, b);
-			break;
-		case OP_PARAM:
-			if (a == HP_HMAC_INFO && n >= 12)
-			{
-				HMAC_INFO hi;
-				DWORD ni = rd(d + 4), no = rd(d + 8);
-				hi.HashAlgid = rd(d);
-				hi.pbInnerString = ni ? d + 12 : NULL;
-				hi.cbInnerString = ni;
-				hi.pbOuterString = no ? d + 12 + ni : NULL;
-				hi.cbOuterString = no;
-				ok = k95_CryptSetHashParam(nh, a, (BYTE*) &hi, b);
-			}
-			else if (n)
-				ok = k95_CryptSetHashParam(nh, a, d, b);
-			break;
-		case OP_FINAL:
-		{
-			BYTE v[64];
-			DWORD vn = sizeof(v);
-			ok = k95_CryptGetHashParam(nh, HP_HASHVAL, v, &vn, 0);
-			break;
-		}
-		}
-		i += 13 + n;
-	}
+	ok = replay_hash(copy.prov, copy.alg, copy.key, ops, copy.len, &nh);
 	if (ops)
 		HeapFree(GetProcessHeap(), 0, ops);
 	if (!ok)
+		return FALSE;
+	*phHash = nh;
+	return TRUE;
+}
+
+
+/* ---- CryptDuplicateKey: a record of each derived or imported key, replayed ---- */
+
+enum { KOP_PARAM = 1, KOP_ENCRYPT = 2, KOP_DECRYPT = 3 };
+enum { KEY_DERIVED = 1, KEY_IMPORTED = 2 };
+
+typedef struct k95_klog
+{
+	HCRYPTKEY k;
+	HCRYPTPROV prov;
+	int kind;
+	ALG_ID alg;             /* derived: CryptDeriveKey's Algid */
+	DWORD flags;            /* CryptDeriveKey's / CryptImportKey's dwFlags */
+	k95_hlog hash;          /* derived: the hash's record when the key was made (its own copy of ops) */
+	BYTE* blob;             /* imported: the key blob */
+	DWORD bloblen;
+	HCRYPTKEY pub;          /* imported: hPubKey */
+	BOOL broken;
+	BYTE* ops;              /* records: BYTE op, DWORD a, DWORD b, DWORD c, DWORD n, n bytes */
+	DWORD len, cap;
+	struct k95_klog* next;
+} k95_klog;
+
+static k95_klog** khead(k95_proc* p)
+{
+	return (k95_klog**) &p->keylog;
+}
+
+static k95_klog* kfind(k95_proc* p, HCRYPTKEY k)
+{
+	k95_klog* l;
+	for (l = *khead(p) ; l ; l = l->next)
+		if (l->k == k)
+			return l;
+	return NULL;
+}
+
+static void kfree(k95_klog* l)
+{
+	if (l->ops)
+		HeapFree(GetProcessHeap(), 0, l->ops);
+	if (l->hash.ops)
+		HeapFree(GetProcessHeap(), 0, l->hash.ops);
+	if (l->blob)
+		HeapFree(GetProcessHeap(), 0, l->blob);
+	HeapFree(GetProcessHeap(), 0, l);
+}
+
+static void kdrop(k95_proc* p, HCRYPTKEY k)
+{
+	k95_klog** pl;
+	for (pl = khead(p) ; *pl ; pl = &(*pl)->next)
+		if ((*pl)->k == k)
+		{
+			k95_klog* l = *pl;
+			*pl = l->next;
+			kfree(l);
+			return;
+		}
+}
+
+/* bytes held by all records of the process (hashes and keys; p->cs held) */
+static DWORD held(k95_proc* p)
+{
+	DWORD total = 0;
+	k95_hlog* h;
+	k95_klog* k;
+	for (h = *head(p) ; h ; h = h->next)
+		total += h->cap;
+	for (k = *khead(p) ; k ; k = k->next)
+		total += k->cap + k->hash.cap + k->bloblen;
+	return total;
+}
+
+/* a new key record (p->cs held); NULL when the process has too many or memory is short */
+static k95_klog* knew(k95_proc* p, HCRYPTKEY k, HCRYPTPROV prov, int kind, DWORD extra)
+{
+	k95_klog* l;
+	int n = 0;
+	kdrop(p, k);     /* a handle value used again */
+	for (l = *khead(p) ; l ; l = l->next)
+		n++;
+	if (n >= K95_HLOG_HASHES || held(p) + extra > K95_HLOG_TOTAL)
+		return NULL;
+	l = (k95_klog*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(k95_klog));
+	if (!l)
+		return NULL;
+	l->k = k;
+	l->prov = prov;
+	l->kind = kind;
+	l->next = *khead(p);
+	*khead(p) = l;
+	return l;
+}
+
+static void kbreak(k95_klog* l)
+{
+	l->broken = TRUE;
+	if (l->ops)
+		HeapFree(GetProcessHeap(), 0, l->ops);
+	l->ops = NULL;
+	l->len = l->cap = 0;
+}
+
+static void krecord(HCRYPTKEY k, BYTE op, DWORD a, DWORD b, DWORD c, const BYTE* data, DWORD n, BOOL breaks)
+{
+	k95_proc* p = k95_peek_proc();
+	k95_klog* l;
+	DWORD need;
+	if (!p)
+		return;
+	EnterCriticalSection(&p->cs);
+	l = kfind(p, k);
+	if (l && !l->broken)
+	{
+		need = l->len + 1 + 4 * sizeof(DWORD) + n;
+		if (breaks || n > K95_HLOG_MAX || need > K95_HLOG_MAX)
+			kbreak(l);
+		else
+		{
+			if (need > l->cap)
+			{
+				DWORD cap = l->cap ? l->cap * 2 : 256;
+				BYTE* o = NULL;
+				while (cap < need)
+					cap *= 2;
+				if (cap > K95_HLOG_MAX)
+					cap = K95_HLOG_MAX;
+				if (held(p) - l->cap + cap <= K95_HLOG_TOTAL)
+					o = (BYTE*) (l->ops ? HeapReAlloc(GetProcessHeap(), 0, l->ops, cap) : HeapAlloc(GetProcessHeap(), 0, cap));
+				if (!o)
+				{
+					kbreak(l);
+					LeaveCriticalSection(&p->cs);
+					return;
+				}
+				l->ops = o;
+				l->cap = cap;
+			}
+			l->ops[l->len] = op;
+			memcpy(l->ops + l->len + 1, &a, 4);
+			memcpy(l->ops + l->len + 5, &b, 4);
+			memcpy(l->ops + l->len + 9, &c, 4);
+			memcpy(l->ops + l->len + 13, &n, 4);
+			if (n)
+				memcpy(l->ops + l->len + 17, data, n);
+			l->len = need;
+		}
+	}
+	LeaveCriticalSection(&p->cs);
+}
+
+K95API("ADVAPI32", BOOL, CryptDeriveKey, 20, (HCRYPTPROV hProv, ALG_ID Algid, HCRYPTHASH hBaseData, DWORD dwFlags,
+	HCRYPTKEY* phKey))
+{
+	BOOL r = CryptDeriveKey(hProv, Algid, hBaseData, dwFlags, phKey);
+	DWORD e = GetLastError();
+	k95_proc* p;
+	if (r && phKey && (p = k95_get_proc()) != NULL)
+	{
+		k95_hlog* h;
+		k95_klog* l;
+		EnterCriticalSection(&p->cs);
+		h = find(p, hBaseData);
+		l = knew(p, *phKey, hProv, KEY_DERIVED, h ? h->len : 0);
+		if (l)
+		{
+			l->alg = Algid;
+			l->flags = dwFlags;
+			if (!h || h->broken)
+				l->broken = TRUE;     /* the hash is not known (or too big): this key cannot be duplicated */
+			else
+			{
+				l->hash = *h;
+				l->hash.next = NULL;
+				l->hash.ops = NULL;
+				l->hash.cap = 0;
+				if (h->len)
+				{
+					l->hash.ops = (BYTE*) HeapAlloc(GetProcessHeap(), 0, h->len);
+					if (l->hash.ops)
+					{
+						memcpy(l->hash.ops, h->ops, h->len);
+						l->hash.cap = h->len;
+					}
+					else
+						l->broken = TRUE;
+				}
+			}
+		}
+		LeaveCriticalSection(&p->cs);
+	}
+	SetLastError(e);
+	return r;
+}
+
+K95API("ADVAPI32", BOOL, CryptImportKey, 24, (HCRYPTPROV hProv, CONST BYTE* pbData, DWORD dwDataLen, HCRYPTKEY hPubKey,
+	DWORD dwFlags, HCRYPTKEY* phKey))
+{
+	BOOL r = CryptImportKey(hProv, pbData, dwDataLen, hPubKey, dwFlags, phKey);
+	DWORD e = GetLastError();
+	k95_proc* p;
+	if (r && phKey && (p = k95_get_proc()) != NULL)
+	{
+		k95_klog* l;
+		EnterCriticalSection(&p->cs);
+		l = knew(p, *phKey, hProv, KEY_IMPORTED, dwDataLen);
+		if (l)
+		{
+			l->flags = dwFlags;
+			l->pub = hPubKey;
+			if (dwDataLen <= K95_HLOG_MAX && (l->blob = (BYTE*) HeapAlloc(GetProcessHeap(), 0, dwDataLen ? dwDataLen : 1)) != NULL)
+			{
+				memcpy(l->blob, pbData, dwDataLen);
+				l->bloblen = dwDataLen;
+			}
+			else
+				l->broken = TRUE;
+		}
+		LeaveCriticalSection(&p->cs);
+	}
+	SetLastError(e);
+	return r;
+}
+
+/* the byte count of a key parameter's data (0: not one that can be recorded - the key cannot be duplicated then) */
+static DWORD key_param_size(HCRYPTKEY k, DWORD param, const BYTE* data)
+{
+	DWORD n = 0;
+	switch (param)
+	{
+	case KP_PADDING: case KP_MODE: case KP_MODE_BITS: case KP_PERMISSIONS: case KP_EFFECTIVE_KEYLEN:
+		return sizeof(DWORD);
+	case KP_IV: case KP_SALT:
+		/* as long as the key's current value */
+		return CryptGetKeyParam(k, param, NULL, &n, 0) && n <= 256 ? n : 0;
+	}
+	return 0;
+}
+
+K95API("ADVAPI32", BOOL, CryptSetKeyParam, 16, (HCRYPTKEY hKey, DWORD dwParam, BYTE* pbData, DWORD dwFlags))
+{
+	DWORD e0 = GetLastError(), n = pbData ? key_param_size(hKey, dwParam, pbData) : 0;
+	BOOL r;
+	SetLastError(e0);
+	r = CryptSetKeyParam(hKey, dwParam, pbData, dwFlags);
+	if (r)
 	{
 		DWORD e = GetLastError();
-		k95_CryptDestroyHash(nh);
+		BOOL ok = n && !IsBadReadPtr(pbData, n);
+		krecord(hKey, KOP_PARAM, dwParam, dwFlags, 0, ok ? pbData : NULL, ok ? n : 0, !ok);
 		SetLastError(e);
+	}
+	return r;
+}
+
+/* data a hash takes in through CryptEncrypt/CryptDecrypt (their hHash) */
+static void hash_in(HCRYPTHASH h, const BYTE* data, DWORD n)
+{
+	if (h && (!n || !IsBadReadPtr(data, n)))
+		record(h, OP_DATA, 0, 0, data, n);
+}
+
+K95API("ADVAPI32", BOOL, CryptEncrypt, 28, (HCRYPTKEY hKey, HCRYPTHASH hHash, BOOL Final, DWORD dwFlags, BYTE* pbData,
+	DWORD* pdwDataLen, DWORD dwBufLen))
+{
+	BYTE* in = NULL;
+	DWORD n = 0;
+	BOOL r;
+	k95_proc* p = k95_peek_proc();
+	/* the plaintext, before the provider encrypts it in place (only when a record wants it) */
+	if (p && pbData && pdwDataLen && !IsBadReadPtr(pdwDataLen, 4) && (n = *pdwDataLen) != 0 && n <= K95_HLOG_MAX &&
+			!IsBadReadPtr(pbData, n))
+	{
+		DWORD e = GetLastError();
+		in = (BYTE*) HeapAlloc(GetProcessHeap(), 0, n);
+		if (in)
+			memcpy(in, pbData, n);
+		SetLastError(e);
+	}
+	r = CryptEncrypt(hKey, hHash, Final, dwFlags, pbData, pdwDataLen, dwBufLen);
+	if (r && pbData)
+	{
+		DWORD e = GetLastError();
+		if (n && !in)
+		{
+			krecord(hKey, KOP_ENCRYPT, Final, dwFlags, dwBufLen, NULL, 0, TRUE);   /* not kept: no copy */
+			if (hHash)
+				record(hHash, OP_DATA, 0, 0, NULL, K95_HLOG_MAX + 1);          /* breaks its record */
+		}
+		else
+		{
+			krecord(hKey, KOP_ENCRYPT, Final, dwFlags, dwBufLen, in, n, FALSE);
+			hash_in(hHash, in, n);
+		}
+		SetLastError(e);
+	}
+	if (in)
+		HeapFree(GetProcessHeap(), 0, in);
+	return r;
+}
+
+K95API("ADVAPI32", BOOL, CryptDecrypt, 24, (HCRYPTKEY hKey, HCRYPTHASH hHash, BOOL Final, DWORD dwFlags, BYTE* pbData,
+	DWORD* pdwDataLen))
+{
+	BYTE* in = NULL;
+	DWORD n = 0;
+	BOOL r;
+	k95_proc* p = k95_peek_proc();
+	if (p && pbData && pdwDataLen && !IsBadReadPtr(pdwDataLen, 4) && (n = *pdwDataLen) != 0 && n <= K95_HLOG_MAX &&
+			!IsBadReadPtr(pbData, n))
+	{
+		DWORD e = GetLastError();
+		in = (BYTE*) HeapAlloc(GetProcessHeap(), 0, n);
+		if (in)
+			memcpy(in, pbData, n);
+		SetLastError(e);
+	}
+	r = CryptDecrypt(hKey, hHash, Final, dwFlags, pbData, pdwDataLen);
+	if (r && pbData)
+	{
+		DWORD e = GetLastError();
+		krecord(hKey, KOP_DECRYPT, Final, dwFlags, 0, in, in ? n : 0, n && !in);
+		if (hHash)
+		{
+			if (n && !in)
+				record(hHash, OP_DATA, 0, 0, NULL, K95_HLOG_MAX + 1);          /* breaks its record */
+			else
+				hash_in(hHash, pbData, *pdwDataLen);                             /* the plaintext */
+		}
+		SetLastError(e);
+	}
+	if (in)
+		HeapFree(GetProcessHeap(), 0, in);
+	return r;
+}
+
+/* a key handle that comes from elsewhere: a record of an earlier key with the same value goes */
+static void key_unknown(BOOL r, HCRYPTKEY* phKey)
+{
+	k95_proc* p;
+	if (r && phKey && (p = k95_peek_proc()) != NULL)
+	{
+		DWORD e = GetLastError();
+		EnterCriticalSection(&p->cs);
+		kdrop(p, *phKey);
+		LeaveCriticalSection(&p->cs);
+		SetLastError(e);
+	}
+}
+
+K95API("ADVAPI32", BOOL, CryptGenKey, 16, (HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey))
+{
+	BOOL r = CryptGenKey(hProv, Algid, dwFlags, phKey);
+	key_unknown(r, phKey);
+	return r;
+}
+
+K95API("ADVAPI32", BOOL, CryptGetUserKey, 12, (HCRYPTPROV hProv, DWORD dwKeySpec, HCRYPTKEY* phUserKey))
+{
+	BOOL r = CryptGetUserKey(hProv, dwKeySpec, phUserKey);
+	key_unknown(r, phUserKey);
+	return r;
+}
+
+K95API("ADVAPI32", BOOL, CryptDestroyKey, 4, (HCRYPTKEY hKey))
+{
+	BOOL r = CryptDestroyKey(hKey);
+	k95_proc* p;
+	if (r && (p = k95_peek_proc()) != NULL)
+	{
+		DWORD e = GetLastError();
+		EnterCriticalSection(&p->cs);
+		kdrop(p, hKey);
+		LeaveCriticalSection(&p->cs);
+		SetLastError(e);
+	}
+	return r;
+}
+
+K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReserved, DWORD dwFlags, HCRYPTKEY* phKey))
+{
+	k95_proc* p = k95_peek_proc();
+	k95_klog* l;
+	k95_klog copy;
+	BYTE *ops = NULL, *hops = NULL, *blob = NULL;
+	HCRYPTKEY nk;
+	DWORD i, e0 = GetLastError();
+	BOOL ok, have = FALSE;
+	/* not measured on 98 SE for keys: the answer KernelEx gave before */
+	if (pdwReserved || dwFlags || !phKey || !p)
+	{
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
 		return FALSE;
 	}
-	*phHash = nh;
+	/* a copy of the record: the replay calls the functions above, which lock again */
+	EnterCriticalSection(&p->cs);
+	l = kfind(p, hKey);
+	if (l && !l->broken)
+	{
+		copy = *l;
+		ops = copy.len ? (BYTE*) HeapAlloc(GetProcessHeap(), 0, copy.len) : NULL;
+		hops = copy.hash.len ? (BYTE*) HeapAlloc(GetProcessHeap(), 0, copy.hash.len) : NULL;
+		blob = copy.bloblen ? (BYTE*) HeapAlloc(GetProcessHeap(), 0, copy.bloblen) : NULL;
+		have = (!copy.len || ops) && (!copy.hash.len || hops) && (!copy.bloblen || blob);
+		if (have)
+		{
+			if (ops)
+				memcpy(ops, l->ops, copy.len);
+			if (hops)
+				memcpy(hops, l->hash.ops, copy.hash.len);
+			if (blob)
+				memcpy(blob, l->blob, copy.bloblen);
+		}
+	}
+	LeaveCriticalSection(&p->cs);
+	ok = have && provider_has(copy.prov, "CPDuplicateKey");
+	if (ok && copy.kind == KEY_DERIVED)
+	{
+		HCRYPTHASH h;
+		ok = replay_hash(copy.prov, copy.hash.alg, copy.hash.key, hops, copy.hash.len, &h);
+		if (ok)
+		{
+			ok = k95_CryptDeriveKey(copy.prov, copy.alg, h, copy.flags, &nk);
+			k95_CryptDestroyHash(h);
+		}
+	}
+	else if (ok)
+		ok = k95_CryptImportKey(copy.prov, blob, copy.bloblen, copy.pub, copy.flags, &nk);
+	if (ok)
+	{
+		for (i = 0 ; ok && i < copy.len ; )
+		{
+			BYTE op = ops[i];
+			DWORD a = rd(ops + i + 1), b = rd(ops + i + 5), c = rd(ops + i + 9), n = rd(ops + i + 13);
+			BYTE* d = ops + i + 17;
+			switch (op)
+			{
+			case KOP_PARAM:
+				ok = k95_CryptSetKeyParam(nk, a, d, b);
+				break;
+			case KOP_ENCRYPT:
+			case KOP_DECRYPT:
+			{
+				/* the same data once more, in a buffer of its own (the result is not needed) */
+				DWORD cb = op == KOP_ENCRYPT && c > n ? c : n, dn = n;
+				BYTE* buf = (BYTE*) HeapAlloc(GetProcessHeap(), 0, cb ? cb : 1);
+				if (!buf)
+				{
+					SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+					ok = FALSE;
+					break;
+				}
+				memcpy(buf, d, n);
+				ok = op == KOP_ENCRYPT ? k95_CryptEncrypt(nk, 0, a, b, buf, &dn, cb) : k95_CryptDecrypt(nk, 0, a, b, buf, &dn);
+				HeapFree(GetProcessHeap(), 0, buf);
+				break;
+			}
+			}
+			i += 17 + n;
+		}
+		if (!ok)
+		{
+			DWORD e = GetLastError();
+			k95_CryptDestroyKey(nk);
+			SetLastError(e);
+		}
+	}
+	if (ops)
+		HeapFree(GetProcessHeap(), 0, ops);
+	if (hops)
+		HeapFree(GetProcessHeap(), 0, hops);
+	if (blob)
+		HeapFree(GetProcessHeap(), 0, blob);
+	if (!have || !ok)
+	{
+		/* not known, not rebuildable, or the provider cannot: the answer KernelEx gave before */
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+		return FALSE;
+	}
+	*phKey = nk;
+	SetLastError(e0);
 	return TRUE;
 }

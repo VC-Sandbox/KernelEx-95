@@ -7,7 +7,8 @@
  *  with fresh hashes of the same data), a duplicate of a finished hash, of a duplicate, a hash duplicated after the
  *  original is destroyed, HMAC (SHA-1 over an RC4 key from a hashed password), MAC; argument errors (reserved
  *  pointer, flags, NULL output, a bad handle); CryptDuplicateKey on an RC4 key (and whether the copy decrypts what
- *  the original encrypted).
+ *  the original encrypted; after the HMAC lines: whether a copy made in the middle of the key stream continues it,
+ *  and CryptDuplicateKey's argument errors).
  *    k98cdup          (log k98cdup.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98cdup.exe k98cdup.c
  */
@@ -202,6 +203,49 @@ static void keys(HCRYPTPROV p, const char* pname)
 	}
 	/* MAC and HMAC over this key */
 	one(p, pname, "HMAC-SHA1", CALG_HMAC, k, TRUE);
+	if (r && dupk)
+	{
+		/* a copy made in the middle of the key stream continues it */
+		n = 5;
+		memcpy(buf, "abcde", 5);
+		CryptEncrypt(k, 0, FALSE, 0, buf, &n, sizeof(buf));
+		d = 0;
+		if (dupk(k, NULL, 0, &d))
+		{
+			BYTE b2[8];
+			memcpy(buf, "fghij", 5);
+			memcpy(b2, "fghij", 5);
+			n = 5;
+			CryptEncrypt(k, 0, FALSE, 0, buf, &n, sizeof(buf));
+			n = 5;
+			CryptEncrypt(d, 0, FALSE, 0, b2, &n, sizeof(b2));
+			fprintf(g, "%s: copy in mid-stream %s\n", pname, memcmp(buf, b2, 5) ? "starts again" : "continues");
+			CryptDestroyKey(d);
+		}
+		else
+			fprintf(g, "%s: copy in mid-stream -> 0 error %08lx\n", pname, GetLastError());
+	}
+	/* argument errors (CRYPTDUP: not measured for keys before) */
+	if (dupk)
+	{
+		DWORD res = 0;
+		SetLastError(0x12345678);
+		r = dupk(k, &res, 0, &d);
+		fprintf(g, "%s: key reserved pointer -> %d error %08lx\n", pname, r, GetLastError());
+		if (r)
+			CryptDestroyKey(d);
+		SetLastError(0x12345678);
+		r = dupk(k, NULL, 1, &d);
+		fprintf(g, "%s: key flags 1 -> %d error %08lx\n", pname, r, GetLastError());
+		if (r)
+			CryptDestroyKey(d);
+		SetLastError(0x12345678);
+		r = dupk(k, NULL, 0, NULL);
+		fprintf(g, "%s: key NULL output -> %d error %08lx\n", pname, r, GetLastError());
+		SetLastError(0x12345678);
+		r = dupk(0, NULL, 0, &d);
+		fprintf(g, "%s: key handle 0 -> %d error %08lx\n", pname, r, GetLastError());
+	}
 	CryptDestroyKey(k);
 }
 
