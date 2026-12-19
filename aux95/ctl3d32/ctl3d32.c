@@ -310,6 +310,16 @@ X95 LRESULT WINAPI x95_ListWndProc3d(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
 X95 LRESULT WINAPI x95_ComboWndProc3d(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
+	/* 98 SE's ComboWndProc3d leaves the last error untouched for WM_GETTEXTLENGTH on a drop-down list; 95's
+	 * COMBOBOX procedure sets it to 0 there (k98c3d: the list/static/edit procedures, reached the same way, leave
+	 * it alone on 95 too) */
+	if (msg == WM_GETTEXTLENGTH)
+	{
+		DWORD e = GetLastError();
+		LRESULT r = forward(h, msg, wp, lp, "ComboBox");
+		SetLastError(e);
+		return r;
+	}
 	return forward(h, msg, wp, lp, "ComboBox");
 }
 

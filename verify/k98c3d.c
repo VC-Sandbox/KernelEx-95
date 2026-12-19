@@ -171,6 +171,17 @@ static void wndprocs(void)
 			fprintf(g, "%s(own control, WM_GETTEXTLENGTH) -> %ld (%lu)\n", p[i].name, (long) r1, LE());
 		}
 	}
+	/* round 5: does the system's own COMBOBOX procedure (no CTL3D32 in between) leave the last error alone for
+	 * WM_GETTEXTLENGTH? Tells whether a 95/98 difference in ComboWndProc3d comes from CTL3D32 or from USER */
+	{
+		LRESULT r;
+		PRE();
+		r = CallWindowProcA(class_proc("COMBOBOX"), combo, WM_GETTEXTLENGTH, 0, 0);
+		fprintf(g, "COMBOBOX class procedure(own control, WM_GETTEXTLENGTH) -> %ld (%lu)\n", (long) r, LE());
+		PRE();
+		r = SendMessageA(combo, WM_GETTEXTLENGTH, 0, 0);
+		fprintf(g, "SendMessageA(combo, WM_GETTEXTLENGTH) -> %ld (%lu)\n", (long) r, LE());
+	}
 	{
 		WNDPROC f = (WNDPROC) fn("Ctl3dDlgProc");
 		if (f)
