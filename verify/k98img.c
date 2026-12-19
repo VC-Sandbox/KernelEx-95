@@ -8,9 +8,18 @@
  *  and diff the logs. [load] names the folder the DLL came from (system / other) and the exports; [alpha],
  *  [transparent] and [gradient] draw into 32-, 24-, 16- (5-5-5) and 8-bit (6x6x6 cube + greys) DIB sections and log
  *  each call's answer, its last error (set to 57005 before the call) and a checksum of the target's bits.
- *  GradientFill with NULL vertex or mesh arrays and every AlphaBlend into the 8-bit DIB section run in a child
- *  process each (a fault there is logged, not fatal: 98 SE's AlphaBlend faults into an 8-bit DIB section).
+ *  Every case runs in a child process (the parent only writes the headers): each target depth of each section is one
+ *  child, every AlphaBlend into the 8-bit DIB section and GradientFill with NULL vertex or mesh arrays a child of its
+ *  own. A child that faults logs the case, the exception, the faulting module and offset (and for an access violation
+ *  the address it touched) and ends; the parent then starts the next case in a new child, so one fault loses one case
+ *  (98 SE's own AlphaBlend has faulted in its first case and in its first case into the 8-bit DIB section). Each child
+ *  calls vSetDdrawflag first, as the single process of the first probe did.
+ *  [stack] repeats "dib32 SCA 128" as the first AlphaBlend of a child after filling 16 KB of the stack below the call
+ *  with 00, CC and 5A: different answers or sums there mean the DLL reads stack memory it did not write (98 SE's 1:1
+ *  blends gave different sums in two runs of the same EXE, and the same first case ran in one build and faulted in
+ *  another, whose only difference there is the depth of the stack).
  *  Usage: k98img [log]      (default C:\K98IMG.LOG)
+ *         (child: k98img log section depth first end - section a/t/g/s, cases first..end-1 of that depth)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98img.exe k98img.c
  *         -lmsimg32 -lgdi32 -lversion
  */
@@ -25,8 +34,7 @@
 
 static FILE* g;
 static char g_log[MAX_PATH];
-static int g_only_t = -1, g_only_c = -1;     /* child process: the one case to run ... */
-static char g_only_sec = 0;                  /* ... of [alpha] ('a') or [gradient] ('g') */
+static struct { const struct sec_t* sec; unsigned t, c; } g_cur;   /* child: the case running (for the fault line) */
 #define LOG(...) do { fprintf(g, __VA_ARGS__); fflush(g); } while (0)
 #define PRE() SetLastError(0xDEAD)
 #define LE() GetLastError()
@@ -138,35 +146,350 @@ static void source_any(dib* s)
 	GdiFlush();
 }
 
+
 static const int g_bpps[] = { 32, 24, 16, 8 };
 
-/* one case in a child process, which appends its line to the log; a fault or hang is logged here (the exit code) */
-static void run_child(char sec, unsigned t, unsigned c, const char* label, int width)
+/* the stack below the caller: 16 KB filled with v (the next call's frame lies in it) */
+static void __attribute__((noinline)) stack_fill(int v)
 {
-	char self[MAX_PATH], cmd[MAX_PATH * 2 + 32];
-	STARTUPINFOA si;
-	PROCESS_INFORMATION pi;
-	DWORD code = 0;
-	GetModuleFileNameA(NULL, self, sizeof(self));
-	sprintf(cmd, "\"%s\" \"%s\" %u %u %c", self, g_log, t, c, sec);
-	ZeroMemory(&si, sizeof(si));
-	si.cb = sizeof(si);
-	fclose(g);
-	if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+	volatile BYTE b[16384];
+	int i;
+	for (i = 0 ; i < (int) sizeof(b) ; i++)
+		b[i] = (BYTE) v;
+}
+
+/********************************* [alpha] *********************************/
+
+static const char* const g_alpha_cases[] = {
+	"SCA 128", "SCA 255", "SCA 0", "per-pixel SCA 255", "per-pixel SCA 100", "stretch x2 SCA 200",
+	"shrink per-pixel", "source = destination, overlapping", "source rectangle past the bitmap",
+	"negative destination width", "negative source width", "BlendOp 1", "BlendFlags 1", "AlphaFormat 2",
+	"NULL destination DC", "NULL source DC", "zero width", "per-pixel, 24-bit source", "destination MM_ANISOTROPIC x2",
+	"per-pixel, 8-bit source", "destination clipped", "source origin negative" };
+
+/* one AlphaBlend case c into the depth g_bpps[t]; fill >= 0: the stack below the call is filled with it first */
+static void alpha_one(unsigned t, unsigned c, const char* label, int fill)
+{
+	dib d, s;
+	BLENDFUNCTION bf;
+	BOOL r;
+	HDC sdc;
+	int xd = 8, yd = 6, wd = SW, hd = SH, xs = 0, ys = 0, ws = SW, hs = SH;
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
 	{
-		if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0)
-			TerminateProcess(pi.hProcess, 0xDEADDEAD);   /* hung: never leave it behind */
-		GetExitCodeProcess(pi.hProcess, &code);
-		CloseHandle(pi.hProcess);
-		CloseHandle(pi.hThread);
+		LOG("  dib%-2d %-34s -> no target DIB section\n", g_bpps[t], label);
+		dib_free(&d);
+		return;
 	}
+	dib_new(&s, SW, SH, c == 17 ? 24 : c == 19 ? 8 : 32);
+	background(&d);
+	if (c == 17 || c == 19)
+		source_any(&s);
 	else
-		code = 0xFFFFFFFF;
+		source32(&s);
+	sdc = s.dc;
+	bf.BlendOp = AC_SRC_OVER;
+	bf.BlendFlags = 0;
+	bf.SourceConstantAlpha = 128;
+	bf.AlphaFormat = 0;
+	switch (c)
+	{
+	case 1: bf.SourceConstantAlpha = 255; break;
+	case 2: bf.SourceConstantAlpha = 0; break;
+	case 3: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; break;
+	case 4: bf.SourceConstantAlpha = 100; bf.AlphaFormat = AC_SRC_ALPHA; break;
+	case 5: bf.SourceConstantAlpha = 200; xd = 0; yd = 0; wd = DW; hd = DH; break;
+	case 6: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; wd = 16; hd = 12; break;
+	case 7: sdc = d.dc; xs = 2; ys = 1; break;
+	case 8: xs = 20; break;
+	case 9: wd = -SW; break;
+	case 10: ws = -SW; break;
+	case 11: bf.BlendOp = 1; break;
+	case 12: bf.BlendFlags = 1; break;
+	case 13: bf.AlphaFormat = 2; break;
+	case 14: break;
+	case 15: sdc = NULL; break;
+	case 16: wd = 0; break;
+	case 17: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; break;
+	case 18: SetMapMode(d.dc, MM_ANISOTROPIC); SetWindowExtEx(d.dc, 1, 1, NULL); SetViewportExtEx(d.dc, 2, 2, NULL);
+		xd = 4; yd = 3; break;
+	case 19: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; break;
+	case 20: IntersectClipRect(d.dc, 10, 10, 30, 20); break;
+	case 21: xs = -4; ys = -3; break;
+	}
+	PRE();
+	if (fill >= 0)
+		stack_fill(fill);
+	r = AlphaBlend(c == 14 ? NULL : d.dc, xd, yd, wd, hd, sdc, xs, ys, ws, hs, bf);
+	LOG("  dib%-2d %-34s -> %d (%lu) sum %08lx\n", g_bpps[t], label, r, LE(), sum(&d));
+	dib_free(&s);
+	dib_free(&d);
+}
+
+static void alpha_case(unsigned t, unsigned c)
+{
+	alpha_one(t, c, g_alpha_cases[c], -1);
+}
+
+/********************************* [transparent] *********************************/
+
+static const char* const g_trans_cases[] = {
+	"same size", "colour not present", "stretch x2", "shrink", "negative destination width",
+	"negative source height", "NULL destination DC", "NULL source DC", "source past the bitmap", "8-bit source",
+	"monochrome source, white transparent", "zero height", "destination MM_ANISOTROPIC x2", "colour 0x01ff00ff",
+	"colour PALETTEINDEX(5)" };
+
+static void trans_case(unsigned t, unsigned c)
+{
+	dib d, s;
+	BOOL r;
+	HDC sdc, ddc;
+	UINT col = RGB(255, 0, 255);
+	int xd = 8, yd = 6, wd = SW, hd = SH, xs = 0, ys = 0, ws = SW, hs = SH;
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-38s -> no target DIB section\n", g_bpps[t], g_trans_cases[c]);
+		dib_free(&d);
+		return;
+	}
+	dib_new(&s, SW, SH, c == 9 ? 8 : c == 10 ? 1 : 32);
+	background(&d);
+	source_any(&s);
+	sdc = s.dc;
+	ddc = d.dc;
+	switch (c)
+	{
+	case 1: col = RGB(1, 2, 3); break;
+	case 2: xd = 0; yd = 0; wd = DW; hd = DH; break;
+	case 3: wd = 16; hd = 12; break;
+	case 4: wd = -SW; break;
+	case 5: hs = -SH; break;
+	case 6: ddc = NULL; break;
+	case 7: sdc = NULL; break;
+	case 8: xs = 20; break;
+	case 10: col = RGB(255, 255, 255); break;
+	case 11: hd = 0; break;
+	case 12: SetMapMode(d.dc, MM_ANISOTROPIC); SetWindowExtEx(d.dc, 1, 1, NULL); SetViewportExtEx(d.dc, 2, 2, NULL);
+		xd = 4; yd = 3; break;
+	case 13: col = 0x01ff00ff; break;
+	case 14: col = PALETTEINDEX(5); break;
+	}
+	PRE();
+	r = TransparentBlt(ddc, xd, yd, wd, hd, sdc, xs, ys, ws, hs, col);
+	LOG("  dib%-2d %-38s -> %d (%lu) sum %08lx\n", g_bpps[t], g_trans_cases[c], r, LE(), sum(&d));
+	dib_free(&s);
+	dib_free(&d);
+}
+
+/********************************* [gradient] *********************************/
+
+static const char* const g_grad_cases[] = {
+	"RECT_H", "RECT_V", "TRIANGLE", "two RECT_H", "RECT_H upper-left below-right", "mode 3", "no vertices",
+	"no meshes", "NULL vertices", "NULL meshes", "TRIANGLE partly outside", "RECT_V with alpha",
+	"RECT_H low colour bits 0x80", "TRIANGLE degenerate (a line)", "RECT_H MM_ANISOTROPIC x2", "NULL DC",
+	"RECT_H width 1" };
+
+static void grad_case(unsigned t, unsigned c)
+{
+	dib d;
+	BOOL r;
+	TRIVERTEX v[4];
+	GRADIENT_RECT gr[2] = { { 0, 1 }, { 2, 3 } };
+	GRADIENT_TRIANGLE gt = { 0, 1, 2 };
+	void* mesh = gr;
+	ULONG nv = 2, nm = 1, mode = GRADIENT_FILL_RECT_H;
+	HDC dc;
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-30s -> no target DIB section\n", g_bpps[t], g_grad_cases[c]);
+		dib_free(&d);
+		return;
+	}
+	background(&d);
+	dc = d.dc;
+	ZeroMemory(v, sizeof(v));
+	v[0].x = 4; v[0].y = 3; v[0].Red = 0xff00; v[0].Green = 0x2000; v[0].Blue = 0x0000; v[0].Alpha = 0;
+	v[1].x = 60; v[1].y = 40; v[1].Red = 0x0000; v[1].Green = 0xc000; v[1].Blue = 0xff00; v[1].Alpha = 0;
+	v[2].x = 10; v[2].y = 44; v[2].Red = 0x8000; v[2].Green = 0x8000; v[2].Blue = 0x1000;
+	v[3].x = 50; v[3].y = 20; v[3].Red = 0x4000; v[3].Green = 0xff00; v[3].Blue = 0x4000;
+	switch (c)
+	{
+	case 1: mode = GRADIENT_FILL_RECT_V; break;
+	case 2: mode = GRADIENT_FILL_TRIANGLE; mesh = &gt; nv = 3; break;
+	case 3: nv = 4; nm = 2; v[2].x = 20; v[2].y = 30; v[3].x = 63; v[3].y = 47; break;
+	case 4: gr[0].UpperLeft = 1; gr[0].LowerRight = 0; break;
+	case 5: mode = 3; break;
+	case 6: nv = 0; break;
+	case 7: nm = 0; break;
+	case 8: break;
+	case 9: mesh = NULL; break;
+	case 10: mode = GRADIENT_FILL_TRIANGLE; mesh = &gt; nv = 3; v[0].x = -20; v[1].x = 90; break;
+	case 11: mode = GRADIENT_FILL_RECT_V; v[0].Alpha = 0xff00; v[1].Alpha = 0x4000; break;
+	case 12: v[0].Red = 0xff80; v[0].Green = 0x2080; v[1].Blue = 0xfe80; break;
+	case 13: mode = GRADIENT_FILL_TRIANGLE; mesh = &gt; nv = 3; v[2].x = 32; v[2].y = 21; v[0].x = 4; v[0].y = 2;
+		v[1].x = 60; v[1].y = 40; break;
+	case 14: SetMapMode(dc, MM_ANISOTROPIC); SetWindowExtEx(dc, 2, 2, NULL); SetViewportExtEx(dc, 1, 1, NULL); break;
+	case 15: dc = NULL; break;
+	case 16: v[1].x = 5; break;
+	}
+	PRE();
+	r = GradientFill(dc, c == 8 ? NULL : v, nv, mesh, nm, mode);
+	LOG("  dib%-2d %-30s -> %d (%lu) sum %08lx\n", g_bpps[t], g_grad_cases[c], r, LE(), sum(&d));
+	dib_free(&d);
+}
+
+/********************************* [stack] *********************************/
+
+static const char* const g_stack_cases[] = { "SCA 128, stack filled 00", "SCA 128, stack filled CC",
+	"SCA 128, stack filled 5A" };
+static const int g_stack_fill[] = { 0x00, 0xCC, 0x5A };
+
+static void stack_case(unsigned t, unsigned c)
+{
+	alpha_one(t, 0, g_stack_cases[c], g_stack_fill[c]);
+}
+
+/********************************* children *********************************/
+
+struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
+static const struct sec_t g_secs[] = {
+	{ 'a', g_alpha_cases, sizeof(g_alpha_cases) / sizeof(g_alpha_cases[0]), 34, alpha_case },
+	{ 't', g_trans_cases, sizeof(g_trans_cases) / sizeof(g_trans_cases[0]), 38, trans_case },
+	{ 'g', g_grad_cases, sizeof(g_grad_cases) / sizeof(g_grad_cases[0]), 30, grad_case },
+	{ 's', g_stack_cases, sizeof(g_stack_cases) / sizeof(g_stack_cases[0]), 34, stack_case },
+};
+#define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
+#define CHILD_WAIT 30000
+
+static const struct sec_t* sec_find(char id)
+{
+	unsigned i;
+	for (i = 0 ; i < sizeof(g_secs) / sizeof(g_secs[0]) ; i++)
+		if (g_secs[i].id == id)
+			return &g_secs[i];
+	return NULL;
+}
+
+/* child: a fault logs the case, the exception, where it happened and ends the process (no error box on 9x) */
+static LONG WINAPI child_filter(EXCEPTION_POINTERS* e)
+{
+	MEMORY_BASIC_INFORMATION mbi;
+	char mod[MAX_PATH], *b;
+	DWORD at = (DWORD) e->ExceptionRecord->ExceptionAddress, base = 0;
+	mod[0] = 0;
+	if (VirtualQuery((void*) at, &mbi, sizeof(mbi)) && mbi.AllocationBase)
+	{
+		base = (DWORD) mbi.AllocationBase;
+		if (!GetModuleFileNameA((HMODULE) mbi.AllocationBase, mod, sizeof(mod)))
+			mod[0] = 0;
+	}
+	b = strrchr(mod, '\\');
+	if (g && g_cur.sec)
+	{
+		LOG("  dib%-2d %-*s -> fault %08lx at %s+%lx", g_bpps[g_cur.t], g_cur.sec->width, g_cur.sec->names[g_cur.c],
+			e->ExceptionRecord->ExceptionCode, mod[0] ? (b ? b + 1 : mod) : "?", mod[0] ? at - base : at);
+		if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters >= 2)
+			LOG(" (%s %08lx)", e->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading",
+				e->ExceptionRecord->ExceptionInformation[1]);
+		LOG("\n");
+		fclose(g);
+		g = NULL;
+		ExitProcess(FAULT_LOGGED);
+	}
+	ExitProcess(e->ExceptionRecord->ExceptionCode);
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static unsigned count_lines(void)
+{
+	FILE* f = fopen(g_log, "rb");
+	unsigned n = 0;
+	int ch;
+	if (!f)
+		return 0;
+	while ((ch = getc(f)) != EOF)
+		if (ch == '\n')
+			n++;
+	fclose(f);
+	return n;
+}
+
+/* parent: cases first..end-1 of depth t of a section in child processes, each case one log line; after a fault or a
+   hang the next child starts at the case after it */
+static void run_cases(char id, unsigned t, unsigned first, unsigned end)
+{
+	const struct sec_t* sec = sec_find(id);
+	unsigned next = first;
+	while (next < end)
+	{
+		char self[MAX_PATH], cmd[MAX_PATH * 2 + 64];
+		STARTUPINFOA si;
+		PROCESS_INFORMATION pi;
+		DWORD code = 0;
+		unsigned before, done;
+		GetModuleFileNameA(NULL, self, sizeof(self));
+		sprintf(cmd, "\"%s\" \"%s\" %c %u %u %u", self, g_log, id, t, next, end);
+		ZeroMemory(&si, sizeof(si));
+		si.cb = sizeof(si);
+		fclose(g);
+		before = count_lines();
+		if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+		{
+			if (WaitForSingleObject(pi.hProcess, CHILD_WAIT) != WAIT_OBJECT_0)
+			{
+				TerminateProcess(pi.hProcess, 0xDEADDEAD);   /* hung: never leave it behind */
+				WaitForSingleObject(pi.hProcess, 5000);
+			}
+			GetExitCodeProcess(pi.hProcess, &code);
+			CloseHandle(pi.hProcess);
+			CloseHandle(pi.hThread);
+		}
+		else
+			code = 0xFFFFFFFF;
+		done = count_lines() - before;
+		g = fopen(g_log, "a");
+		if (!g)
+			ExitProcess(1);
+		next += done;
+		if (next < end && !(code == FAULT_LOGGED && done))
+		{
+			/* the child logged nothing for this case: a hang, a fault it could not log or a failed start */
+			LOG("  dib%-2d %-*s -> child ended with %08lx\n", g_bpps[t], sec->width, sec->names[next], code);
+			next++;
+		}
+	}
+}
+
+static int child_main(char** argv)
+{
+	const struct sec_t* sec = sec_find(argv[2][0]);
+	unsigned t = (unsigned) atoi(argv[3]), c = (unsigned) atoi(argv[4]), end = (unsigned) atoi(argv[5]);
+	HMODULE h = GetModuleHandleA("MSIMG32.DLL");
+	SetUnhandledExceptionFilter(child_filter);
+	SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
+	if (!sec || t >= sizeof(g_bpps) / sizeof(g_bpps[0]) || end > sec->n)
+		return 3;
 	g = fopen(g_log, "a");
 	if (!g)
-		ExitProcess(1);
-	if (code)
-		LOG("  dib%-2d %-*s -> child ended with %08lx (fault)\n", g_bpps[t], width, label, code);
+		return 2;
+	if (h)
+	{
+		/* the first probe's single process had called it before its first case */
+		typedef void (WINAPI* vs_t)(void);
+		vs_t v = (vs_t) GetProcAddress(h, "vSetDdrawflag");
+		if (v)
+			v();
+	}
+	g_cur.sec = sec;
+	g_cur.t = t;
+	for ( ; c < end ; c++)
+	{
+		g_cur.c = c;
+		sec->run(t, c);
+	}
+	fclose(g);
+	g = NULL;
+	return 0;
 }
 
 /********************************* [load] *********************************/
@@ -214,236 +537,39 @@ static void sec_load(void)
 	}
 }
 
-/********************************* [alpha] *********************************/
-
-static void sec_alpha(void)
-{
-	static const char* const cases[] = {
-		"SCA 128", "SCA 255", "SCA 0", "per-pixel SCA 255", "per-pixel SCA 100", "stretch x2 SCA 200",
-		"shrink per-pixel", "source = destination, overlapping", "source rectangle past the bitmap",
-		"negative destination width", "negative source width", "BlendOp 1", "BlendFlags 1", "AlphaFormat 2",
-		"NULL destination DC", "NULL source DC", "zero width", "per-pixel, 24-bit source", "destination MM_ANISOTROPIC x2",
-		"per-pixel, 8-bit source", "destination clipped", "source origin negative" };
-	unsigned t, c;
-	if (g_only_t < 0)
-		LOG("[alpha] AlphaBlend into %dx%d DIB sections from a %dx%d 32-bit source\n", DW, DH, SW, SH);
-	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
-		for (c = 0 ; c < sizeof(cases) / sizeof(cases[0]) ; c++)
-		{
-			if (g_only_t >= 0 && ((int) t != g_only_t || (int) c != g_only_c))
-				continue;
-			if (g_only_t < 0 && g_bpps[t] == 8)
-			{
-				/* 98 SE's AlphaBlend faults into the 8-bit DIB section: each case in a child process */
-				run_child('a', t, c, cases[c], 34);
-				continue;
-			}
-			dib d, s;
-			BLENDFUNCTION bf;
-			BOOL r;
-			HDC sdc;
-			int xd = 8, yd = 6, wd = SW, hd = SH, xs = 0, ys = 0, ws = SW, hs = SH;
-			if (!dib_new(&d, DW, DH, g_bpps[t]))
-				return;
-			dib_new(&s, SW, SH, c == 17 ? 24 : c == 19 ? 8 : 32);
-			background(&d);
-			if (c == 17 || c == 19)
-				source_any(&s);
-			else
-				source32(&s);
-			sdc = s.dc;
-			bf.BlendOp = AC_SRC_OVER;
-			bf.BlendFlags = 0;
-			bf.SourceConstantAlpha = 128;
-			bf.AlphaFormat = 0;
-			switch (c)
-			{
-			case 1: bf.SourceConstantAlpha = 255; break;
-			case 2: bf.SourceConstantAlpha = 0; break;
-			case 3: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; break;
-			case 4: bf.SourceConstantAlpha = 100; bf.AlphaFormat = AC_SRC_ALPHA; break;
-			case 5: bf.SourceConstantAlpha = 200; xd = 0; yd = 0; wd = DW; hd = DH; break;
-			case 6: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; wd = 16; hd = 12; break;
-			case 7: sdc = d.dc; xs = 2; ys = 1; break;
-			case 8: xs = 20; break;
-			case 9: wd = -SW; break;
-			case 10: ws = -SW; break;
-			case 11: bf.BlendOp = 1; break;
-			case 12: bf.BlendFlags = 1; break;
-			case 13: bf.AlphaFormat = 2; break;
-			case 14: break;
-			case 15: sdc = NULL; break;
-			case 16: wd = 0; break;
-			case 17: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; break;
-			case 18: SetMapMode(d.dc, MM_ANISOTROPIC); SetWindowExtEx(d.dc, 1, 1, NULL); SetViewportExtEx(d.dc, 2, 2, NULL);
-				xd = 4; yd = 3; break;
-			case 19: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; break;
-			case 20: IntersectClipRect(d.dc, 10, 10, 30, 20); break;
-			case 21: xs = -4; ys = -3; break;
-			}
-			PRE();
-			r = AlphaBlend(c == 14 ? NULL : d.dc, xd, yd, wd, hd, sdc, xs, ys, ws, hs, bf);
-			LOG("  dib%-2d %-34s -> %d (%lu) sum %08lx\n", g_bpps[t], cases[c], r, LE(), sum(&d));
-			dib_free(&s);
-			dib_free(&d);
-		}
-}
-
-/********************************* [transparent] *********************************/
-
-static void sec_transparent(void)
-{
-	static const char* const cases[] = {
-		"same size", "colour not present", "stretch x2", "shrink", "negative destination width",
-		"negative source height", "NULL destination DC", "NULL source DC", "source past the bitmap", "8-bit source",
-		"monochrome source, white transparent", "zero height", "destination MM_ANISOTROPIC x2", "colour 0x01ff00ff",
-		"colour PALETTEINDEX(5)" };
-	unsigned t, c;
-	LOG("[transparent] TransparentBlt into %dx%d DIB sections, transparent colour ff00ff unless stated\n", DW, DH);
-	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
-		for (c = 0 ; c < sizeof(cases) / sizeof(cases[0]) ; c++)
-		{
-			dib d, s;
-			BOOL r;
-			HDC sdc, ddc;
-			UINT col = RGB(255, 0, 255);
-			int xd = 8, yd = 6, wd = SW, hd = SH, xs = 0, ys = 0, ws = SW, hs = SH;
-			if (!dib_new(&d, DW, DH, g_bpps[t]))
-				return;
-			dib_new(&s, SW, SH, c == 9 ? 8 : c == 10 ? 1 : 32);
-			background(&d);
-			source_any(&s);
-			sdc = s.dc;
-			ddc = d.dc;
-			switch (c)
-			{
-			case 1: col = RGB(1, 2, 3); break;
-			case 2: xd = 0; yd = 0; wd = DW; hd = DH; break;
-			case 3: wd = 16; hd = 12; break;
-			case 4: wd = -SW; break;
-			case 5: hs = -SH; break;
-			case 6: ddc = NULL; break;
-			case 7: sdc = NULL; break;
-			case 8: xs = 20; break;
-			case 10: col = RGB(255, 255, 255); break;
-			case 11: hd = 0; break;
-			case 12: SetMapMode(d.dc, MM_ANISOTROPIC); SetWindowExtEx(d.dc, 1, 1, NULL); SetViewportExtEx(d.dc, 2, 2, NULL);
-				xd = 4; yd = 3; break;
-			case 13: col = 0x01ff00ff; break;
-			case 14: col = PALETTEINDEX(5); break;
-			}
-			PRE();
-			r = TransparentBlt(ddc, xd, yd, wd, hd, sdc, xs, ys, ws, hs, col);
-			LOG("  dib%-2d %-38s -> %d (%lu) sum %08lx\n", g_bpps[t], cases[c], r, LE(), sum(&d));
-			dib_free(&s);
-			dib_free(&d);
-		}
-}
-
-/********************************* [gradient] *********************************/
-
-static void sec_gradient(void)
-{
-	static const char* const cases[] = {
-		"RECT_H", "RECT_V", "TRIANGLE", "two RECT_H", "RECT_H upper-left below-right", "mode 3", "no vertices",
-		"no meshes", "NULL vertices", "NULL meshes", "TRIANGLE partly outside", "RECT_V with alpha",
-		"RECT_H low colour bits 0x80", "TRIANGLE degenerate (a line)", "RECT_H MM_ANISOTROPIC x2", "NULL DC",
-		"RECT_H width 1" };
-	unsigned t, c;
-	if (g_only_t < 0)
-		LOG("[gradient] GradientFill into %dx%d DIB sections\n", DW, DH);
-	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
-		for (c = 0 ; c < sizeof(cases) / sizeof(cases[0]) ; c++)
-		{
-			if (g_only_t >= 0 && ((int) t != g_only_t || (int) c != g_only_c))
-				continue;
-			if (g_only_t < 0 && (c == 8 || c == 9))
-			{
-				/* NULL arrays: in a child process */
-				run_child('g', t, c, cases[c], 30);
-				continue;
-			}
-			dib d;
-			BOOL r;
-			TRIVERTEX v[4];
-			GRADIENT_RECT gr[2] = { { 0, 1 }, { 2, 3 } };
-			GRADIENT_TRIANGLE gt = { 0, 1, 2 };
-			void* mesh = gr;
-			ULONG nv = 2, nm = 1, mode = GRADIENT_FILL_RECT_H;
-			HDC dc;
-			if (!dib_new(&d, DW, DH, g_bpps[t]))
-				return;
-			background(&d);
-			dc = d.dc;
-			ZeroMemory(v, sizeof(v));
-			v[0].x = 4; v[0].y = 3; v[0].Red = 0xff00; v[0].Green = 0x2000; v[0].Blue = 0x0000; v[0].Alpha = 0;
-			v[1].x = 60; v[1].y = 40; v[1].Red = 0x0000; v[1].Green = 0xc000; v[1].Blue = 0xff00; v[1].Alpha = 0;
-			v[2].x = 10; v[2].y = 44; v[2].Red = 0x8000; v[2].Green = 0x8000; v[2].Blue = 0x1000;
-			v[3].x = 50; v[3].y = 20; v[3].Red = 0x4000; v[3].Green = 0xff00; v[3].Blue = 0x4000;
-			switch (c)
-			{
-			case 1: mode = GRADIENT_FILL_RECT_V; break;
-			case 2: mode = GRADIENT_FILL_TRIANGLE; mesh = &gt; nv = 3; break;
-			case 3: nv = 4; nm = 2; v[2].x = 20; v[2].y = 30; v[3].x = 63; v[3].y = 47; break;
-			case 4: gr[0].UpperLeft = 1; gr[0].LowerRight = 0; break;
-			case 5: mode = 3; break;
-			case 6: nv = 0; break;
-			case 7: nm = 0; break;
-			case 8: break;
-			case 9: mesh = NULL; break;
-			case 10: mode = GRADIENT_FILL_TRIANGLE; mesh = &gt; nv = 3; v[0].x = -20; v[1].x = 90; break;
-			case 11: mode = GRADIENT_FILL_RECT_V; v[0].Alpha = 0xff00; v[1].Alpha = 0x4000; break;
-			case 12: v[0].Red = 0xff80; v[0].Green = 0x2080; v[1].Blue = 0xfe80; break;
-			case 13: mode = GRADIENT_FILL_TRIANGLE; mesh = &gt; nv = 3; v[2].x = 32; v[2].y = 21; v[0].x = 4; v[0].y = 2;
-				v[1].x = 60; v[1].y = 40; break;
-			case 14: SetMapMode(dc, MM_ANISOTROPIC); SetWindowExtEx(dc, 2, 2, NULL); SetViewportExtEx(dc, 1, 1, NULL); break;
-			case 15: dc = NULL; break;
-			case 16: v[1].x = 5; break;
-			}
-			PRE();
-			r = GradientFill(dc, c == 8 ? NULL : v, nv, mesh, nm, mode);
-			LOG("  dib%-2d %-30s -> %d (%lu) sum %08lx\n", g_bpps[t], cases[c], r, LE(), sum(&d));
-			dib_free(&d);
-		}
-}
-
-/* child: a fault ends the process with the exception code (no error box waiting for a click on 9x) */
-static LONG WINAPI child_filter(EXCEPTION_POINTERS* e)
-{
-	ExitProcess(e->ExceptionRecord->ExceptionCode);
-	return EXCEPTION_EXECUTE_HANDLER;
-}
-
 int main(int argc, char** argv)
 {
+	unsigned t, c;
 	strcpy(g_log, argc >= 2 ? argv[1] : "C:\\K98IMG.LOG");
-	if (argc >= 4)
-	{
-		/* child: one AlphaBlend or GradientFill case, appended to the log */
-		SetUnhandledExceptionFilter(child_filter);
-		SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
-		g_only_t = atoi(argv[2]);
-		g_only_c = atoi(argv[3]);
-		g_only_sec = argc >= 5 ? argv[4][0] : 'g';
-		g = fopen(g_log, "a");
-		if (!g)
-			return 2;
-		if (g_only_sec == 'a')
-			sec_alpha();
-		else
-			sec_gradient();
-		fclose(g);
-		return 0;
-	}
+	if (argc >= 6)
+		return child_main(argv);
 	g = fopen(g_log, "w");
 	if (!g)
 		return 1;
 	LOG("k98img: version %s\n", (GetVersion() & 0xffff) == 0x0004 ? "4.0" : (GetVersion() & 0xffff) == 0x0a04 ? "4.10" :
 		"other");
 	sec_load();
-	sec_alpha();
-	sec_transparent();
-	sec_gradient();
+	LOG("[alpha] AlphaBlend into %dx%d DIB sections from a %dx%d 32-bit source\n", DW, DH, SW, SH);
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		if (g_bpps[t] == 8)
+			for (c = 0 ; c < sec_find('a')->n ; c++)
+				run_cases('a', t, c, c + 1);
+		else
+			run_cases('a', t, 0, sec_find('a')->n);
+	LOG("[transparent] TransparentBlt into %dx%d DIB sections, transparent colour ff00ff unless stated\n", DW, DH);
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		run_cases('t', t, 0, sec_find('t')->n);
+	LOG("[gradient] GradientFill into %dx%d DIB sections\n", DW, DH);
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+	{
+		run_cases('g', t, 0, 8);
+		run_cases('g', t, 8, 9);      /* NULL vertices and NULL meshes: a child each */
+		run_cases('g', t, 9, 10);
+		run_cases('g', t, 10, sec_find('g')->n);
+	}
+	LOG("[stack] the first AlphaBlend of a child, 16 KB of stack below the call filled first\n");
+	for (c = 0 ; c < sec_find('s')->n ; c++)
+		run_cases('s', 0, c, c + 1);
 	LOG("done\n");
 	fclose(g);
 	return 0;
