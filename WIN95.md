@@ -17,7 +17,7 @@ VMM behaviour) and checked on the running system with small probe programs; no W
 | Import loop frame | ImplicitImports cursor at `[ebp-4Ch]` | `[ebp-48h]` | `ExportFrom*Static95_thunk` in `core/thunks.cpp` |
 | PDB `pExeMODREF` | +98h | +94h | `core/k9xlayout.h` |
 | PDB size (KernelEx keeps a pointer right after it) | 0C4h | 0C0h | `core/k9xlayout.h` |
-| PDB `tlsInUseBits` | 3 dwords (80 TLS slots) | 2 dwords (64 slots) | `kexbasen/kernel32/TlsExt.c`: for programs KernelEx runs, TlsAlloc gives 98's index numbers and count (0..78, then 111..1102: 1071, as 4.5.2 on 98 - reasoned from 4.5.2's code, `verify/k98tlsc.c` checks); 63..78 come from the extended table on 95, so they are not in the TIB; each extended index has its own bitmap bit (4.5.2 on 98 frees the wrong bit in TlsFree - not copied). A program KernelEx does not run keeps 95's 64 slots |
+| PDB `tlsInUseBits` | 3 dwords (80 TLS slots) | 2 dwords (64 slots) | `kexbasen/kernel32/TlsExt.c`: for programs KernelEx runs, TlsAlloc gives 98's index numbers and count (0..78, then 111..1102: 1071, as 4.5.2 on 98 - reasoned from 4.5.2's code, `verify/k98tlsc.c` checks); 63..78 come from the extended table on 95, so they are not in the TIB; each extended index has its own bitmap bit (4.5.2 on 98 frees the wrong bit in TlsFree - not copied). A program KernelEx does not run keeps 95's 64 slots. The parity reference (k98tlsc, s98r3) ran with KernelEx off on 98 SE, so it shows 98's native 2..79 and no extended table; the same TlsExt.c code runs on 98 for KernelEx programs (79 reserved, then 111..1102) - a k98tlsc run on 98 SE with KernelEx on confirms the numbering |
 | MODREF `ImplicitImports` | +1Ch | +20h | `core/k9xlayout.h` |
 | K32 object type | byte; process 6, thread 7 | dword; process 5, thread 6 | `core/internals.cpp` |
 | TIB inside the TDB | TDB+8 | TDB+10h | `TlsExt.c` works from the TIB |
@@ -235,14 +235,19 @@ keeps a copy of the hash's record, so the hash may be gone) or CryptImportKey: C
 padding, permissions, effective key length) and the data CryptEncrypt/CryptDecrypt ran through the key (an RC4 key's
 position in its key stream) are replayed on the new key; a host test with a model RC4 provider gives the probe's
 "copy decrypts right", a copy made in mid-stream that continues the stream, and a copy of a copy. Keys from
-CryptGenKey/CryptGetUserKey, a key whose record broke and a provider without CPDuplicateKey still give
-ERROR_CALL_NOT_IMPLEMENTED (98 SE's answers for CryptGenKey/CryptGetUserKey keys are not measured yet: parity round 4
-added `verify/k98cdup.c` [genkey]/[userkey] lines - random RC4 and exportable RC2 keys, a key container's exchange
-pair, an RC4 key made in that container and one imported with the pair, and which argument check wins when several
-are wrong; 95 keeps its answer until that log exists); the argument errors for keys answer as 98 SE (parity run
-s98r2, RC4 key from CryptDeriveKey): reserved pointer and key handle 0 ERROR_INVALID_PARAMETER, flags NTE_BAD_FLAGS,
-a NULL output pointer TRUE with the last error untouched (for a key with a record; checked in CryptDuplicateHash's
-order). Not copied: 98's "HMAC-SHA1: copy after the original was destroyed DIFFERS" (98's HMAC copy depends on the
+CryptGenKey/CryptGetUserKey (parity round 5, measured on 98 SE: `verify/k98cdup.c` [genkey]/[userkey], s98r3): 98 SE
+duplicates them all. On 95 a key pair from CryptGetUserKey is duplicated by asking for the same pair again (98: "public
+key of the copy = original"), and a session key from CryptGenKey by exporting it as a SIMPLEBLOB with its container's
+key exchange pair and importing it again with that pair (salt as at CryptGenKey, CRYPT_EXPORTABLE/CRYPT_NO_SALT as
+given there, then the recorded parameters and data replayed) - the 98 "[userkey] RC4 in the container" case. Still
+ERROR_CALL_NOT_IMPLEMENTED: a CryptGenKey key that is not exportable or lives in a CRYPT_VERIFYCONTEXT handle (no
+exchange pair: 98's "[genkey] RC4" and "[genkey] RC2 exportable" - copying those on 95 needs CryptGenKey itself to
+make keys KernelEx can rebuild, which is not done: an exponent-one exchange key imported into a CRYPT_VERIFYCONTEXT handle is not measured on 95's providers), a key whose record broke and a provider without
+CPDuplicateKey. Argument errors for keys as 98 SE: reserved pointer and key handle 0 ERROR_INVALID_PARAMETER before the
+flags (s98r3: "handle 0 + flags" and "reserved + flags" give ERROR_INVALID_PARAMETER), flags NTE_BAD_FLAGS, a NULL
+output pointer TRUE with the last error untouched for every key with a record (CryptGenKey session keys included) -
+for the key exchange pair from CryptGetUserKey TRUE with NTE_FAIL, as 98 SE (a signature pair is not measured). A
+host test under Wine (`tools/cduptest.c`) gives the [userkey] lines of 98 SE's log. Not copied: 98's "HMAC-SHA1: copy after the original was destroyed DIFFERS" (98's HMAC copy depends on the
 destroyed original - a 98 defect; KernelEx's copy is a fresh hash), and "enhanced: CryptAcquireContext failed" on
 98 (no enhanced provider installed there: machine state). `tools/cduptest.c` (Wine) now runs the key functions
 through k95_cryptdup.c too; data a hash takes in through CryptEncrypt/CryptDecrypt's hHash now goes into its record; RegSetValueExA/W store a value without data (NULL, length 0) of a non-string type, which 95 refuses with ERROR_INVALID_PARAMETER and 98 stores (`verify/k98regv.c`; Opera 12's setup writes its OpenWithProgIDs so); RegNotifyChangeKeyValue (below; RegCloseKey and RegSetValueA are replaced on 95 only to report closes and writes to its watches) |
@@ -669,21 +674,28 @@ LOCALE_FONTSIGNATURE, now logged whole in hex (Arabic xx01, Hebrew 040D, Chinese
 locales only 98 has get their measured value): 962 answers in all (`tools/k95locgen.py` takes several 98 SE logs and
 uses a value only where they agree). A host test of `k95_locale.c` over 95's logged answers gives every value line of
 the s98r log for each locale both systems answer, the FONTSIGNATURE bytes included.
-Not covered: 98 SE answered nothing for any locale of a primary language from 11h up (Japanese, Dutch, Russian,
-Slovak, ... and their 08xx/0Cxx variants) in the rerun too, although each locale ran in a child process of its own -
-so the limit is not per process (in the first run, one process, 98 stopped after Spanish 040C); those locales keep
-95's answers, and 95's own Japanese 0411 and Russian 0419 answers stay. Parity run s98r2 (round 4 analysis): it is not
-the order either - 0807, 0C07, 1407, 0809, 080A, ... (languages below 11h) answered in children started after every
-language-11h+ child had answered nothing, and Arabic, Chinese and Hebrew (01h, 04h, 0Dh) answer only the four
-English-only LCTYPEs 2, 6, 58h, 1013h. Windows 95 with KernelEx off shows the same per-language pattern (u95c
-k98loc_off: Japanese 0411 three LCTYPEs, every other language from 11h nothing) except Russian 0419, which answers
-on the updated 95 machine (u95b/u95c) and not on plain 95 (u95) - so installed language support plays a part; what
-exactly is not known. `verify/k98loc.c range LO HI` (new, run.sh rows k98loc_r01/r11/r11_off/r13/r19/r20/r40)
-runs one language range in one fresh process, logs HKLM\System\CurrentControlSet\Control\Nls (two levels; a value longer than 512 bytes is named and skipped, not the end of the list) and
-the system folder's *.NLS files, and "why" lines with the last error of each GetLocaleInfoA (with and without
-LOCALE_NOUSEROVERRIDE, and the size query) fresh, after Sleep(3000), in a CREATE_NEW_PROCESS_GROUP child, in a
-CREATE_NEW_CONSOLE child and after the range's dumps; until that log exists nothing changes for these locales. French Monaco 180C stays 95's (not valid):
-98 SE's IsValidLocale accepted it in the rerun only and EnumSystemLocalesA listed it in neither run. The W format
+Locales of a primary language from 11h up (Japanese, Dutch, Polish, Russian, Macedonian 042F, Serbian 0C1A, ... and
+their 08xx/0Cxx variants): 98 SE answers nothing for any of them. The rerun (s98r, each locale in a child process of
+its own) showed it first; parity round 4's range runs settle it (`verify/k98loc.c range LO HI`, logs k98loc_r11
+(11h-1Fh), r13, r19, r20 (20h-3Fh): one fresh process per range, "why" lines fresh, after Sleep(3000), in a
+CREATE_NEW_PROCESS_GROUP and a CREATE_NEW_CONSOLE child and after the dumps - every GetLocaleInfoA answers 0 with
+ERROR_INVALID_PARAMETER, the language name and LOCALE_FONTSIGNATURE included, no GetLocaleInfoW line, and the four
+format functions answer 0; IsValidLocale still accepts them; r40 (40h-7Fh) has no valid locale; r01 (01h-10h)
+answers as the rerun). Windows 95 answers some of them itself (Russian 0419 in full and Japanese 0411 in part on the
+updated 95), and KernelEx gave Macedonian 042F and Serbian 0C1A Russian's font signature and date/time formats. For
+the programs KernelEx runs on 95 these locales now answer as 98 SE: GetLocaleInfoA 0 with ERROR_INVALID_PARAMETER
+(and so KernelEx's GetLocaleInfoW 0), GetNumberFormatA/GetCurrencyFormatA/GetDateFormatA/GetTimeFormatA without a
+caller's format 0 (their last error is not in the log: ERROR_INVALID_PARAMETER, as GetLocaleInfoA's). Kept as 95
+answers (not measured on 98 SE): the format functions with a caller's format, and every locale whose primary
+language is that of the system or the user locale - the measured 98 SE ran with 0409 for both, so a 95 set up for
+Russian or Japanese keeps its own locale's data; a k98loc run on a 98 SE with a Russian (or Dutch) user and system
+locale decides it. French Monaco 180C stays 95's (not valid): 98 SE's IsValidLocale accepted it in the rerun (s98r)
+and in the range run r01 but not in the first run (s98), EnumSystemLocalesA listed it in none, and LCID_INSTALLED
+changed between those runs for Icelandic 040F - 98's answer is not stable, so a fresh-boot 98 SE run that asks
+IsValidLocale(180C) several times decides it. LCID_INSTALLED for Finnish 040B: 0 on 98 SE in both runs although its
+installed list (EnumSystemLocalesA) has it and its registry names it - 98's own contradiction, not copied (a FALSE
+here would make programs refuse a working locale).
+The W format
 functions and EnumSystemLocalesW are served by MSLU from 95's data. The k98loc log of 95 with KernelEx has 12706 lines
 against 98's 6839 because KernelEx's GetLocaleInfoW answers on 95 (5924 W lines, one per A line), while stock 98 SE
 has no GetLocaleInfoW (0 W lines); the A lines differ only as described here.
@@ -698,6 +710,13 @@ so on 95 the string at address 0 is now expanded too (read under an exception gu
 not readable). Parity run 1: 98 SE answered 12 (ERROR_ENVVAR_NOT_FOUND) - bytes of the real-mode interrupt table, so
 machine-dependent -, while 95 with this build still answered 0/ERROR_INVALID_PARAMETER: the read of address 0 faults
 on 95 (the guard takes 95's answer). 98's value cannot be had there; it stays 95's.
+ExpandEnvironmentStringsW (parity round 5): MSLU calls the system's ExpandEnvironmentStringsA directly, not
+KernelEx's, so the fix above did not reach it - u95d: W "NULL size 0" gave the A rows' sizes, W "NULL size 100" 0 with
+ERROR_INVALID_PARAMETER (95's A refusing a NULL buffer with a size). KernelEx's ExpandEnvironmentStringsW
+(`kexbasen/kernel32/unikernel32.c`) now passes a NULL buffer with size 0 on 95, so the size query gets the answer 98's
+A gives through MSLU on 98 (KernelEx's W on 98 is the same MSLU forward; the arguments are passed unchanged there).
+The reference log's W lines (ERROR_CALL_NOT_IMPLEMENTED) are stock 98 SE's stub - KernelEx was off for the probe on
+98, while it serves the W function on 98 as on 95.
 
 **Unloading order (FreeLibrary).** When FreeLibrary unloads a DLL, Windows 98 SE calls its DLL_PROCESS_DETACH while
 the DLLs it imports still hold its references and detaches them after it. Windows 95 drops those references first,
@@ -924,8 +943,10 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
   USER keeps no mouse history, so GetMouseMovePoints (and KernelEx's GetMouseMovePointsEx, which calls it) answers
   -1, as 98 SE does for a point not in its history; a wrong cbSize or any resolution but GMMP_USE_DISPLAY_POINTS
   returns 87 as the value; the last error is never changed (measured, `k98u32n`). The thunks answer 0 (98:
-  UserSetDeviceHoldState and UserTickleTimer return leftover 16-bit register values that move between calls - not
-  copied).
+  UserSetDeviceHoldState and UserTickleTimer return 5863 and 16120/16124/0/0 for 0..3 - one 98 SE measurement, copied
+  into every later reference log, so whether they are constants is not shown; `k98u32n` now also calls them again
+  after Sleep(1000), from a deeper stack and on a new thread ("again" lines, appended) - if 98 answers the same
+  there, they are copied, else they stay 0).
 - RealChildWindowFromPoint passes over children whose WM_NCHITTEST is HTTRANSPARENT (group boxes) except static
   controls, as documented (was ChildWindowFromPointEx), and with nothing below gives the group box itself (98 SE,
   `k98win2`; was the parent); GetWindowInfo's WS_ACTIVECAPTION follows the foreground window (GetActiveWindow also

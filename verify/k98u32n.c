@@ -6,6 +6,9 @@
  *  Prints the return value and the last error (set to 0xDEAD before each call), and for a found point the points.
  *  The mouse is moved by the probe with SetCursorPos before the history calls; the result may still depend on what
  *  the mouse did before (98 keeps the last 64 positions).
+ *  Parity round 5 (appended, the lines above are unchanged): UserSetDeviceHoldState(0, 0) and UserTickleTimer(0..3)
+ *  once more after Sleep(1000), from a deeper stack (4 KB of locals) and on a new thread - whether 98 SE's values
+ *  (5863, 16120, 16124) are constants a program could rely on or left over from the caller's state.
  *    k98u32n           (log k98u32n.log in the current directory)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98u32n.exe k98u32n.c -luser32
  */
@@ -27,6 +30,42 @@ typedef int (WINAPI* gmmp_t)(UINT, MOUSEMOVEPOINT*, MOUSEMOVEPOINT*, int, DWORD)
 typedef DWORD (WINAPI* f0_t)(void);
 typedef DWORD (WINAPI* f1_t)(DWORD);
 typedef DWORD (WINAPI* f2_t)(DWORD, DWORD);
+
+static f1_t tickle;
+static f2_t hold;
+
+static void again(const char* where)
+{
+	DWORD r;
+	int i;
+	if (hold)
+	{
+		SetLastError(0xDEAD); r = hold(0, 0);
+		P("again %s: UserSetDeviceHoldState(0, 0) = %lu err %lu", where, r, GetLastError());
+	}
+	if (tickle)
+		for (i = 0 ; i < 4 ; i++)
+		{
+			SetLastError(0xDEAD); r = tickle(i);
+			P("again %s: UserTickleTimer(%d) = %lu err %lu", where, i, r, GetLastError());
+		}
+}
+
+static void deep(void)
+{
+	volatile char pad[4096];
+	int i;
+	for (i = 0 ; i < (int) sizeof(pad) ; i += 512)
+		pad[i] = (char) i;
+	again("deeper stack");
+	pad[0] = 0;
+}
+
+static DWORD WINAPI thread(LPVOID arg)
+{
+	again("new thread");
+	return 0;
+}
 
 static void points(const char* fn, gmmp_t f, UINT cb, MOUSEMOVEPOINT* in, int n, DWORD res, const char* what)
 {
@@ -108,6 +147,22 @@ int main(void)
 			SetLastError(0xDEAD); r = d(1); P("UserTickleTimer(1) = %lu err %lu", r, GetLastError());
 			SetLastError(0xDEAD); r = d(2); P("UserTickleTimer(2) = %lu err %lu", r, GetLastError());
 			SetLastError(0xDEAD); r = d(3); P("UserTickleTimer(3) = %lu err %lu", r, GetLastError());
+		}
+		hold = c;
+		tickle = d;
+	}
+	if (hold || tickle)
+	{
+		HANDLE t;
+		DWORD id;
+		Sleep(1000);
+		again("after Sleep(1000)");
+		deep();
+		t = CreateThread(NULL, 0, thread, NULL, 0, &id);
+		if (t)
+		{
+			WaitForSingleObject(t, 10000);
+			CloseHandle(t);
 		}
 	}
 	fclose(g);
