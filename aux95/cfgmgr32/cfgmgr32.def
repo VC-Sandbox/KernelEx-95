@@ -69,12 +69,12 @@ EXPORTS
 	CM_Get_Device_ID_ExW=x95_CM_Get_Device_ID_ExW @66
 	CM_Get_Device_ID_ListA=x95_CM_Get_Device_ID_ListA @67
 	CM_Get_Device_ID_ListW=x95_CM_Get_Device_ID_ListW @68
-	CM_Get_Device_ID_List_ExA=k95stub_CM_Get_Device_ID_List_ExA @69
-	CM_Get_Device_ID_List_ExW=k95stub_CM_Get_Device_ID_List_ExW @70
+	CM_Get_Device_ID_List_ExA=x95_CM_Get_Device_ID_List_ExA @69
+	CM_Get_Device_ID_List_ExW=x95_CM_Get_Device_ID_List_ExW @70
 	CM_Get_Device_ID_List_SizeA=x95_CM_Get_Device_ID_List_SizeA @71
 	CM_Get_Device_ID_List_SizeW=x95_CM_Get_Device_ID_List_SizeW @72
-	CM_Get_Device_ID_List_Size_ExA=k95stub_CM_Get_Device_ID_List_Size_ExA @73
-	CM_Get_Device_ID_List_Size_ExW=k95stub_CM_Get_Device_ID_List_Size_ExW @74
+	CM_Get_Device_ID_List_Size_ExA=x95_CM_Get_Device_ID_List_Size_ExA @73
+	CM_Get_Device_ID_List_Size_ExW=x95_CM_Get_Device_ID_List_Size_ExW @74
 	CM_Get_Device_ID_Size=x95_CM_Get_Device_ID_Size @75
 	CM_Get_Device_ID_Size_Ex=x95_CM_Get_Device_ID_Size_Ex @76
 	CM_Get_Device_Interface_AliasA=k95stub_CM_Get_Device_Interface_AliasA @77
@@ -116,7 +116,7 @@ EXPORTS
 	CM_Get_Sibling=x95_CM_Get_Sibling @113
 	CM_Get_Sibling_Ex=x95_CM_Get_Sibling_Ex @114
 	CM_Get_Version=x95_CM_Get_Version @115
-	CM_Get_Version_Ex=k95stub_CM_Get_Version_Ex @116
+	CM_Get_Version_Ex=x95_CM_Get_Version_Ex @116
 	CM_Intersect_Range_List=k95stub_CM_Intersect_Range_List @117
 	CM_Invert_Range_List=k95stub_CM_Invert_Range_List @118
 	CM_Is_Dock_Station_Present=k95stub_CM_Is_Dock_Station_Present @119
@@ -135,7 +135,7 @@ EXPORTS
 	CM_Open_Class_Key_ExA=k95stub_CM_Open_Class_Key_ExA @132
 	CM_Open_Class_Key_ExW=k95stub_CM_Open_Class_Key_ExW @133
 	CM_Open_DevNode_Key=x95_CM_Open_DevNode_Key @134
-	CM_Open_DevNode_Key_Ex=k95stub_CM_Open_DevNode_Key_Ex @135
+	CM_Open_DevNode_Key_Ex=x95_CM_Open_DevNode_Key_Ex @135
 	CM_Query_Arbitrator_Free_Data=k95stub_CM_Query_Arbitrator_Free_Data @136
 	CM_Query_Arbitrator_Free_Data_Ex=k95stub_CM_Query_Arbitrator_Free_Data_Ex @137
 	CM_Query_Arbitrator_Free_Size=k95stub_CM_Query_Arbitrator_Free_Size @138
@@ -152,7 +152,11 @@ EXPORTS
 	CM_Register_Device_Interface_ExW=k95stub_CM_Register_Device_Interface_ExW @149
 	CM_Remove_SubTree=k95stub_CM_Remove_SubTree @150
 	CM_Remove_SubTree_Ex=k95stub_CM_Remove_SubTree_Ex @151
+	CM_Remove_Unmarked_Children=x95_CM_Remove_Unmarked_Children @152
+	CM_Remove_Unmarked_Children_Ex=x95_CM_Remove_Unmarked_Children_Ex @153
 	CM_Request_Eject_PC=k95stub_CM_Request_Eject_PC @154
+	CM_Reset_Children_Marks=x95_CM_Reset_Children_Marks @155
+	CM_Reset_Children_Marks_Ex=x95_CM_Reset_Children_Marks_Ex @156
 	CM_Run_Detection=k95stub_CM_Run_Detection @157
 	CM_Run_Detection_Ex=k95stub_CM_Run_Detection_Ex @158
 	CM_Set_DevNode_Problem=k95stub_CM_Set_DevNode_Problem @159
