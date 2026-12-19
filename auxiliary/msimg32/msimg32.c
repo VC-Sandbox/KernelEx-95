@@ -52,16 +52,13 @@ BOOL WINAPI DllMain (HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
 
 
 /* win95 port: the bitmap selected into a memory DC (DIB section or DDB): its size and depth, FALSE for other DCs */
-static BOOL dc_bitmap(HDC dc, DIBSECTION* ds, BOOL* dibsec)
+static BOOL dc_bitmap(HDC dc, BITMAP* bm)
 {
-	HGDIOBJ bm;
-	int n;
-	if ( GetObjectType(dc) != OBJ_MEMDC || (bm = GetCurrentObject(dc, OBJ_BITMAP)) == NULL )
+	HGDIOBJ h;
+	if ( GetObjectType(dc) != OBJ_MEMDC || (h = GetCurrentObject(dc, OBJ_BITMAP)) == NULL )
 		return FALSE;
-	ZeroMemory(ds, sizeof(*ds));
-	n = GetObject(bm, sizeof(*ds), ds);
-	*dibsec = n == sizeof(*ds);
-	return n >= (int) sizeof(BITMAP);
+	ZeroMemory(bm, sizeof(*bm));
+	return GetObject(h, sizeof(*bm), bm) == (int) sizeof(BITMAP);
 }
 
 /* win95 port: the checks Windows 98 SE's AlphaBlend makes, as measured with verify/k98img.c on 98 SE (its own
@@ -74,14 +71,14 @@ static BOOL dc_bitmap(HDC dc, DIBSECTION* ds, BOOL* dibsec)
  *  - a source rectangle not inside the source bitmap (origin negative, or past the right edge): FALSE, last error
  *    unchanged;
  *  - SourceConstantAlpha 0: TRUE, nothing drawn;
- *  - source DC = destination DC with overlapping rectangles: TRUE, nothing drawn (98 leaves the bits as they were);
- *  - an 8-bit DIB section as the destination: 98 SE faults inside AlphaBlend (the probe's process ends with an
- *    illegal operation box). Not copied: FALSE, ERROR_INVALID_PARAMETER. */
+ *  - source DC = destination DC with overlapping rectangles: TRUE, nothing drawn (98 leaves the bits as they were).
+ * An 8-bit DIB section as the destination is drawn as before: 98 SE's probe process died with an illegal operation
+ * box at its first 8-bit case (SCA 128), with no fault details; where it faults and what 98 answers for the other
+ * 8-bit cases is not measured (verify/k98img.c now runs each one in a child process), and a fault is not copied. */
 static int alpha98_check(HDC hdcDest, int xd, int yd, int wd, int hd, HDC hdcSrc, int xs, int ys, int ws, int hs,
 	BLENDFUNCTION bf)
 {
-	DIBSECTION ds;
-	BOOL dibsec;
+	BITMAP bm;
 	if ( !hdcDest )
 	{
 		SetLastError(ERROR_INVALID_HANDLE);
@@ -97,25 +94,20 @@ static int alpha98_check(HDC hdcDest, int xd, int yd, int wd, int hd, HDC hdcSrc
 	}
 	if ( !wd || !hd )
 		return FALSE;
-	if ( dc_bitmap(hdcSrc, &ds, &dibsec) )
+	if ( dc_bitmap(hdcSrc, &bm) )
 	{
-		if ( (bf.AlphaFormat & AC_SRC_ALPHA) && ds.dsBm.bmBitsPixel != 32 )
+		if ( (bf.AlphaFormat & AC_SRC_ALPHA) && bm.bmBitsPixel != 32 )
 		{
 			SetLastError(ERROR_INVALID_PARAMETER);
 			return FALSE;
 		}
-		if ( xs < 0 || ys < 0 || xs + ws > ds.dsBm.bmWidth || ys + hs > ds.dsBm.bmHeight )
+		if ( xs < 0 || ys < 0 || xs + ws > bm.bmWidth || ys + hs > bm.bmHeight )
 			return FALSE;
 	}
 	if ( !bf.SourceConstantAlpha )
 		return TRUE;
 	if ( hdcSrc == hdcDest && xs < xd + wd && xd < xs + ws && ys < yd + hd && yd < ys + hs )
 		return TRUE;
-	if ( dc_bitmap(hdcDest, &ds, &dibsec) && dibsec && ds.dsBm.bmBitsPixel == 8 )
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
 	return -1;
 }
 
