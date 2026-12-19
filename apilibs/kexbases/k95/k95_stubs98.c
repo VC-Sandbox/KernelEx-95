@@ -32,6 +32,7 @@
  *    pictures on blue), 800 is 16x16 (on light grey) - 4 bits per pixel with the 16 VGA colours, as 98's are, so the
  *    same colour replacement applies (98 SE gives a bitmap of the screen's depth: 80x24 32 bpp, ...). Other ids
  *    give NULL as on 98.
+ *  - COMDLG32 WantArrows, dwLBSubclass, dwOKSubclass: 98's answers outside its own dialogs (below).
  *  - SHELL32 and COMCTL32 DllInstall: S_OK, as 98's answer whatever their REGINST resource does (below).
  */
 
@@ -433,6 +434,28 @@ K95API("COMDLG32", HBITMAP, LoadAlterBitmap, 12, (int id, DWORD rgbReplace, DWOR
 	LocalFree(bih);
 	SetLastError(err);
 	return hbm;
+}
+
+/* COMDLG32's subclass procedures for the controls of its own dialogs (Windows 3.1's common dialogs exported them).
+ * Inside 98's dialogs they pass messages to the procedure COMDLG32 saved when it subclassed the control; Windows 95's
+ * COMDLG32 4.00 exports them only as "not implemented" stubs. A program can only call them outside 98's dialogs,
+ * where 98 has no saved procedure: measured by calling 98 SE's COMDLG32 as a black box (under wine) on a plain edit
+ * control - every message answers 0, except WantArrows' WM_GETDLGCODE: DLGC_WANTARROWS | DLGC_WANTCHARS (81h).
+ * The same answers here. Reasoned: the last error is left alone (under wine 98's left 0; k98stub internal on 98 SE
+ * decides). */
+K95API("COMDLG32", LRESULT, WantArrows, 16, (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp))
+{
+	return msg == WM_GETDLGCODE ? DLGC_WANTARROWS | DLGC_WANTCHARS : 0;
+}
+
+K95API("COMDLG32", LRESULT, dwLBSubclass, 16, (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp))
+{
+	return 0;
+}
+
+K95API("COMDLG32", LRESULT, dwOKSubclass, 16, (HWND hwnd, UINT msg, WPARAM wp, LPARAM lp))
+{
+	return 0;
 }
 
 /***************************** SHELL32, COMCTL32 *****************************/

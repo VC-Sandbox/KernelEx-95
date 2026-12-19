@@ -578,16 +578,16 @@ static const apilib_named_api k95_comctl32_named_apis[] =
 static const char k95_comctl32_kinds[] = "ffffffffffffffoffff";
 
 extern "C" void k95sym_LoadAlterBitmap(void) __asm__("_k95_LoadAlterBitmap@12");
-UNIMPL_FUNC(COMDLG32_WantArrows, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(COMDLG32_dwLBSubclass, 4); /* real on Windows 98 - not implemented on 95 */
-UNIMPL_FUNC(COMDLG32_dwOKSubclass, 4); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_WantArrows(void) __asm__("_k95_WantArrows@16");
+extern "C" void k95sym_dwLBSubclass(void) __asm__("_k95_dwLBSubclass@16");
+extern "C" void k95sym_dwOKSubclass(void) __asm__("_k95_dwOKSubclass@16");
 
 static const apilib_named_api k95_comdlg32_named_apis[] =
 {
 	DECL_API("LoadAlterBitmap", k95sym_LoadAlterBitmap),
-	DECL_API("WantArrows", COMDLG32_WantArrows_stub),
-	DECL_API("dwLBSubclass", COMDLG32_dwLBSubclass_stub),
-	DECL_API("dwOKSubclass", COMDLG32_dwOKSubclass_stub),
+	DECL_API("WantArrows", k95sym_WantArrows),
+	DECL_API("dwLBSubclass", k95sym_dwLBSubclass),
+	DECL_API("dwOKSubclass", k95sym_dwOKSubclass),
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
@@ -2158,9 +2158,9 @@ extern "C" const int k95_kept_apis_size = 902;
  *   COMCTL32.InitializeFlatSB: k95/*.c
  *   COMCTL32.UninitializeFlatSB: k95/*.c
  *   COMDLG32.LoadAlterBitmap: k95/*.c
- *   COMDLG32.WantArrows: not implemented on 95
- *   COMDLG32.dwLBSubclass: not implemented on 95
- *   COMDLG32.dwOKSubclass: not implemented on 95
+ *   COMDLG32.WantArrows: k95/*.c
+ *   COMDLG32.dwLBSubclass: k95/*.c
+ *   COMDLG32.dwOKSubclass: k95/*.c
  *   IMM32.ImmAssociateContextEx: k95/*.c
  *   IMM32.ImmDisableIME: k95/*.c
  *   IMM32.ImmGetImeMenuItemsA: k95/*.c
