@@ -549,6 +549,11 @@ other lines are deliberate differences, which 98's log settles:
   segment length without the tab); KernelEx underlines the d;
 - DT_VCENTER and DT_BOTTOM in a y-up mapping mode (96 lines): Wine centres as if y pointed down (DT_BOTTOM draws outside the
   rectangle); KernelEx places the line inside it.
+One difference Wine's pixels do not show: Wine 10 leaves the DC's current position at the end of the prefix
+underline (a MoveToEx/LineTo); KernelEx's DrawText puts the caller's position back, so a program's next LineTo or
+TA_UPDATECP text does not start at the underline (review of round 4; reasoned, not measured - k98dtxt [cp] logs 98's
+position after DrawText of prefixed strings). The probe's DrawTextA/W calls with a NULL string run in child processes
+(`k98dtxt -c`), so a fault in USER costs one line, not the run.
 `tools/tabtest.c` holds the TabbedTextOut layout against Wine's TabbedTextOutW/GetTabbedTextExtentW: 0 of 180 cases
 (6 strings with tabs and the euro, 5 stop sets, 2 origins, 3 fonts; extents and pixels) differ.
 
