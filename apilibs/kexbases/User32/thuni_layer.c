@@ -34,6 +34,8 @@ extern "C" DWORD k95_msgwnd_set(HWND, int, LONG*);
 extern "C" LONG k95_msgwnd_shown(int, LONG, DWORD);
 /* win95 port: DefWindowProcA as programs get it on Windows 95 (k95/k95_brush.c: pattern class backgrounds) */
 extern "C" LRESULT WINAPI k95_DefWindowProcA(HWND, UINT, WPARAM, LPARAM) __asm__("_k95_DefWindowProcA@16");
+/* win95 port: rebars on COMCTL32 4.70 (k95/k95_rebar.c) */
+extern "C" void k95_rebar_created(HWND);
 
 static CRITICAL_SECTION wndproc_cs;
 
@@ -513,6 +515,8 @@ HWND WINAPI CreateWindowExW_NEW(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR lp
 	else
 		ret = CreateWindowExA(dwExStyle,lpClassNameA,lpWindowNameA,dwStyle,x,y,nWidth,nHeight,hWndParent,hMenu,hInstance,lpParam);
 	UniCreateEnd(uniEvent);
+	if (k95_is_win95())
+		k95_rebar_created(ret); /* win95 port: IE4-size rebar bands on COMCTL32 4.70 (k95/k95_rebar.c) */
 	return ret;
 }
 
