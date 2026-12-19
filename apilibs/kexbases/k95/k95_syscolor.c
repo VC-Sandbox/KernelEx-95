@@ -39,6 +39,7 @@
 
 #include "k95.h"
 #include "kexcoresdk.h"
+#include <string.h>
 
 #define K95_COLOR_FIRST 25            /* 25: GetSysColor/GetSysColorBrush only */
 #define K95_COLOR_LAST  28
@@ -376,4 +377,78 @@ extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni
 	}
 	}
 	return FALSE;
+}
+
+/******************************** UserPreferencemask in the registry ********************************/
+
+/* Windows 98 SE's setup writes HKCU\Control Panel\Desktop "UserPreferencemask" = REG_BINARY BE 00 00 00 (measured,
+ * verify/k98capt.c: "type 3 len 4: be 00 00 00"); a Windows 95 has no such value, and a program that reads it
+ * itself (not through SystemParametersInfo) found none. For programs KernelEx runs on 95, RegQueryValueExA/W
+ * (k95_regdef.c) answer a missing UserPreferencemask of that key with 98's value - FX_DEFAULT, the effect mask the
+ * SPI answers above also use when the value is missing. Nothing is written: REGEDIT, 95's own components and
+ * programs KernelEx does not run see the key as it is; once the value exists (an SPI SET with SPIF_UPDATEINIFILE,
+ * a program writing it) the stored value is answered. Not covered: RegEnumValueA/W, RegQueryInfoKeyA and
+ * RegQueryMultipleValuesA do not list the missing value (98's place for it in the enumeration is not measured).
+ *
+ * Which key a handle is: 9x key handles have no name (see k95_verreg.c), so the key is recognised by its contents:
+ * the same counts and longest lengths (RegQueryInfoKeyA) and every value the same (name, type and data) as a handle
+ * opened here to HKCU\Control Panel\Desktop. This runs only for a query of UserPreferencemask that found nothing. */
+
+#define UPMASK_NAME "UserPreferencemask"
+
+static BOOL same_values(HKEY a, HKEY b, DWORD count)
+{
+	char na[256], nb[256];
+	BYTE da[512], db[512];
+	DWORD i, nla, nlb, ta, tb, dla, dlb;
+	for (i = 0 ; i < count ; i++)
+	{
+		nla = sizeof(na), nlb = sizeof(nb), dla = sizeof(da), dlb = sizeof(db);
+		if (RegEnumValueA(a, i, na, &nla, NULL, &ta, da, &dla) != ERROR_SUCCESS ||
+				RegEnumValueA(b, i, nb, &nlb, NULL, &tb, db, &dlb) != ERROR_SUCCESS)
+			return FALSE;
+		if (nla != nlb || lstrcmpiA(na, nb) || ta != tb || dla != dlb || memcmp(da, db, dla))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static BOOL is_desktop_key(HKEY hKey)
+{
+	HKEY d;
+	DWORD s1, sl1, v1, nl1, dl1, s2, sl2, v2, nl2, dl2;
+	BOOL same = FALSE;
+	if ((ULONG_PTR) hKey >= (ULONG_PTR) HKEY_CLASSES_ROOT && (ULONG_PTR) hKey <= (ULONG_PTR) HKEY_DYN_DATA)
+		return FALSE;        /* a predefined key */
+	if (RegOpenKeyExA(HKEY_CURRENT_USER, "Control Panel\\Desktop", 0, KEY_QUERY_VALUE, &d) != ERROR_SUCCESS)
+		return FALSE;
+	if (RegQueryValueExA(d, UPMASK_NAME, NULL, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND &&
+			RegQueryInfoKeyA(d, NULL, NULL, NULL, &s1, &sl1, NULL, &v1, &nl1, &dl1, NULL, NULL) == ERROR_SUCCESS &&
+			RegQueryInfoKeyA(hKey, NULL, NULL, NULL, &s2, &sl2, NULL, &v2, &nl2, &dl2, NULL, NULL) == ERROR_SUCCESS &&
+			s1 == s2 && sl1 == sl2 && v1 == v2 && nl1 == nl2 && dl1 == dl2 && v1 > 0 && same_values(d, hKey, v1))
+		same = TRUE;
+	RegCloseKey(d);
+	return same;
+}
+
+/* RegQueryValueExA on Windows 95 (k95_regdef.c): 'name' of hKey was not found (ERROR_FILE_NOT_FOUND). TRUE when
+ * it is the missing UserPreferencemask of HKCU\Control Panel\Desktop: *ret is then the answer, as RegQueryValueExA
+ * gives a 4-byte REG_BINARY value. */
+extern "C" BOOL k95_upmask_missing(HKEY hKey, LPCSTR name, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData, LONG* ret)
+{
+	BYTE v[4] = { FX_DEFAULT, 0, 0, 0 };
+	if (!name || lstrcmpiA(name, UPMASK_NAME) || !k95_is_win95() || !is_desktop_key(hKey))
+		return FALSE;
+	if (lpType)
+		*lpType = REG_BINARY;
+	*ret = ERROR_SUCCESS;
+	if (lpcbData)
+	{
+		if (lpData && *lpcbData < sizeof(v))
+			*ret = ERROR_MORE_DATA;
+		else if (lpData)
+			memcpy(lpData, v, sizeof(v));
+		*lpcbData = sizeof(v);
+	}
+	return TRUE;
 }
