@@ -41,10 +41,16 @@
  *  - DefWindowProcA/W answer WM_ERASEBKGND for a window whose class background brush is such a brush by filling
  *    the client area with the whole pattern (as 98's DefWindowProc fills it with the brush); a class registered
  *    with DefWindowProcW as its procedure reaches this DefWindowProcA (User32/thuni_layer.c).
- *  Only DCs of the display and memory DCs are handled; metafile and printer DCs keep 95's brush (8x8). Fills done
- *  inside 16-bit USER keep 95's 8x8 brush too: dialog and control backgrounds from WM_CTLCOLOR* brushes, the class
- *  background of dialogs (DefDlgProc) and of windows whose procedure is not DefWindowProcA/W, and anything else
- *  USER.EXE paints itself (WM_ICONERASEBKGND, menus, scroll bars).
+ *  - the real brush of a 32-bit DIB section or a colour DDB (more than 8 bits) larger than 8x8 is a full-size
+ *    32-bit packed DIB copy when 95 makes that brush (up to 0xFFFF bytes, k98brush [pklimit]): metafiles then
+ *    record the whole pattern as 98 does (full_packed_brush);
+ *  - an SS_LEFT static control whose parent answers WM_CTLCOLORSTATIC with such a brush is filled with the whole
+ *    pattern, aligned to the parent's client area, as on 98 (the parent is subclassed; see "static controls").
+ *  Only DCs of the display and memory DCs are filled here; metafile and printer DCs get 95's brush (recorded whole
+ *  where it is the full-size copy above). Other fills done inside 16-bit USER keep 95's 8x8 brush: other control
+ *  backgrounds from WM_CTLCOLOR* brushes, the class background of dialogs (DefDlgProc) and of windows whose
+ *  procedure is not DefWindowProcA/W, and anything else USER.EXE paints itself (WM_ICONERASEBKGND, menus, scroll
+ *  bars).
  *  Build-machine test: tools/k95brushtest.c (verify/k98brush.c around these functions, under wine, with wine's
  *  brush constructors answering as 95's).
  *  Records are per process (kexbases' data is shared by all processes) and checked against the GDI object's serial
@@ -58,6 +64,9 @@
 #define PB_SHEET_MIN 256          /* sheets are at least this wide and high (fewer BitBlts) */
 #define PB_MASK_MAX (4096 * 4096) /* largest area (pixels) a mask may cover; larger: 95's own fill */
 #define PB_BYTES_MAX 0x10000000   /* largest pixel buffer (bytes) made or read here; larger: 95's own brush */
+#define PB_PACKED_MAX 0xFFFF       /* largest packed DIB (header + bits) a full-size real brush is tried with: 95
+                                   * made the brush of a 127x127 32-bit one (64556 bytes) and refused 128x128 and every
+                                   * larger one (65576 bytes on) - k98brush [pklimit] */
 
 enum { API_PATTERN, API_DIBPAT, API_DIBPATPT, API_INDIRECT };
 
@@ -81,11 +90,14 @@ typedef struct
 	const void* palbits;
 } k95_pbrush;
 
+#define PB_HOOKS 16                /* threads with a static-control hook (ctl_hook_install) */
+
 typedef struct
 {
 	CRITICAL_SECTION cs;
 	int n, max;
 	k95_pbrush* b;
+	struct { DWORD tid; HHOOK h; } hk[PB_HOOKS];
 } k95_pbtab;
 
 static int pb_index = -1;      /* shared by all processes: the same index everywhere */
@@ -473,6 +485,47 @@ static BITMAPINFO* packed_from_sheet(HBITMAP sheet, int sw, int sh, int cw, int 
 	return bi;
 }
 
+/* a w x h 32-bit packed DIB (heap, bottom-up) of a colour DDB, or NULL */
+static BITMAPINFO* packed_from_ddb(HBITMAP bm, int w, int h)
+{
+	BITMAPINFO* bi = (BITMAPINFO*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(BITMAPINFOHEADER) + 4 * w * h);
+	HDC scr;
+	int got;
+	if (!bi)
+		return NULL;
+	bi->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bi->bmiHeader.biWidth = w;
+	bi->bmiHeader.biHeight = h;
+	bi->bmiHeader.biPlanes = 1;
+	bi->bmiHeader.biBitCount = 32;
+	scr = GetDC(NULL);
+	got = GetDIBits(scr, bm, 0, h, (BYTE*) bi + sizeof(BITMAPINFOHEADER), bi, DIB_RGB_COLORS);
+	ReleaseDC(NULL, scr);
+	if (got != h)
+	{
+		HeapFree(GetProcessHeap(), 0, bi);
+		return NULL;
+	}
+	bi->bmiHeader.biSizeImage = 0;
+	bi->bmiHeader.biClrUsed = 0;
+	return bi;
+}
+
+/* the real brush of a large pattern as a full-size 32-bit packed DIB brush, where 95 makes one: metafiles then record
+ * the whole pattern, as 98 SE records it (EMR_CREATEDIBPATTERNBRUSHPT usage 0, 32 bits, the whole bitmap, for a
+ * 753x489 32-bit DIB section and a 64x64 32-bit DDB - k98brush [emf]), while every fill but FillRect and PatBlt still
+ * tiles its top-left 8x8 pixels (95 draws a packed DIB brush larger than 8x8 so: its own 64x64 and 127x127 32-bit
+ * ones, [pklimit] playback). NULL (pk freed) when it is too large or 95 refuses it: the caller makes the 8x8 one. */
+static HBRUSH full_packed_brush(BITMAPINFO* pk, int w, int h)
+{
+	HBRUSH b = NULL;
+	if (pk && sizeof(BITMAPINFOHEADER) + 4 * (DWORD) w * h <= PB_PACKED_MAX)
+		b = CreateDIBPatternBrushPt(pk, DIB_RGB_COLORS);
+	if (!b && pk)
+		HeapFree(GetProcessHeap(), 0, pk);
+	return b;
+}
+
 static HBRUSH real_create(int api, UINT style, ULONG_PTR hatch, UINT usage)
 {
 	switch (api)
@@ -491,6 +544,8 @@ static HBRUSH real_create(int api, UINT style, ULONG_PTR hatch, UINT usage)
 	}
 }
 
+static void ctl_hook_install(void);
+
 static void pb_store(k95_pbrush* r, HBRUSH h)
 {
 	r->hbr = h;
@@ -501,6 +556,8 @@ static void pb_store(k95_pbrush* r, HBRUSH h)
 	}
 	if (!pb_add(r))
 		pb_free(r);
+	else if (!r->exact)
+		ctl_hook_install();                       /* static controls may get it from WM_CTLCOLORSTATIC */
 }
 
 /* CreatePatternBrush / BS_PATTERN; *err: the last error 95's own call left (the caller sets it again: KernelEx's
@@ -540,6 +597,26 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 		r.sheet = sheet_from_ddb(bm, &ds.dsBm, r.sw, r.sh);
 		if (!r.sheet)
 			return h;                             /* no copy: 95's brush as it is */
+		if (!r.mono && ds.dsBm.bmBitsPixel * ds.dsBm.bmPlanes == 32
+				&& sizeof(BITMAPINFOHEADER) + 4 * (DWORD) r.w * r.ht <= PB_PACKED_MAX)
+		{
+			/* a 32-bit DDB (98's EMF record of a 64x64 32-bit one, 32-bit screen: the whole bitmap as a 32-bit DIB,
+			 * measured; 95's own brush of it records its 8x8 corner): the real brush becomes a full-size 32-bit
+			 * packed copy when 95 makes it; GetObject still answers BS_PATTERN, colour 0, the program's bitmap.
+			 * Monochrome, palette, 16- and 24-bit DDBs keep 95's own brush (98's records of them are not measured:
+			 * mono16's EMF record is a monochrome brush there; [mfbrush] uses DDBs of the 32-bit test screen) */
+			BITMAPINFO* pk = packed_from_ddb(bm, r.w, r.ht);
+			HBRUSH f = full_packed_brush(pk, r.w, r.ht);
+			if (f)
+			{
+				DeleteObject(h);
+				h = f;
+				r.cropmem = pk;
+				r.as_pattern = TRUE;
+				r.hatch_ours = (ULONG_PTR) pk;
+				r.hatch_app = (ULONG_PTR) bm;
+			}
+		}
 		pb_store(&r, h);
 		return h;
 	}
@@ -572,7 +649,19 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	 * checksums on dib8, while 95's brushes of an 8x8 32-bit DDB or DIB-section copy give other colours). Only when
 	 * 95 will not make that brush: a DDB copy (the colours of 95's DDB brushes) */
 	fits8 = (r.w <= 8 && r.ht <= 8) || thin;
-	if (r.sheet)
+	if (r.sheet && !fits8 && ds.dsBmih.biBitCount == 32
+			&& sizeof(BITMAPINFOHEADER) + 4 * (DWORD) r.w * r.ht <= PB_PACKED_MAX)
+	{
+		/* a 32-bit DIB section: the whole pattern, where 95 makes that brush (full_packed_brush); other depths keep
+		 * the 8x8 corner below (98's records of them are not measured yet: k98brush [mfbrush]) */
+		BITMAPINFO* pk = packed_from_sheet(r.sheet, r.sw, r.sh, r.w, r.ht);
+		if ((h = full_packed_brush(pk, r.w, r.ht)) != NULL)
+		{
+			r.cropmem = pk;
+			r.as_pattern = TRUE;
+		}
+	}
+	if (r.sheet && !h)
 	{
 		BITMAPINFO* pk = packed_from_sheet(r.sheet, r.sw, r.sh, fits8 ? r.w : 8, fits8 ? r.ht : 8);
 		if (pk)
@@ -1244,6 +1333,180 @@ extern "C" BOOL k95_erase_bkgnd(HWND hwnd, HDC dc)
 	ok = fill_lrect(dc, b, rc.left, rc.top, rc.right, rc.bottom, 0xF0);
 	pb_unlock();
 	return ok;
+}
+
+/********************************* static controls *********************************/
+
+/* WM_CTLCOLORSTATIC (measured, verify/k98brush.c [window] and [window2]: an SS_LEFT static control at 20,20 of a
+ * popup window whose procedure answers WM_CTLCOLORSTATIC with the pattern brush): 98 SE fills the whole control with
+ * the whole pattern, tiled from the parent's client origin (best whole-pattern offset 20,20: all 60000 pixels, for a
+ * 64x64 DDB and a 37x29 8-bit packed DIB; the 753x489 DIB section shows the whole pattern too - no 8x8 tile, many
+ * colours). 95 fills it inside 16-bit USER with the real brush (8x8 tile at offset 4,4: aligned to the parent's
+ * client origin as well). For programs on 95 KernelEx now does that fill itself, without touching USER:
+ *  - a parent window that sends - through the static control - WM_CTLCOLORSTATIC is subclassed (once, its own
+ *    procedure chained; removed at WM_NCDESTROY). When its procedure answers with one of the pattern brushes here,
+ *    for a "Static" control of style SS_LEFT and a display DC that maps the control's client area (the control's
+ *    paint DC; not a DC a program sends the message with itself), the control's client rectangle is filled
+ *    with the whole pattern as FillRect fills it (the parent's client origin as the brush origin), and USER gets the
+ *    stock NULL_BRUSH instead, so its own fill draws nothing; the text is drawn by USER afterwards as before (with
+ *    the DC's background mode and colours the procedure set). Any other answer, control or style: unchanged.
+ *  - Parents are found two ways, only while this process has such a brush: a static control created with
+ *    CreateWindowExA/W (k95_user32.c, User32/thuni_layer.c) gets its parent subclassed at once; for others (dialog
+ *    templates) a WH_CALLWNDPROC hook of each thread that made such a brush sees the first WM_CTLCOLORSTATIC and
+ *    subclasses then, and the control is invalidated so that it is painted again through the subclass.
+ * Only top-level parents (popup or overlapped windows; dialogs are such windows too) are subclassed. Not measured
+ * on 98 yet, so left to 95 (k98brush [window3] measures them): other static styles (SS_CENTER, SS_RIGHT, ...),
+ * static controls inside a child window (aligned to which origin?); dialogs and repainting after SetWindowText go
+ * through the subclass (reasoned: the same WM_CTLCOLORSTATIC from the same control), [window3] checks them. */
+static const char ctl_prop[] = "KernelEx95.CtlBrush";
+
+static BOOL ctl_static(HWND ctl)
+{
+	char cls[16];
+	return ctl && GetClassNameA(ctl, cls, sizeof(cls)) && !lstrcmpiA(cls, "Static")
+		&& (GetWindowLongA(ctl, GWL_STYLE) & SS_TYPEMASK) == SS_LEFT;
+}
+
+/* the control's client area of dc (the control's DC from WM_CTLCOLORSTATIC) with brush hbr's whole pattern, tiled
+ * from parent's client origin; FALSE when hbr is not a pattern brush drawn here (nothing done) */
+static BOOL ctl_fill(HWND parent, HWND ctl, HDC dc, HBRUSH hbr)
+{
+	k95_pbrush* b;
+	RECT rc;
+	POINT pc = { 0, 0 }, dco, old;
+	POINT p[2], q[2];
+	BOOL ok;
+	if (!pb_any() || (ULONG_PTR) hbr < 0x100 || !GetClientRect(ctl, &rc) || rc.right <= rc.left || rc.bottom <= rc.top
+			|| !ClientToScreen(parent, &pc) || !GetDCOrgEx(dc, &dco))
+		return FALSE;
+	/* only a DC whose logical units are the control's client coordinates (USER's paint DC of the control, measured
+	 * case): a program may send WM_CTLCOLORSTATIC itself with another DC (its own window's, a memory DC) to get the
+	 * brush - then nothing is filled here and its answer goes back unchanged */
+	p[0].x = rc.left; p[0].y = rc.top; p[1].x = rc.right; p[1].y = rc.bottom;
+	q[0] = p[0]; q[1] = p[1];
+	if (!LPtoDP(dc, p, 2) || !ClientToScreen(ctl, &q[0]) || !ClientToScreen(ctl, &q[1])
+			|| p[0].x + dco.x != q[0].x || p[0].y + dco.y != q[0].y || p[1].x + dco.x != q[1].x || p[1].y + dco.y != q[1].y
+			|| (b = dc_brush(dc, hbr)) == NULL)
+		return FALSE;
+	if (!SetBrushOrgEx(dc, pc.x - dco.x, pc.y - dco.y, &old))
+	{
+		pb_unlock();
+		return FALSE;
+	}
+	ok = fill_lrect(dc, b, rc.left, rc.top, rc.right, rc.bottom, 0xF0);
+	SetBrushOrgEx(dc, old.x, old.y, NULL);
+	pb_unlock();
+	return ok;
+}
+
+static LRESULT CALLBACK ctl_parent_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+	WNDPROC old = (WNDPROC) GetPropA(w, ctl_prop);
+	LRESULT r;
+	if (!old)
+		return DefWindowProcA(w, m, wp, lp);       /* not reached: the property is set before the procedure */
+	if (m == WM_NCDESTROY)
+	{
+		RemovePropA(w, ctl_prop);
+		if ((WNDPROC) GetWindowLongA(w, GWL_WNDPROC) == ctl_parent_proc)
+			SetWindowLongA(w, GWL_WNDPROC, (LONG) old);
+		return CallWindowProcA(old, w, m, wp, lp);
+	}
+	r = CallWindowProcA(old, w, m, wp, lp);
+	if (m == WM_CTLCOLORSTATIC && r && wp && ctl_static((HWND) lp))
+	{
+		DWORD e = GetLastError();
+		if (ctl_fill(w, (HWND) lp, (HDC) wp, (HBRUSH) r))
+			r = (LRESULT) GetStockObject(NULL_BRUSH);
+		SetLastError(e);
+	}
+	return r;
+}
+
+/* subclass the parent of static control ctl (a window of this thread); TRUE when it is subclassed now */
+static BOOL ctl_subclass_parent(HWND ctl)
+{
+	HWND parent = GetParent(ctl);
+	WNDPROC old;
+	if (!parent || (GetWindowLongA(parent, GWL_STYLE) & WS_CHILD)
+			|| GetWindowThreadProcessId(parent, NULL) != GetCurrentThreadId() || GetPropA(parent, ctl_prop))
+		return FALSE;                             /* a parent that is a child window: not measured (above) */
+	old = (WNDPROC) GetWindowLongA(parent, GWL_WNDPROC);
+	if (!old || old == ctl_parent_proc || !SetPropA(parent, ctl_prop, (HANDLE) old))
+		return FALSE;
+	if (!SetWindowLongA(parent, GWL_WNDPROC, (LONG) ctl_parent_proc))
+	{
+		RemovePropA(parent, ctl_prop);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* CreateWindowExA/W created h for a program (Windows 95 only) */
+extern "C" void k95_static_created(HWND h)
+{
+	DWORD e;
+	if (!h || !pb_any())
+		return;
+	e = GetLastError();
+	if ((GetWindowLongA(h, GWL_STYLE) & WS_CHILD) && ctl_static(h))
+		ctl_subclass_parent(h);
+	SetLastError(e);
+}
+
+static LRESULT CALLBACK ctl_hook(int code, WPARAM wp, LPARAM lp)
+{
+	k95_pbtab* t = pb_table(FALSE);
+	DWORD tid = GetCurrentThreadId();
+	HHOOK me = NULL;
+	int i;
+	if (t)
+		for (i = 0 ; i < PB_HOOKS ; i++)
+			if (t->hk[i].tid == tid)
+				me = t->hk[i].h;
+	if (code == HC_ACTION && t && t->n)
+	{
+		const CWPSTRUCT* c = (const CWPSTRUCT*) lp;
+		if (c->message == WM_CTLCOLORSTATIC && c->lParam && !GetPropA(c->hwnd, ctl_prop))
+		{
+			DWORD e = GetLastError();
+			HWND ctl = (HWND) c->lParam;
+			if (GetParent(ctl) == c->hwnd && ctl_static(ctl) && ctl_subclass_parent(ctl))
+				InvalidateRect(ctl, NULL, TRUE);  /* this message may already be on its way to the old procedure */
+			SetLastError(e);
+		}
+	}
+	return CallNextHookEx(me, code, wp, lp);
+}
+
+/* the hook for the calling thread, once (a thread's hook ends with the thread; its slot stays taken) */
+static void ctl_hook_install(void)
+{
+	k95_pbtab* t = pb_table(FALSE);
+	DWORD tid = GetCurrentThreadId(), e;
+	int i, free_slot = -1;
+	if (!t)
+		return;
+	e = GetLastError();
+	EnterCriticalSection(&t->cs);
+	for (i = 0 ; i < PB_HOOKS ; i++)
+	{
+		if (t->hk[i].tid == tid)
+			break;
+		if (!t->hk[i].tid && free_slot < 0)
+			free_slot = i;
+	}
+	if (i == PB_HOOKS && free_slot >= 0)
+	{
+		HHOOK h = SetWindowsHookExA(WH_CALLWNDPROC, ctl_hook, NULL, tid);
+		if (h)
+		{
+			t->hk[free_slot].h = h;
+			t->hk[free_slot].tid = tid;
+		}
+	}
+	LeaveCriticalSection(&t->cs);
+	SetLastError(e);
 }
 
 K95API("USER32", LRESULT, DefWindowProcA, 16, (HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam))

@@ -13,8 +13,10 @@
  *    i686-w64-mingw32-gcc -O1 -o k98brush.exe verify/k98brush.c -lgdi32 && wine k98brush.exe k98brush.log
  *  GDI object serial numbers (16-bit GDI's) are the handle here; no Win16Lock. Expected differences from the plain
  *  run: GetObject's lbHatch of brushes the simulated 95 made from an 8x8 copy ("other": real 95 makes them from the
- *  program's own bitmap or DIB) and the static control's WM_CTLCOLORSTATIC brush, which wine's 32-bit USER32 paints
- *  with its own FillRect (8x8 here, as 95's 16-bit USER does).
+ *  program's own bitmap or DIB). The static control's WM_CTLCOLORSTATIC brush goes through KernelEx-95's parent
+ *  subclass (CreateWindowExA calls k95_static_created as k95_user32.c does): wine's static control then fills with
+ *  the NULL brush and the whole pattern is KernelEx's. Metafile records show the simulated 8x8 brush (real 95
+ *  records the whole packed DIB of a brush it accepted).
  */
 #include <windows.h>
 #include <stdlib.h>
@@ -87,8 +89,10 @@ static HBRUSH WINAPI sim_CreatePatternBrush(HBITMAP bm)
 	return CreatePatternBrush(bm);
 }
 
-/* 95's answer for a packed DIB: NULL above 64 KB of pixels, else a brush of the top-left 8x8; -1: not a DIB the
- * simulation handles (the system's answer) */
+/* 95's answer for a packed DIB: NULL above 64 KB (header and pixels: 95 made a 127x127 32-bit one, 64556 bytes,
+ * and refused 128x128, 65576 bytes - k98brush [pklimit]), else a brush of the top-left 8x8 (95 records the whole
+ * DIB in metafiles, which this simulation does not show); -1: not a DIB the simulation handles (the system's
+ * answer) */
 static HBRUSH sim_dib(const void* p, UINT usage)
 {
 	const BITMAPINFO* bi = (const BITMAPINFO*) p;
@@ -97,7 +101,7 @@ static HBRUSH sim_dib(const void* p, UINT usage)
 	HBRUSH h;
 	if (!bi || !dib_layout(bi, usage, &head, &total))
 		return (HBRUSH) -1;
-	if (total - head > 65536)
+	if (total > 0xFFFF)
 	{
 		SetLastError(0);
 		return NULL;
@@ -163,6 +167,15 @@ static LRESULT WINAPI h_DefWindowProcW(HWND w, UINT m, WPARAM wp, LPARAM lp)
 	return DefWindowProcW(w, m, wp, lp);
 }
 
+/* CreateWindowExA as programs get it on 95 (k95_user32.c): static controls subclass their parent */
+static HWND WINAPI h_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD st, int x, int y, int w, int h, HWND p,
+	HMENU m, HINSTANCE i, LPVOID l)
+{
+	HWND r = CreateWindowExA(ex, cls, name, st, x, y, w, h, p, m, i, l);
+	k95_static_created(r);
+	return r;
+}
+
 #define CreatePatternBrush k95_CreatePatternBrush
 #define CreateDIBPatternBrush k95_CreateDIBPatternBrush
 #define CreateDIBPatternBrushPt k95_CreateDIBPatternBrushPt
@@ -174,5 +187,6 @@ static LRESULT WINAPI h_DefWindowProcW(HWND w, UINT m, WPARAM wp, LPARAM lp)
 #define PatBlt k95_PatBlt
 #define DefWindowProcA k95_DefWindowProcA
 #define DefWindowProcW h_DefWindowProcW
+#define CreateWindowExA h_CreateWindowExA
 
 #include "../verify/k98brush.c"
