@@ -115,6 +115,10 @@ typedef struct
 	WORD dummy;				//+34
 	WORD wGlobalBitmap;		//+36
 	BYTE skip1[0x4C];		//+38
+	//win95 port: +84h, +8Ch and +94h are the same in 95's 16-bit DC: GDI.EXE's GETWINDOWEXT, GETVIEWPORTEXT and
+	//GETMAPMODE entry stubs load these offsets on 95 and 98 alike (byte patterns, WIN95.md "Pattern brushes",
+	//GetObjectType); later fields differ (98's DC is 4 bytes longer somewhere before +C8h/+CCh), so enhmetadc and
+	//lockFlags below are 98's offsets only (GetObjectType_fix asks 95's GDI32 instead)
 	WORD WindowExtX;		//+84
 	WORD WindowExtY;		//+86
 	BYTE filler2[4];		//+88
