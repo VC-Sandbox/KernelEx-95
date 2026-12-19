@@ -38,22 +38,43 @@ K95API("NTDLL", LONG, NtRequestWakeupLatency, 4, (int latency))
 	return K95_STATUS_NOT_IMPLEMENTED;
 }
 
+/* 98 SE's measured answers (verify/k98k32i.c): as KERNEL32's K32_NtCreateFile, k95_k32int.c */
+extern "C" LONG k95_ntcreatefile_answer(PVOID ObjectAttributes);
+
 K95API("NTDLL", LONG, NtCreateFile, 44, (PHANDLE FileHandle, ULONG DesiredAccess, PVOID ObjectAttributes, PVOID IoStatusBlock,
 		PLARGE_INTEGER AllocationSize, ULONG FileAttributes, ULONG ShareAccess, ULONG CreateDisposition,
 		ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength))
 {
-	return K95_STATUS_NOT_IMPLEMENTED;
+	return k95_ntcreatefile_answer(ObjectAttributes);
 }
 
 /* NTDLLWDM: two of 98's NTDLL services that call NTKERN (int 2Eh); 98's CFGMGR32 imports the first. Argument counts
- * from 98 SE's exports (ret 4, ret 8). Windows 95 has no NTKERN: STATUS_NOT_IMPLEMENTED, as the services above
- * (reasoned; verify/k98k32i.c prints 98's answers for bogus arguments). */
+ * from 98 SE's exports (ret 4, ret 8). Windows 95 has no NTKERN, so no device interface is ever registered and no
+ * handle is an NTKERN file handle. 98 SE's measured answers (verify/k98k32i.c): a link that is not registered ->
+ * STATUS_INVALID_PARAMETER; INVALID_HANDLE_VALUE -> STATUS_INVALID_HANDLE; a Win32 file handle (not an NTKERN one)
+ * -> STATUS_OBJECT_TYPE_MISMATCH; *Devnode is not written. On 95 any other value that is no handle of the process
+ * gets STATUS_INVALID_HANDLE and any handle STATUS_OBJECT_TYPE_MISMATCH. */
+#define K95_STATUS_INVALID_HANDLE       ((LONG) 0xC0000008)
+#define K95_STATUS_INVALID_PARAMETER    ((LONG) 0xC000000D)
+#define K95_STATUS_OBJECT_TYPE_MISMATCH ((LONG) 0xC0000024)
+
 K95API("NTDLL", LONG, IoUnregisterDeviceInterface, 4, (PVOID SymbolicLinkName))
 {
-	return K95_STATUS_NOT_IMPLEMENTED;
+	return K95_STATUS_INVALID_PARAMETER;
 }
 
 K95API("NTDLL", LONG, NtGetDevnodeFromFileHandle, 8, (HANDLE FileHandle, PVOID Devnode))
 {
-	return K95_STATUS_NOT_IMPLEMENTED;
+	HANDLE dup;
+	DWORD e = GetLastError();
+	/* -1 and -2 are the pseudo handles of the process and the thread (DuplicateHandle would take them) */
+	if (FileHandle == INVALID_HANDLE_VALUE || FileHandle == (HANDLE) -2 || !FileHandle ||
+			!DuplicateHandle(GetCurrentProcess(), FileHandle, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS))
+	{
+		SetLastError(e);   /* 98 leaves the last error */
+		return K95_STATUS_INVALID_HANDLE;
+	}
+	CloseHandle(dup);
+	SetLastError(e);
+	return K95_STATUS_OBJECT_TYPE_MISMATCH;
 }
