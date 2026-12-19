@@ -187,6 +187,10 @@ static void cluster_case(void)
 	SCRIPT_ANALYSIS a;
 	HRESULT hr;
 	ABC abc;
+	/* the entries past nc/ng are read by 98's ScriptCPtoX for some cluster tables: zero, not stack garbage */
+	memset(cl, 0, sizeof cl);
+	memset(va, 0, sizeof va);
+	memset(adv, 0, sizeof adv);
 	memset(&a, 0, sizeof a);
 	a.fRTL = rtl; a.fLogicalOrder = log; a.eScript = rn(3) ? 3 : (rn(2) ? 0x0e : 0x10);
 	/* clusters: non-decreasing glyph starts (visual order reversed for RTL unless logical order) */

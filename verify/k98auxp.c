@@ -380,7 +380,7 @@ static void t_usp(void)
 		}
 		P(" %s(16, &p) = %08lx p %s", names[i], r, p == (void*) 0x55555555 ? "unchanged" : p ? "set" : "NULL");
 		if (p && p != (void*) 0x55555555 && !IsBadWritePtr(p, 16))
-			P("  p writable for 16 bytes, first DWORD %08lx", *(DWORD*) p);
+			P("  p writable for 16 bytes, first DWORD zero %d", *(DWORD*) p == 0);   /* its value is heap content */
 		if (fr && p != (void*) 0x55555555)
 		{
 			a[0] = (DWORD) p;
@@ -458,6 +458,19 @@ static void t_hid(void)
 				const char* res = gc(f, hd[i].n, a, 0xff);
 				P(" %s(%s) = %s, out %s", hd[i].name, k ? "INVALID_HANDLE_VALUE" : "file", res,
 						out[0] == 0x55 && out[1] == 0x55 ? "unchanged" : "written");
+				if (!strcmp(hd[i].name, "HidD_GetConfiguration") && !(out[0] == 0x55 && out[1] == 0x55))
+				{
+					/* the HIDD_CONFIGURATION cookie: where it points, and which bytes were written */
+					MEMORY_BASIC_INFORMATION mi;
+					DWORD c = *(DWORD*) out;
+					int j, n = 0;
+					for (j = 0 ; j < 16 ; j++)
+						n += out[j] != 0x55;
+					memset(&mi, 0, sizeof(mi));
+					VirtualQuery((void*) c, &mi, sizeof(mi));
+					P("  cookie in HID.DLL %d, in the caller's buffer %d, NULL %d; bytes written of the first 16: %d",
+							mi.AllocationBase == (void*) m, c >= (DWORD) out && c < (DWORD) out + sizeof(out), c == 0, n);
+				}
 			}
 		}
 	}
