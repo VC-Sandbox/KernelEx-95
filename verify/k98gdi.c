@@ -11,13 +11,20 @@
  *               extent +84h, viewport extent +8Ch): SetWorldTransform (KernelEx's NT-mode emulation, when the
  *               program runs in such a mode), SetMapMode afterwards, GetTextMetricsA and ExtTextOutW under
  *               scaled extents - the public answers and the bounding boxes of what is drawn
- *  The last error is set to 57005 (0xDEAD) before every call and logged after it.
+ *    [icm2]     SetICMMode(ICM_ON) as the first ICM call of a new process (a child process each): screen DC first,
+ *               memory DC first, MSCMS.DLL loaded first - 98 SE's first SetICMMode of [ccpal] (the screen) leaves
+ *               last error 126, its second (the memory DC) 0; which call, and whether a module not yet loaded
+ *               is the cause; "info:" lines name the ICM modules loaded afterwards (installed components)
+ *  The last error is set to 57005 (0xDEAD) before every call and logged after it. "info:" lines are machine state
+ *  (installed profiles and modules), not answers to compare.
  *  Usage: k98gdi [log]      (default C:\K98GDI.LOG)
+ *         (child: k98gdi log icm N - one [icm2] variant, appended to the log)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98gdi.exe k98gdi.c -lgdi32
  */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #ifndef GM_ADVANCED
 #define GM_ADVANCED 2
@@ -231,7 +238,9 @@ static void sec_ccpal(void)
 			PRE();
 			ok = gip(dc, &n, buf);
 			b = strrchr(buf, '\\');
-			LOG("  %s GetICMProfileA -> %d (%lu) \"%s\"\n", nm, ok, LE(), ok ? (b ? b + 1 : buf) : "");
+			LOG("  %s GetICMProfileA -> %d (%lu)\n", nm, ok, LE());
+			/* the installed default profile: machine state (98 SE: sRGB, 95: a monitor profile) */
+			LOG("info: %s profile \"%s\"\n", nm, ok ? (b ? b + 1 : buf) : "");
 		}
 		LOG("  %s palette before %08lx (%s)\n", nm, pal_sum(hp, first), first);
 		if (ccp)
@@ -412,9 +421,112 @@ static void sec_dclayout(void)
 	dib_free(&d);
 }
 
+/********************************* [icm2] *********************************/
+
+static const char* const g_icm_vars[] = { "screen first", "memDC first", "MSCMS.DLL loaded first" };
+
+/* one SetICMMode(ICM_ON) and its answer; ICM switched off again afterwards */
+static void icm_on(const char* var, const char* nm, HDC dc)
+{
+	typedef int (WINAPI* sim_t)(HDC, int);
+	sim_t sim = (sim_t) fn("SetICMMode");
+	int r;
+	if (!sim)
+		return;
+	PRE();
+	r = sim(dc, ICM_ON);
+	LOG("  %s: %s SetICMMode(ICM_ON) -> %d (%lu)\n", var, nm, r, LE());
+	sim(dc, ICM_OFF);
+}
+
+static void icm_modules(const char* var)
+{
+	static const char* const mods[] = { "MSCMS.DLL", "ICM32.DLL", "ICMUI.DLL", "SETUPAPI.DLL", "STI.DLL" };
+	char line[256];
+	unsigned i;
+	strcpy(line, "");
+	for (i = 0 ; i < sizeof(mods) / sizeof(mods[0]) ; i++)
+		if (GetModuleHandleA(mods[i]))
+		{
+			strcat(line, " ");
+			strcat(line, mods[i]);
+		}
+	LOG("info: %s: loaded now:%s\n", var, line[0] ? line : " none of MSCMS ICM32 ICMUI SETUPAPI STI");
+}
+
+static void icm_child(unsigned v)
+{
+	const char* var = g_icm_vars[v];
+	HDC scr = GetDC(NULL), mem = CreateCompatibleDC(scr);
+	icm_modules(var);
+	if (v == 2)
+	{
+		HMODULE h;
+		PRE();
+		h = LoadLibraryA("MSCMS.DLL");
+		LOG("  %s: LoadLibraryA(MSCMS.DLL) -> %s (%lu)\n", var, h ? "loaded" : "NULL", LE());
+	}
+	if (v == 1)
+		icm_on(var, "memDC", mem);
+	icm_on(var, "screen", scr);
+	icm_on(var, v == 1 ? "screen again" : "memDC", v == 1 ? scr : mem);
+	icm_on(var, v == 1 ? "memDC again" : "screen again", v == 1 ? mem : scr);
+	icm_modules(var);
+	DeleteDC(mem);
+	ReleaseDC(NULL, scr);
+}
+
+static void sec_icm2(const char* log)
+{
+	unsigned v;
+	LOG("[icm2] SetICMMode(ICM_ON) as the first ICM call of a new process (a child process each)\n");
+	for (v = 0 ; v < sizeof(g_icm_vars) / sizeof(g_icm_vars[0]) ; v++)
+	{
+		char self[MAX_PATH], cmd[MAX_PATH * 2 + 32];
+		STARTUPINFOA si;
+		PROCESS_INFORMATION pi;
+		DWORD code = 0xFFFFFFFF;
+		GetModuleFileNameA(NULL, self, sizeof(self));
+		sprintf(cmd, "\"%s\" \"%s\" icm %u", self, log, v);
+		ZeroMemory(&si, sizeof(si));
+		si.cb = sizeof(si);
+		fclose(g);
+		if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+		{
+			if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0)
+			{
+				TerminateProcess(pi.hProcess, 0xDEADDEAD);   /* hung: never leave it behind */
+				WaitForSingleObject(pi.hProcess, 5000);
+			}
+			GetExitCodeProcess(pi.hProcess, &code);
+			CloseHandle(pi.hProcess);
+			CloseHandle(pi.hThread);
+		}
+		g = fopen(log, "a");
+		if (!g)
+			ExitProcess(1);
+		if (code)
+			LOG("  %s: child ended with %08lx\n", g_icm_vars[v], code);
+	}
+}
+
 int main(int argc, char** argv)
 {
-	g = fopen(argc >= 2 ? argv[1] : "C:\\K98GDI.LOG", "w");
+	const char* log = argc >= 2 ? argv[1] : "C:\\K98GDI.LOG";
+	if (argc >= 4 && !strcmp(argv[2], "icm"))
+	{
+		/* child: one [icm2] variant */
+		unsigned v = (unsigned) atoi(argv[3]);
+		if (v >= sizeof(g_icm_vars) / sizeof(g_icm_vars[0]))
+			return 3;
+		g = fopen(log, "a");
+		if (!g)
+			return 2;
+		icm_child(v);
+		fclose(g);
+		return 0;
+	}
+	g = fopen(log, "w");
 	if (!g)
 		return 1;
 	{
@@ -427,6 +539,7 @@ int main(int argc, char** argv)
 	sec_ccpal();
 	sec_stubs();
 	sec_dclayout();
+	sec_icm2(log);
 	LOG("done\n");
 	fclose(g);
 	return 0;
