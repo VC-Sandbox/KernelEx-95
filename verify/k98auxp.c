@@ -107,6 +107,37 @@ static FARPROC fn(HMODULE m, const char* name)
 	return m ? GetProcAddress(m, name) : NULL;
 }
 
+/* which copy of a DLL answers: the system folder's (98 SE's own, or on 95 one Microsoft's updates installed - then
+   the lines measure Microsoft's DLL, not KernelEx-95's) or another (on 95 KernelEx-95's), and its file version
+   (VERSION.DLL loaded at run time, so the build line stays) */
+static void origin(HMODULE m)
+{
+	char path[MAX_PATH], sys[MAX_PATH], *s;
+	HMODULE v = LoadLibraryA("VERSION.DLL");
+	DWORD (WINAPI* size)(LPCSTR, DWORD*) = (void*) fn(v, "GetFileVersionInfoSizeA");
+	BOOL (WINAPI* info)(LPCSTR, DWORD, DWORD, void*) = (void*) fn(v, "GetFileVersionInfoA");
+	BOOL (WINAPI* query)(const void*, LPCSTR, void**, UINT*) = (void*) fn(v, "VerQueryValueA");
+	static BYTE buf[16384];
+	VS_FIXEDFILEINFO* fi;
+	UINT len;
+	DWORD h, zero;
+	if (!m || !GetModuleFileNameA(m, path, MAX_PATH))
+		return;
+	GetSystemDirectoryA(sys, MAX_PATH);
+	s = strrchr(path, '\\');
+	if (s)
+		*s = 0;
+	P(" from the system folder: %s", !lstrcmpiA(path, sys) ? "yes" : "no");
+	if (s)
+		*s = '\\';
+	if (size && info && query && (h = size(path, &zero)) && h <= sizeof(buf) && info(path, 0, h, buf)
+			&& query(buf, "\\", (void**) &fi, &len) && fi)
+		P(" file version %lu.%lu.%lu.%lu", fi->dwFileVersionMS >> 16, fi->dwFileVersionMS & 0xffff,
+				fi->dwFileVersionLS >> 16, fi->dwFileVersionLS & 0xffff);
+	else
+		P(" file version: none");
+}
+
 static void hexline(const char* what, const BYTE* b, int n)
 {
 	char line[2200];
@@ -131,6 +162,7 @@ static void t_cfgmgr(void)
 	DWORD root = 0, leaf = 0, c;
 	int i;
 	P("CFGMGR32 %s", m ? "loaded" : "NOT loaded");
+	origin(m);
 	if (!m)
 		return;
 	if (locate && !locate(&root, NULL, 0))
@@ -245,6 +277,7 @@ static void t_powrprof(void)
 	DWORD r;
 	int i;
 	P("POWRPROF %s", m ? "loaded" : "NOT loaded");
+	origin(m);
 	if (!m)
 		return;
 	for (i = 0 ; missing[i] ; i++)
@@ -361,6 +394,7 @@ static void t_usp(void)
 	FARPROC fr = fn(m, "UspFreeMem");
 	int i;
 	P("USP10 %s", m ? "loaded" : "NOT loaded");
+	origin(m);
 	for (i = 0 ; m && names[i] ; i++)
 	{
 		FARPROC f = fn(m, names[i]);
@@ -427,6 +461,7 @@ static void t_hid(void)
 	HANDLE fh;
 	int i, k;
 	P("HID %s", m ? "loaded" : "NOT loaded");
+	origin(m);
 	if (!m)
 		return;
 	GetModuleFileNameA(NULL, self, sizeof(self));
@@ -623,6 +658,7 @@ static void t_sti(void)
 	static const GUID clsid_sti = { 0xb323f8e0, 0x2e68, 0x11d0, { 0x90, 0xea, 0x00, 0xaa, 0x00, 0x60, 0xf8, 0x6c } };
 	int i, j;
 	P("STI %s", m ? "loaded" : "NOT loaded");
+	origin(m);
 	if (!m)
 		return;
 	for (i = 0 ; names[i] ; i++)
@@ -689,6 +725,7 @@ static void t_iphlpapi(void)
 	DWORD (WINAPI* gbr)(DWORD, DWORD, void*) = (void*) fn(m, "GetBestRoute");
 	static BYTE buf[8192];
 	P("IPHLPAPI %s", m ? "loaded" : "NOT loaded");
+	origin(m);
 	if (!m)
 		return;
 	if (gai)
