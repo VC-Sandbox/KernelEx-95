@@ -998,7 +998,8 @@ process; that code is not touched. For the windows of KernelEx processes on 95 o
 * DrawCaption: with DC_GRADIENT (95's ignores the flag - the same pixels with and without it, u95c `k98capt`), 95's
   DrawCaption draws into two 32-bit DIB sections over different fills; pixels it paints in the caption colour become
   the gradient, its other pixels are copied, pixels it does not paint keep the target's. DC_INBUTTON stays 95's (98
-  draws no gradient there: `[draw] flags 0039`). Only for a screen or memory DC of more than 8 bits per pixel;
+  draws no gradient there: `[draw] flags 0039`). Only for a screen or memory DC (DT_RASDISPLAY, MM_TEXT) of more
+  than 8 bits per pixel whose pixels read back (not a printer DC); otherwise 95's DrawCaption as before;
 * FlashWindow (now a K95API) repaints the caption after 95's; SPI_SETGRADIENTCAPTIONS and SetSysColors(26-28)
   through KernelEx repaint every top-level caption (RedrawWindow RDW_FRAME, 95 paints solid, the hooks of KernelEx
   programs paint over it; windows of other programs just repaint solid).
@@ -1019,7 +1020,7 @@ on by default; the rest keeps 95's solid caption until `k98grad` has run on 98 S
 
 | Shapes bit | caption | default |
 |---|---|---|
-| 1 | system menu + minimize + maximize boxes, not a tool window, no WS_EX_DLGMODALFRAME/CONTEXTHELP, not minimized (the measured shape, also maximized) | on |
+| 1 | system menu + minimize + maximize boxes, not a tool window, no WS_EX_DLGMODALFRAME/CONTEXTHELP, not minimized (the measured shape at 400 px; other widths and maximized use the same rule, not measured yet) | on |
 | 2 | every other normal caption (close only, help, no system menu, modal frame, minimized): xs = SM_CXSMICON + 1 with an icon (system menu, no modal frame), else 0; xe = leftmost button, else the right edge | off (extrapolated) |
 | 4 | tool windows (small caption), the same rule with SM_CXSMSIZE | off (extrapolated) |
 | 8 | DrawCaption(DC_GRADIENT) | on |

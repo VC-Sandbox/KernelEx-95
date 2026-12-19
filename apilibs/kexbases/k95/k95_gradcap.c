@@ -36,7 +36,8 @@
  *  DrawCaption (200 px, no buttons): xs = rect.left - 3, xe = rect.right + 5; 7 of 9 values for 0x2b, 0x29's one
  *  pixel 1 off in two channels. Nothing else is measured, so by default (Shapes = 9) only these two are drawn:
  *    1  a caption with system menu, minimize and maximize boxes, not a tool window, no WS_EX_DLGMODALFRAME/
- *       WS_EX_CONTEXTHELP, not minimized (the measured shape)
+ *       WS_EX_CONTEXTHELP, not minimized (the measured shape at 400 px; other widths and maximized windows use the
+ *       same rule unmeasured - k98grad measures them)
  *    2  every other normal caption (other buttons, no icon, minimized): extrapolated - xs = SM_CXSMICON + 1 with an
  *       icon, else 0; xe = the leftmost button, else the right edge
  *    4  tool windows (small caption): extrapolated the same way
@@ -471,8 +472,11 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	act = (uFlags & DC_ACTIVE) != 0;
 	c0 = GetSysColor(act ? COLOR_ACTIVECAPTION : COLOR_INACTIVECAPTION) & 0xFFFFFF;
 	c1 = k95_GetSysColor(act ? 27 : 28) & 0xFFFFFF;
+	/* only a screen or memory DC in MM_TEXT whose pixels can be read back (not a printer: its pixels cannot be read,
+	 * and the unpainted ones would be written back black) */
 	if (!prm[P_ENABLE] || !(prm[P_SHAPES] & GC_SHAPE_DRAW) || w <= 0 || h <= 0 || w > 4096 || h > 512 || c0 == c1
-			|| (type != OBJ_DC && type != OBJ_MEMDC) || !gc_spi_on())
+			|| (type != OBJ_DC && type != OBJ_MEMDC) || GetDeviceCaps(hdc, TECHNOLOGY) != DT_RASDISPLAY
+			|| GetMapMode(hdc) != MM_TEXT || !gc_spi_on())
 		return DrawCaption(hwnd, hdc, lprc, uFlags);
 	bpp = gc_bpp(hdc);
 	if (type == OBJ_MEMDC)
@@ -507,9 +511,20 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	}
 	n = w * h;
 	SetRect(&r, 0, 0, w, h);
+	/* the target's pixels first: when they cannot be read, 95's DrawCaption on the target itself */
+	o1 = (HBITMAP) SelectObject(mdc, bt);
+	if (!BitBlt(mdc, 0, 0, w, h, hdc, lprc->left, lprc->top, SRCCOPY))
+	{
+		SelectObject(mdc, o1);
+		DeleteObject(bt);
+		DeleteObject(bo);
+		DeleteObject(bc);
+		DeleteDC(mdc);
+		return DrawCaption(hwnd, hdc, lprc, uFlags);
+	}
 	/* 95's DrawCaption ignores DC_GRADIENT (k98capt, u95c: the same pixels with and without it); left out all the
 	 * same */
-	o1 = (HBITMAP) SelectObject(mdc, bo);
+	SelectObject(mdc, bo);
 	memset(po, 0x00, n * 4);
 	GdiFlush();
 	DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
@@ -518,7 +533,6 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	GdiFlush();
 	ret = DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
 	SelectObject(mdc, bt);
-	BitBlt(mdc, 0, 0, w, h, hdc, lprc->left, lprc->top, SRCCOPY);
 	GdiFlush();
 	xs = prm[P_DRAWSTART];
 	xe = w + prm[P_DRAWEND];
