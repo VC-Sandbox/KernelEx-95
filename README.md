@@ -30,8 +30,15 @@ the programs it runs. All of that was written against Windows 98's internals. Th
   CFGMGR32, SETUPAPI, IPHLPAPI, CABINET, USP10 (Uniscribe) and STI. They are installed in the KernelEx folder and used only while
   Windows has no DLL of that name, so a real one installed later (for example by Internet Explorer 5) wins.
   Nothing is copied into SYSTEM.
-- **optionally enables SSE** (SSE95.VXD, a setup check box). Windows 95 predates SSE and never saves the SSE
-  registers. This driver turns SSE on and saves the registers on every thread switch, as Windows 98 SE does.
+- **converts Windows 98 SE's 20 single-byte code pages with 98's tables** (the euro sign in 1252, 775/855/857, which
+  95 never has, best fit as on 98) for the programs it runs - its own tables from public Unicode/ICU data.
+- **optionally enables SSE** (SSE95.VXD, a setup check box, off by default). Windows 95 predates SSE and never saves the SSE
+  registers. This driver turns SSE on and saves the registers on every thread switch and across an APM suspend, as
+  Windows 98 SE does. SSE is one switch for the whole machine, so it also reaches programs made for Windows 95;
+  that is why it is the user's choice.
+- **lists the Microsoft updates for Windows 95 that are missing** (setup page and UPDATES95.TXT): Internet
+  Explorer 5.5 SP2, DCOM95, Windows Installer 2.0, DirectX 8.0a, MDAC, the run-times, fonts and others that give
+  Windows 95 what 98 SE has from Microsoft. KernelEx includes none of them.
 
 Windows 95 is not changed on disk: KernelEx patches it in memory at boot, as on 98. No Microsoft code is
 included or copied.

@@ -338,7 +338,7 @@ more), and for 858, 10021, 21866 and 28605, which 98 cannot install, Windows 200
 entry keeps the bare number. `verify/k98cpn.c` on 98 SE and on 95: every name of the code pages both have installed
 is now the same. The lists of EnumSystemCodePagesA in the probe's first lines still differ (95: 850 after 775, and
 CP_SUPPORTED lists 1255 1256 1361 862 864 874 932 936 949 950 too; 98: CP_SUPPORTED = CP_INSTALLED): that is 95's
-own function, which KernelEx does not replace, reading the machine's registry - the probe now also prints the
+own function (KernelEx now only appends the code pages it adds, see below), reading the machine's registry - the probe now also prints the
 values of HKLM\System\CurrentControlSet\Control\Nls\CodePage in registry order, to tell the two apart. Measured
 (round 3): the registry lines prove it machine state. 95's key holds empty values for 1255 1256 1361 862 864 874 932
 936 949 950 (95 Setup's list of code pages it can install) and 437 737 775 850 in that order; 98 SE's key has only
@@ -346,6 +346,37 @@ the installed ones, 850 before 737. Both systems list as CP_INSTALLED the values
 CP_SUPPORTED all values (both leave out the ISO/KOI8 pages 20866 and 285xx), in registry order - the same rule on
 both. 28593 and 28594: 95's key has `28593=cp_28593.nls` and `28594=cp_28594.nls`, 98 SE's has neither, so 95's
 GetCPInfo accepts them and 98's refuses (machine state; GetCPInfoExA then gives 98's own names for them).
+
+**Windows 98 SE's single-byte code pages** (`apilibs/kexbases/k95/k95cp.c`, tables `k95cptab.h`). 98 SE installs 20
+single-byte code pages by default: 437 737 775 850 852 855 857 866 869 1250 1251 1252 1253 1254 1257 20866 28591
+28592 28595 28597. Windows 95 never has 775, 855 and 857, has 737/852/866/869/1250/1251/1253 only with the
+Multilanguage Support of its CD (28591/28595 came with the updated 95 machine's Internet Explorer), and the tables it
+has are not 98's (compared from the files of both systems): 95's 1252 maps 80h, 8Eh and 9Eh to U+0080/U+008E/U+009E
+(98: the euro sign and Z/z with caron, and back), maps the arrows and symbols U+2190... to the control bytes 10h-1Fh
+(98: '?'), 28592/28597 have no best-fit mappings (98: 287 and 361, e.g. U+00C0 -> 'A'), 437 and 850 no best fit for
+the fullwidth forms U+FF01-U+FF5E. For the programs KernelEx runs, all 20 code pages (also as CP_ACP, CP_OEMCP and
+CP_THREAD_ACP) are now converted with KernelEx's own tables: `tools/k95cpgen.py` makes them from ICU's Windows
+mapping tables (unicode-org/icu-data, `charset/data/ucm/windows-<cp>-2000.ucm`, recorded from Windows 2000; Unicode
+License) and Unicode's `IBMGRAPH.TXT` (the glyphs of 01h-1Fh and 7Fh for MB_USEGLYPHCHARS in the OEM code pages; free
+use with its notice), with the one measured difference to Windows 2000 applied: 98 SE has no best fit for the
+fullwidth forms in 775, 857 and 125x. The result was compared with 98 SE's behaviour for every byte (with and without
+MB_USEGLYPHCHARS) and every UCS-2 value, for all 20 code pages: identical (measured on the build machine against 98
+SE's own tables; nothing of them is in KernelEx). Parameter and flag checks, lengths and error codes stay those of
+Windows 95's KERNEL32: the system converts first with a single-byte code page it has (one byte is one character in
+every single-byte code page, so the result has the same length), then KernelEx replaces each character it wrote;
+lpUsedDefaultChar and a caller's default character follow the table. Reasoned until `verify/k98cpt.c` has run on 98
+SE: MB_COMPOSITE/WC_COMPOSITECHECK for a code page 95 lacks (no composition; for one 95 has, 95 converts as before)
+and what lands in a too-small buffer. IsValidCodePage and GetCPInfo accept the added code pages (MaxCharSize 1,
+DefaultChar '?', no lead bytes - 98's values for all 20), GetCPInfoExA names them with 98's strings, and
+EnumSystemCodePagesA lists them after the system's own entries (that order is reasoned; `verify/k98cpn.c` shows 98's).
+Windows 95's own conversions - its KERNEL32, USER32 and GDI, and every program KernelEx does not run - keep 95's
+tables (native programs rule), so text a KernelEx program hands to an ANSI function of Windows 95 itself is still
+converted by 95 there. `verify/k98cpt.c` prints every table and the edge cases on both systems; `verify/k98euro.c` the
+euro conversions, which fonts draw a euro glyph, and year-2000 dates. 28593/28594 (on the 95 machine, refused by
+98) are left as Windows 95 has them - a question for the maintainer whether KernelEx programs should see 98's
+refusal. The euro glyph itself is a font matter: Windows 95's 1996 ARIAL.TTF (65,412 bytes) has none (98's, 273,020
+bytes, has it); Microsoft's euro update for Windows 95 brings the fonts, and KernelEx's setup lists it when it is
+missing.
 
 **CT_CTYPE3** (`apilibs/kexbases/Kernel32/locale_ctype3.h`). In the NT modes KernelEx's GetStringTypeW and
 GetStringTypeExW answer CT_CTYPE3 with SHLWAPI 5.0's GetStringType3ExW (ordinal 35), as on 98 SE; Windows 95 without
@@ -945,7 +976,22 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
   package requires SHDOCVW.DLL 4.71, Internet Explorer 4), SMPlayer's first-run web page (ShellExecute of an http URL
   answers 2 on plain 95 with or without KernelEx: opening web links needs Internet Explorer 4 or later; the player
   itself works), SyncBack 3.2's setup (Inno Setup asks for Verdana and Tahoma, which 95 lacks: the welcome text is laid
-  out a few pixels differently), the Tahoma font in general (ArtWeaver 0.5 warns).
+  out a few pixels differently), the Tahoma font in general (ArtWeaver 0.5 warns). KernelEx does not add or
+  substitute Tahoma and Verdana: Windows 95 has no per-process fonts (AddFontResourceEx with FR_PRIVATE is Windows
+  2000's), so a font KernelEx installed would be seen by every program, also those made for 95 (font lists, GDI's
+  face matching), and mapping "Tahoma" to another face for KernelEx programs only would show different glyphs under
+  Tahoma's name (ArtWeaver checks that the face exists, not how it looks). Freely licensed candidates were checked:
+  Wine's own Tahoma replacement (LGPL 2.1 or later) exists, but its metric compatibility is not measured; for
+  Verdana no freely licensed metric-compatible font is known (DejaVu Sans, from Bitstream Vera, is similar but not
+  metric-compatible). Microsoft gave Verdana away in its Core fonts for the Web; the setup's update page lists both
+  fonts when they are missing, and the user installs them as on 98 SE.
+- INDICDLL.DLL: 98 SE's exports ordinals 1-7, 95's 1-3 (no names). No Windows 98 SE system file imports it; its
+  only user is 98's own INTERNAT.EXE (the keyboard language indicator), which loads it by name at run time - the
+  two belong together, and 95's INTERNAT works with 95's INDICDLL. Nothing to fill in; no program of the list uses it.
+- locales: 98 SE has locales 95 lacks (Hindi 0439 measured) and more locale strings. `verify/k98loc.c` collects the
+  data (every valid LCID, GetLocaleInfoA/W for every LCTYPE, the formats) that KernelEx's own locale overrides on 95
+  need; not implemented until that log exists from 98 SE (the overrides must give 98's measured answers, not
+  Microsoft's files).
 - the ASPI layer each Windows ships: Windows 95's WNASPI32.DLL (1996, 16 KB) leaves HA_Unique in SC_HA_INQUIRY at 0,
   and InfraRecorder 0.50 takes byte 3 of it as the number of targets to scan, so it finds no drive ("unable to find
   any disc devices"); Windows 98 SE ships another build (1999, 36 KB), and the 98 test machine had Adaptec's 2002 ASPI,
@@ -1105,10 +1151,24 @@ code as gcc makes it, 8 threads, results bit-identical to a single-threaded run)
 Windows 98 SE: the same results. With a DOS box doing x87 work and a second test process at the same time: no
 wrong value; 10 minutes: 7.5 million SSE and 2.6 million x87 checks, 11 million in the DOS box, all correct. A
 test build of the VxD that enables SSE without switching the registers makes ksse fail (230 976 of 271 230 checks
-wrong) - the test sees what the VxD prevents. Not tested: APM suspend/resume (if a BIOS clears CR4.OSFXSR, the VxD
-sets it again at the next thread switch). A virtual machine cannot show it: QEMU's BIOS does not power the CPU down
-on an APM suspend, and clearing CR4 through QEMU's debugger stub under KVM does not reach the virtual CPU (the VxD
-counted no repair).
+wrong) - the test sees what the VxD prevents.
+
+APM suspend/resume (VxD version 2): the VxD handles Power_Event, the system control message VPOWERD sends every VxD.
+At the suspend request it saves the running thread's XMM registers and MXCSR to the thread's area; at the resume
+notification it sets CR4.OSFXSR again if the BIOS cleared it and, when no thread switch happened in between, loads
+that thread's registers back, so the first SSE instruction after a resume can neither fault nor see lost
+registers. The repair at the next thread switch stays as a fallback. Reasoned, not measured: a virtual machine
+cannot show it (QEMU's BIOS does not power the CPU down on an APM suspend, and clearing CR4 through QEMU's debugger
+stub under KVM does not reach the virtual CPU); `verify/ksse.c` prints the VxD's power counters (events, saves, CR4
+repairs, reloads), so a run across a suspend on real APM hardware with SSE (the ThinkPad T41 with 95 on a spare disk)
+decides it.
+
+SSE95.VXD stays optional and off by default, although 98 SE always enables SSE: CR4.OSFXSR is one bit for the whole
+machine, so with the VxD every program - also programs made for Windows 95 and DOS programs - can run SSE
+instructions that fault on plain Windows 95 (a program that checks CPUID itself and then uses SSE stops with an
+invalid instruction there, and works with the VxD). That is a system-wide change of Windows 95's behaviour, which KernelEx-95 makes only when the
+user chooses it. Making it per program would need the VxD to set CR4.OSFXSR at each thread switch only for threads of
+processes KernelEx runs with its extensions (KernelEx telling the VxD which processes those are); not built.
 
 Install: copy SSE95.VXD to `C:\WINDOWS\KERNELEX` and import `sse95/sse95.reg` (StaticVxD key), then restart;
 deleting the key turns it off.
@@ -1124,6 +1184,18 @@ leaves nothing behind). On Windows 95 it adds:
   CABINET, USP10, STI) in the KernelEx folder, each listed under `HKLM\Software\KernelEx\KnownDLLs95` - KernelEx loads them
   only for programs it runs, nothing is put into SYSTEM;
 - SSE95.VXD, and on the Default configuration page a check box for it (off by default; the setup remembers it);
+- a page "Microsoft updates for Windows 95" after the Default configuration page: which of Microsoft's free updates
+  for Windows 95 the computer lacks, in install order with Microsoft's names (DCOM95 1.3, Windows Sockets 2,
+  Internet Explorer 5.5 SP2 with its SHDOCVW/COMCTL32 5.81/CRYPT32/HTML Help, Windows Installer 2.0, the VB 5 and VC 6
+  run-times, Jet 4.0 SP8, MDAC 2.6 SP2, DirectX 8.0a, TAPI 2.1, Dial-Up Networking 1.4, WMI Core 1.5, the CD's
+  Multilanguage Support, the euro font update, the Tahoma and Verdana fonts, MSLU). Each check is a file version
+  (the DirectX version from the registry, CP_1251.NLS for the Multilanguage Support, ARIAL.TTF's size for the euro
+  fonts). It never blocks and downloads nothing; the page is skipped when nothing is missing, and the list is also
+  written to `UPDATES95.TXT` in the KernelEx folder and to the details log (also in silent mode). Not yet run on a
+  Windows 95 machine; its logic ran under Wine. Thresholds that are reasoned rather than taken from a measured
+  package: TAPI32/RASAPI32 4.10 (98 SE's own versions; 95 has 4.00), WMI (`WBEM\wbemcore.dll`); the Windows 95 year
+  2000 update is not detected (no file marker known yet), and the package names of the euro update and of Tahoma
+  are to be confirmed;
 - Windows 95 retail (build 950) is refused with a message: KernelEx needs OSR 2.
 
 MSLU (unicows.dll) must be in SYSTEM, as on 98 (the setup offers to download it otherwise).
