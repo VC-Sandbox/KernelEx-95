@@ -903,9 +903,11 @@ K95API("KERNEL32", BOOL, CancelDeviceWakeupRequest, 4, (HANDLE hDevice))
  * 98 keeps an execution state per thread and returns the previous one; while a thread holds ES_DISPLAY_REQUIRED or
  * ES_SYSTEM_REQUIRED with ES_CONTINUOUS, the display does not go idle (no screen saver). Windows 95 has no such
  * state, and the old fallback returned ES_CONTINUOUS and did nothing (media players then got the screen saver).
- * Here, for programs KernelEx runs on 95: the state per thread of this process (previous state returned; a thread
- * that never set one reports ES_CONTINUOUS - reasoned, verify/k98stes.c compares the return sequence with 98 SE),
- * flags other than the four ES_ bits fail with 0 (reasoned). The display idle timer is reset at the call and, while
+ * Here, for programs KernelEx runs on 95, 98 SE's state as measured (verify/k98stes.c seq): per thread, kept only
+ * by calls with ES_CONTINUOUS, which store their ES_SYSTEM_REQUIRED / ES_DISPLAY_REQUIRED bits (ES_USER_PRESENT and
+ * unknown bits are dropped, nothing is refused - even FFFFFFFFh stores both); every call returns ES_CONTINUOUS | the
+ * stored bits, so a thread that never set one, and every call after a one-shot, sees 80000000h-based values; the last
+ * error is never changed. The display idle timer is reset at the call and, while
  * a live thread holds the state continuously, every 20 s by a helper thread of the process: re-setting the screen
  * saver's own "active" value (SPI_SETSCREENSAVEACTIVE with its current value, no ini write, no broadcast) restarts
  * USER's screen-saver countdown - reasoned, verify/k98stes.c measures SPI_GETSCREENSAVERRUNNING with a 60 s
@@ -914,7 +916,7 @@ K95API("KERNEL32", BOOL, CancelDeviceWakeupRequest, 4, (HANDLE hDevice))
 #ifndef ES_USER_PRESENT
 #define ES_USER_PRESENT 0x00000004
 #endif
-#define K95_ES_VALID (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED | ES_USER_PRESENT | ES_CONTINUOUS)
+#define K95_ES_HELD (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
 
 static void stes_reset_idle(void)
 {
@@ -971,8 +973,6 @@ K95API("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE
 	k95_proc* p;
 	DWORD tid = GetCurrentThreadId(), prev = ES_CONTINUOUS, le = GetLastError();
 	int i, slot = -1, empty = -1;
-	if (esFlags & ~K95_ES_VALID)
-		return 0;
 	if (!(p = k95_get_proc()))
 		return 0;
 	EnterCriticalSection(&p->cs);
@@ -985,10 +985,10 @@ K95API("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE
 			empty = i;
 	}
 	if (slot >= 0)
-		prev = p->stes[slot].es;
+		prev = ES_CONTINUOUS | p->stes[slot].es;
 	if (esFlags & ES_CONTINUOUS)
 	{
-		if (esFlags == ES_CONTINUOUS)
+		if (!(esFlags & K95_ES_HELD))
 		{
 			if (slot >= 0)              /* back to the default: nothing to keep */
 			{
@@ -1006,8 +1006,8 @@ K95API("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE
 				p->stes[slot].tid = tid;
 			}
 			if (slot >= 0)
-				p->stes[slot].es = esFlags;
-			if ((esFlags & (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)) && !p->stes_keeper)
+				p->stes[slot].es = esFlags & K95_ES_HELD;
+			if (!p->stes_keeper)
 			{
 				DWORD id;
 				p->stes_keeper = CreateThread(NULL, 0, stes_keeper_proc, p, 0, &id);
