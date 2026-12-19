@@ -898,6 +898,128 @@ K95API("KERNEL32", BOOL, CancelDeviceWakeupRequest, 4, (HANDLE hDevice))
 	return FALSE;
 }
 
+/* ---- SetThreadExecutionState ----
+ * 98 keeps an execution state per thread and returns the previous one; while a thread holds ES_DISPLAY_REQUIRED or
+ * ES_SYSTEM_REQUIRED with ES_CONTINUOUS, the display does not go idle (no screen saver). Windows 95 has no such
+ * state, and the old fallback returned ES_CONTINUOUS and did nothing (media players then got the screen saver).
+ * Here, for programs KernelEx runs on 95: the state per thread of this process (previous state returned; a thread
+ * that never set one reports ES_CONTINUOUS - reasoned, verify/k98stes.c compares the return sequence with 98 SE),
+ * flags other than the four ES_ bits fail with 0 (reasoned). The display idle timer is reset at the call and, while
+ * a live thread holds the state continuously, every 20 s by a helper thread of the process: re-setting the screen
+ * saver's own "active" value (SPI_SETSCREENSAVEACTIVE with its current value, no ini write, no broadcast) restarts
+ * USER's screen-saver countdown - reasoned, verify/k98stes.c measures SPI_GETSCREENSAVERRUNNING with a 60 s
+ * timeout on both systems. Not done on 95: APM idle suspend (ES_SYSTEM_REQUIRED) and monitor power-down timers -
+ * 95's VPOWERD has no interface for a busy request from a program; see WIN95.md. ---- */
+#ifndef ES_USER_PRESENT
+#define ES_USER_PRESENT 0x00000004
+#endif
+#define K95_ES_VALID (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED | ES_USER_PRESENT | ES_CONTINUOUS)
+
+static void stes_reset_idle(void)
+{
+	BOOL active = FALSE;
+	if (SystemParametersInfoA(SPI_GETSCREENSAVEACTIVE, 0, &active, 0))
+		SystemParametersInfoA(SPI_SETSCREENSAVEACTIVE, active, NULL, 0);
+}
+
+/* drops the entries of threads that ended; TRUE when a live thread still holds the display or the system */
+static BOOL stes_any_held(k95_proc* p)
+{
+	int i;
+	BOOL held = FALSE;
+	for (i = 0 ; i < K95_MAX_STES ; i++)
+	{
+		if (!p->stes[i].tid)
+			continue;
+		if (WaitForSingleObject(p->stes[i].th, 0) != WAIT_TIMEOUT)
+		{
+			CloseHandle(p->stes[i].th);
+			p->stes[i].tid = 0;
+			p->stes[i].th = NULL;
+			continue;
+		}
+		if (p->stes[i].es & (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))
+			held = TRUE;
+	}
+	return held;
+}
+
+static DWORD WINAPI stes_keeper_proc(LPVOID param)
+{
+	k95_proc* p = (k95_proc*) param;
+	for (;;)
+	{
+		BOOL held;
+		Sleep(20000);
+		EnterCriticalSection(&p->cs);
+		held = stes_any_held(p);
+		if (!held)
+		{
+			CloseHandle(p->stes_keeper);
+			p->stes_keeper = NULL;
+		}
+		LeaveCriticalSection(&p->cs);
+		if (!held)
+			return 0;
+		stes_reset_idle();
+	}
+}
+
+K95API("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE esFlags))
+{
+	k95_proc* p;
+	DWORD tid = GetCurrentThreadId(), prev = ES_CONTINUOUS, le = GetLastError();
+	int i, slot = -1, empty = -1;
+	if (esFlags & ~K95_ES_VALID)
+		return 0;
+	if (!(p = k95_get_proc()))
+		return 0;
+	EnterCriticalSection(&p->cs);
+	stes_any_held(p);
+	for (i = 0 ; i < K95_MAX_STES ; i++)
+	{
+		if (p->stes[i].tid == tid)
+			slot = i;
+		else if (!p->stes[i].tid && empty < 0)
+			empty = i;
+	}
+	if (slot >= 0)
+		prev = p->stes[slot].es;
+	if (esFlags & ES_CONTINUOUS)
+	{
+		if (esFlags == ES_CONTINUOUS)
+		{
+			if (slot >= 0)              /* back to the default: nothing to keep */
+			{
+				CloseHandle(p->stes[slot].th);
+				p->stes[slot].tid = 0;
+				p->stes[slot].th = NULL;
+			}
+		}
+		else
+		{
+			if (slot < 0 && empty >= 0 && DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
+					GetCurrentProcess(), &p->stes[empty].th, SYNCHRONIZE, FALSE, 0))
+			{
+				slot = empty;
+				p->stes[slot].tid = tid;
+			}
+			if (slot >= 0)
+				p->stes[slot].es = esFlags;
+			if ((esFlags & (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)) && !p->stes_keeper)
+			{
+				DWORD id;
+				p->stes_keeper = CreateThread(NULL, 0, stes_keeper_proc, p, 0, &id);
+			}
+		}
+	}
+	LeaveCriticalSection(&p->cs);
+	if (esFlags & (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))
+		stes_reset_idle();
+	SetLastError(le);
+	return prev;
+}
+
 /* ---- CP_UTF8 / CP_UTF7: Windows 98 knows both code pages, Windows 95 does not (k95utf.c does the conversions).
  * Measured on 98 SE (verify/k98utf.c): IsValidCodePage TRUE; GetCPInfo MaxCharSize 3 (UTF-8) / 5 (UTF-7),
  * DefaultChar "?", no lead bytes; a NULL CPINFO fails with 87 as for other code pages. ---- */

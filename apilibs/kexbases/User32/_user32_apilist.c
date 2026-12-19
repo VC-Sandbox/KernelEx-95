@@ -28,6 +28,8 @@ IsHungThread_t IsHungThread_pfn;
 DrawCaptionTempA_t DrawCaptionTempA_pfn;
 
 BOOL SetParent_fix_init();
+extern "C" int WINAPI k95_GetMouseMovePoints(UINT, LPMOUSEMOVEPOINT, LPMOUSEMOVEPOINT, int, DWORD)
+		__asm__("_k95_GetMouseMovePoints@20");
 
 BOOL init_user32()
 {
@@ -36,6 +38,9 @@ BOOL init_user32()
 	IsHungThread_pfn = (IsHungThread_t)kexGetProcAddress(hUser32, "IsHungThread");
 	DrawCaptionTempA_pfn = (DrawCaptionTempA_t)kexGetProcAddress(hUser32, "DrawCaptionTempA");
 	GetMouseMovePoints_pfn = (GetMouseMovePoints_t)kexGetProcAddress(hUser32, "GetMouseMovePoints");
+	/* win95 port: on Windows 95, KernelEx's own GetMouseMovePoints (k95_user32.c) */
+	if (!GetMouseMovePoints_pfn && (kexGetVersion() & 0x8000ffff) == 0x80000004)
+		GetMouseMovePoints_pfn = k95_GetMouseMovePoints;
 	
 	/* win95 port: Windows 95 USER32 has no GetMouseMovePoints - GetMouseMovePointsEx then fails cleanly */
 	return IsHungThread_pfn && DrawCaptionTempA_pfn

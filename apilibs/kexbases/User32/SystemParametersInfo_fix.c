@@ -20,6 +20,11 @@
  */
 
 #include "common.h"
+#include "kexcoresdk.h"
+
+/* win95 port: apilibs/kexbases/k95/k95_user32.c */
+extern "C" UINT k95_wheel_scroll_lines(void);
+extern "C" BOOL k95_set_wheel_scroll_lines(UINT lines, UINT fWinIni);
 
 /* MAKE_EXPORT SystemParametersInfoA_fix=SystemParametersInfoA */
 BOOL WINAPI SystemParametersInfoA_fix(
@@ -36,6 +41,22 @@ BOOL WINAPI SystemParametersInfoA_fix(
 		uiParam = sizeof(HIGHCONTRAST);
 	}
 	ret = SystemParametersInfoA(uiAction, uiParam, pvParam, fWinIni);
+	/* win95 port: Windows 95's USER has no wheel settings; for programs on 95, the answers of 98 (k95_user32.c) */
+	if (!ret && (kexGetVersion() & 0x8000ffff) == 0x80000004)
+	{
+		if (uiAction == SPI_GETWHEELSCROLLLINES)
+		{
+			if (!pvParam)
+			{
+				SetLastError(ERROR_INVALID_PARAMETER);
+				return FALSE;
+			}
+			*(UINT*) pvParam = k95_wheel_scroll_lines();
+			return TRUE;
+		}
+		if (uiAction == SPI_SETWHEELSCROLLLINES)
+			return k95_set_wheel_scroll_lines(uiParam, fWinIni);
+	}
 	if (!ret && uiAction == SPI_GETHIGHCONTRAST && pvParam)
 	{
 		LPHIGHCONTRAST hc = (LPHIGHCONTRAST) pvParam;
