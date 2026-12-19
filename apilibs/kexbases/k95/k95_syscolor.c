@@ -316,10 +316,13 @@ static BOOL put_dword(PVOID pv, DWORD v)
 static BOOL saver_window(void)
 {
 	HWND w = NULL;
-	while ((w = FindWindowExA(NULL, w, "WindowsScreenSaverClass", NULL)) != NULL)
+	BOOL found = FALSE;
+	DWORD le = GetLastError();   /* the search is ours, not 98's: its last error must not reach the caller */
+	while (!found && (w = FindWindowExA(NULL, w, "WindowsScreenSaverClass", NULL)) != NULL)
 		if (IsWindowVisible(w))
-			return TRUE;
-	return FALSE;
+			found = TRUE;
+	SetLastError(le);
+	return found;
 }
 
 /* TRUE when the action is one Windows 98 added and this answered it (*ret is the result); FALSE: 95's own */
