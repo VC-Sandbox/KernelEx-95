@@ -8,7 +8,8 @@
  *  and diff the logs. [load] names the folder the DLL came from (system / other) and the exports; [alpha],
  *  [transparent] and [gradient] draw into 32-, 24-, 16- (5-5-5) and 8-bit (6x6x6 cube + greys) DIB sections and log
  *  each call's answer, its last error (set to 57005 before the call) and a checksum of the target's bits.
- *  GradientFill with NULL vertex or mesh arrays runs in a child process (a fault there is logged, not fatal).
+ *  GradientFill with NULL vertex or mesh arrays and every AlphaBlend into the 8-bit DIB section run in a child
+ *  process each (a fault there is logged, not fatal: 98 SE's AlphaBlend faults into an 8-bit DIB section).
  *  Usage: k98img [log]      (default C:\K98IMG.LOG)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98img.exe k98img.c
  *         -lmsimg32 -lgdi32 -lversion
@@ -24,7 +25,8 @@
 
 static FILE* g;
 static char g_log[MAX_PATH];
-static int g_only_t = -1, g_only_c = -1;     /* child process: the one GradientFill case to run */
+static int g_only_t = -1, g_only_c = -1;     /* child process: the one case to run ... */
+static char g_only_sec = 0;                  /* ... of [alpha] ('a') or [gradient] ('g') */
 #define LOG(...) do { fprintf(g, __VA_ARGS__); fflush(g); } while (0)
 #define PRE() SetLastError(0xDEAD)
 #define LE() GetLastError()
@@ -138,6 +140,35 @@ static void source_any(dib* s)
 
 static const int g_bpps[] = { 32, 24, 16, 8 };
 
+/* one case in a child process, which appends its line to the log; a fault or hang is logged here (the exit code) */
+static void run_child(char sec, unsigned t, unsigned c, const char* label, int width)
+{
+	char self[MAX_PATH], cmd[MAX_PATH * 2 + 32];
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	DWORD code = 0;
+	GetModuleFileNameA(NULL, self, sizeof(self));
+	sprintf(cmd, "\"%s\" \"%s\" %u %u %c", self, g_log, t, c, sec);
+	ZeroMemory(&si, sizeof(si));
+	si.cb = sizeof(si);
+	fclose(g);
+	if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+	{
+		if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0)
+			TerminateProcess(pi.hProcess, 0xDEADDEAD);   /* hung: never leave it behind */
+		GetExitCodeProcess(pi.hProcess, &code);
+		CloseHandle(pi.hProcess);
+		CloseHandle(pi.hThread);
+	}
+	else
+		code = 0xFFFFFFFF;
+	g = fopen(g_log, "a");
+	if (!g)
+		ExitProcess(1);
+	if (code)
+		LOG("  dib%-2d %-*s -> child ended with %08lx (fault)\n", g_bpps[t], width, label, code);
+}
+
 /********************************* [load] *********************************/
 
 static void sec_load(void)
@@ -194,10 +225,19 @@ static void sec_alpha(void)
 		"NULL destination DC", "NULL source DC", "zero width", "per-pixel, 24-bit source", "destination MM_ANISOTROPIC x2",
 		"per-pixel, 8-bit source", "destination clipped", "source origin negative" };
 	unsigned t, c;
-	LOG("[alpha] AlphaBlend into %dx%d DIB sections from a %dx%d 32-bit source\n", DW, DH, SW, SH);
+	if (g_only_t < 0)
+		LOG("[alpha] AlphaBlend into %dx%d DIB sections from a %dx%d 32-bit source\n", DW, DH, SW, SH);
 	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
 		for (c = 0 ; c < sizeof(cases) / sizeof(cases[0]) ; c++)
 		{
+			if (g_only_t >= 0 && ((int) t != g_only_t || (int) c != g_only_c))
+				continue;
+			if (g_only_t < 0 && g_bpps[t] == 8)
+			{
+				/* 98 SE's AlphaBlend faults into the 8-bit DIB section: each case in a child process */
+				run_child('a', t, c, cases[c], 34);
+				continue;
+			}
 			dib d, s;
 			BLENDFUNCTION bf;
 			BOOL r;
@@ -319,31 +359,8 @@ static void sec_gradient(void)
 				continue;
 			if (g_only_t < 0 && (c == 8 || c == 9))
 			{
-				/* NULL arrays: in a child process, which appends its line to the log */
-				char self[MAX_PATH], cmd[MAX_PATH * 2 + 32];
-				STARTUPINFOA si;
-				PROCESS_INFORMATION pi;
-				DWORD code = 0;
-				GetModuleFileNameA(NULL, self, sizeof(self));
-				sprintf(cmd, "\"%s\" \"%s\" %u %u", self, g_log, t, c);
-				ZeroMemory(&si, sizeof(si));
-				si.cb = sizeof(si);
-				fclose(g);
-				if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
-				{
-					if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0)
-						TerminateProcess(pi.hProcess, 0xDEADDEAD);   /* hung: never leave it behind */
-					GetExitCodeProcess(pi.hProcess, &code);
-					CloseHandle(pi.hProcess);
-					CloseHandle(pi.hThread);
-				}
-				else
-					code = 0xFFFFFFFF;
-				g = fopen(g_log, "a");
-				if (!g)
-					ExitProcess(1);
-				if (code)
-					LOG("  dib%-2d %-30s -> child ended with %08lx (fault)\n", g_bpps[t], cases[c], code);
+				/* NULL arrays: in a child process */
+				run_child('g', t, c, cases[c], 30);
 				continue;
 			}
 			dib d;
@@ -402,15 +419,19 @@ int main(int argc, char** argv)
 	strcpy(g_log, argc >= 2 ? argv[1] : "C:\\K98IMG.LOG");
 	if (argc >= 4)
 	{
-		/* child: one GradientFill case, appended to the log */
+		/* child: one AlphaBlend or GradientFill case, appended to the log */
 		SetUnhandledExceptionFilter(child_filter);
 		SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
 		g_only_t = atoi(argv[2]);
 		g_only_c = atoi(argv[3]);
+		g_only_sec = argc >= 5 ? argv[4][0] : 'g';
 		g = fopen(g_log, "a");
 		if (!g)
 			return 2;
-		sec_gradient();
+		if (g_only_sec == 'a')
+			sec_alpha();
+		else
+			sec_gradient();
 		fclose(g);
 		return 0;
 	}

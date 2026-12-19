@@ -6,7 +6,7 @@ DEF = /DEF:msimg32.def
 BIN = ..\msimg32.dll
 LIBS = -nodefaultlib kernel32.lib gdi32.lib
 LDFLAGS = /DLL /OPT:NOWIN98 /ENTRY:DllMain@12
-CFLAGS = /W3 /O2 /Oi /FD
+CFLAGS = /W3 /O2 /Oi /FD /I../../common
 CXXFLAGS = $(CFLAGS)
 
 all : $(BIN)

@@ -27,6 +27,7 @@
 
 #include <windows.h>
 #include <malloc.h>
+#include "../k95/k95.h"
 
 #include "GdiObjects.h"
 
@@ -67,6 +68,11 @@ BOOL WINAPI SetWorldTransform_9x(
 	CONST XFORM *lpXform   // transformation data
 )
 {
+	/* win95 port: 98 SE's own SetWorldTransform (the one this replaces in the default mode) fails with
+	 * ERROR_CALL_NOT_IMPLEMENTED for every argument, NULL DC and NULL XFORM included (verify/k98gdi.c); 98 with
+	 * KernelEx keeps the last error untouched as before */
+	if (k95_is_win95())
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
 	return FALSE;
 }
 

@@ -253,7 +253,7 @@ AUX_BASE_psapi    = 0x7D020000
 AUX_BASE_uxtheme  = 0x7D030000
 AUX_BASE_wtsapi32 = 0x7D040000
 AUX_BASE_userenv  = 0x7D0A0000
-AUX_LIBS_msimg32  = -lkernel32 -lgdi32
+AUX_LIBS_msimg32  = $(OUT)/libKernelEx.a -lkernel32 -lgdi32
 AUX_LIBS_pdh      = $(OUT)/auxiliary/libkord.a -lkernel32
 AUX_LIBS_psapi    = $(OUT)/libKernelEx.a -lkernel32
 AUX_LIBS_uxtheme  = -lkernel32 -lgdi32 -luser32
@@ -261,6 +261,7 @@ AUX_LIBS_wtsapi32 = -lkernel32
 AUX_LIBS_userenv  = -lkernel32 -lshell32 -lshlwapi
 AUX_DEPS_pdh      = $(OUT)/auxiliary/libkord.a
 AUX_DEPS_psapi    = $(OUT)/KernelEx.dll
+AUX_DEPS_msimg32  = $(OUT)/KernelEx.dll
 AUX_OBJ = $(foreach d,$(AUXILIARY),$(patsubst %,$(OUT)/obj/auxiliary/$(d)/%.o,$(AUX_SRC_$(d))))
 
 $(OUT)/obj/auxiliary/%.c.o: auxiliary/%.c
