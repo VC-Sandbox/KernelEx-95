@@ -240,8 +240,9 @@ K95IMP("KERNEL32", LONG, InterlockedExchangeAdd, 8, (LONG volatile* Addend, LONG
 /* Waitable timers (Windows 98 KERNEL32; Windows 95 has none). On 95 a timer is an event - so every wait function
  * takes it - and a per-process timer thread signals it at the due time, repeats periodic timers and queues the
  * completion routine as an APC to the thread that set the timer (as Windows 98 does). Timer state lives in KernelEx's
- * process storage: this DLL's data is shared by all processes. A timer handle that is closed and reused for another
- * object while still set would be signalled once more - Win32 gives no notice of CloseHandle. */
+ * process storage: this DLL's data is shared by all processes. Closing a timer handle stops the timer
+ * (k95_timer_closed, called by kexbases' CloseHandle on 95), so a handle value used again for another object is never
+ * signalled by it. */
 typedef struct k95_timer
 {
 	struct k95_timer* next;
@@ -389,9 +390,14 @@ K95IMP("KERNEL32", BOOL, SetWaitableTimer, 24,
 	k95_timer* t;
 	ULONGLONG due;
 
-	if (!pDueTime || lPeriod < 0 || !ResetEvent(hTimer)) /* setting a timer clears its signalled state */
+	if (!pDueTime || lPeriod < 0)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (!ResetEvent(hTimer)) /* setting a timer clears its signalled state; not a handle: as 98 (WTIMER, reasoned) */
+	{
+		SetLastError(ERROR_INVALID_HANDLE);
 		return FALSE;
 	}
 	ts = k95_get_timers(TRUE);
@@ -404,6 +410,10 @@ K95IMP("KERNEL32", BOOL, SetWaitableTimer, 24,
 
 	EnterCriticalSection(&ts->cs);
 	for (t = ts->list ; t && t->ev != hTimer ; t = t->next);
+	if (!t)   /* the entry of a closed timer is used again */
+		for (t = ts->list ; t && t->ev ; t = t->next);
+	if (t && !t->ev)
+		t->ev = hTimer;
 	if (!t)
 	{
 		t = (k95_timer*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*t));
@@ -448,6 +458,17 @@ K95IMP("KERNEL32", BOOL, CancelWaitableTimer, 4, (HANDLE hTimer), (hTimer))
 {
 	k95_timers* ts = k95_get_timers(FALSE);
 	k95_timer* t;
+	HANDLE dup;
+	/* a value that is no handle fails, as on 98 (WTIMER, reasoned: ERROR_INVALID_HANDLE); DuplicateHandle tests it
+	 * without touching the timer's state (a wait would consume a synchronization timer's signal); the pseudo
+	 * handles of the current process and thread (-1, -2) are no timers */
+	if (hTimer == (HANDLE) -1 || hTimer == (HANDLE) -2 ||
+			!DuplicateHandle(GetCurrentProcess(), hTimer, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS))
+	{
+		SetLastError(ERROR_INVALID_HANDLE);
+		return FALSE;
+	}
+	CloseHandle(dup);
 	if (ts)
 	{
 		EnterCriticalSection(&ts->cs);
@@ -459,6 +480,29 @@ K95IMP("KERNEL32", BOOL, CancelWaitableTimer, 4, (HANDLE hTimer), (hTimer))
 	return TRUE;
 }
 
+
+/* CloseHandle of a timer handle (kexbases' CloseHandle for programs on Windows 95, k95_kernel32.c, calls this before
+ * closing): the timer stops - nothing is signalled through a handle value that may be given to another object next,
+ * and no completion routine of a closed timer runs (98 destroys a timer with its last handle). A timer that still has
+ * another handle (DuplicateHandle) stops too: 95's handles cannot be compared, a limit of this design. */
+extern "C" void k95_timer_closed(HANDLE h)
+{
+	k95_timers* ts = k95_timers_index < 0 ? NULL : (k95_timers*) kexPsGetValue(k95_timers_index);
+	k95_timer* t;
+	if (!ts)
+		return;
+	EnterCriticalSection(&ts->cs);
+	for (t = ts->list ; t ; t = t->next)
+		if (t->ev == h)
+		{
+			t->active = FALSE;
+			t->ev = NULL;
+			if (t->apc_thread)
+				CloseHandle(t->apc_thread);
+			t->apc_thread = NULL;
+		}
+	LeaveCriticalSection(&ts->cs);
+}
 
 /* ---- power: Windows 95 cannot report or request these; the answers of a system without those features ---- */
 K95IMP("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE esFlags), (esFlags))

@@ -49,6 +49,18 @@ use (always found on 98/ME) and otherwise runs a Windows 95 fallback - a real im
 (GetFileAttributesExA, GetLongPathNameA, GetAncestor, RealGetWindowClass, MsgWaitForMultipleObjectsEx,
 IsDebuggerPresent, InterlockedCompareExchange/ExchangeAdd, RtlNtStatusToDosError) or a clean
 ERROR_CALL_NOT_IMPLEMENTED.
+Waitable timers on 95 are events signalled by a per-process timer thread (`common/k95imp.c`). Since this round a
+timer stops when its handle is closed (kexbases' CloseHandle for programs on 95 tells the timer code), so a handle
+value used again for another object is no longer signalled by the old timer and no completion routine of a closed
+timer runs; SetWaitableTimer on a value that is no handle fails with ERROR_INVALID_HANDLE (was
+ERROR_INVALID_PARAMETER) and CancelWaitableTimer on one fails too (it returned TRUE). Still different from 98
+(`verify/k98wt.c`; under Wine, `tools/wttest.c` shows exactly these against NT's answers): a timer's name is shared
+with events (CreateEventA/OpenEventA on a timer name succeed, CreateWaitableTimerA/OpenWaitableTimerA on an event
+name return the event, Set/CancelWaitableTimer accept an event); CancelWaitableTimer from another process does not
+stop the owner's timer thread; a timer duplicated with DuplicateHandle stops when either handle is closed; the timer
+thread shows in Toolhelp. Closing these needs a system-wide timer table keyed by the K32 object (KernelEx's shared
+arena plus one service thread, or VKRNLEX), with the event object type on 95 measured first.
+
 MsgWaitForMultipleObjectsEx's fallback (`common/k95mwmo.h`) now also honours MWMO_INPUTAVAILABLE (input already in
 the queue ends the wait) and MWMO_ALERTABLE (APCs, ReadFileEx completions and waitable-timer completion routines run
 inside a message loop and the call returns WAIT_IO_COMPLETION): 95's MsgWaitForMultipleObjects is not alertable, so

@@ -996,6 +996,16 @@ K95API("KERNEL32", DWORD, ExpandEnvironmentStringsA, 12, (LPCSTR lpSrc, LPSTR lp
 	return ExpandEnvironmentStringsA(lpSrc, lpDst, nSize);
 }
 
+/* ---- CloseHandle: a waitable timer of this process (common/k95imp.c: an event plus a timer thread on 95) stops with
+ * its handle, as 98 destroys a timer with its last handle (WTIMER). Everything else is 95's own CloseHandle. ---- */
+extern "C" void k95_timer_closed(HANDLE h);
+
+K95API("KERNEL32", BOOL, CloseHandle, 4, (HANDLE hObject))
+{
+	k95_timer_closed(hObject);
+	return CloseHandle(hObject);
+}
+
 /* ---- FreeLibrary: when a DLL is unloaded, Windows 98 calls its DLL_PROCESS_DETACH while the DLLs it imports still hold
  * its references, and detaches them after it. Windows 95 drops those references first, so a balanced
  * LoadLibrary/FreeLibrary pair inside the DLL's own detach code unloads one of its imports there and then
