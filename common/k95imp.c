@@ -450,7 +450,8 @@ K95IMP("KERNEL32", BOOL, SetWaitableTimer, 24,
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 		return FALSE;
 	}
-	SetLastError(fResume ? ERROR_NOT_SUPPORTED : NO_ERROR); /* no resume from suspend, as on Windows 98 */
+	/* no resume from suspend; fResume TRUE still succeeds with last error 0 (98 SE, verify/k98wt.c, parity run 1) */
+	SetLastError(NO_ERROR);
 	return TRUE;
 }
 
