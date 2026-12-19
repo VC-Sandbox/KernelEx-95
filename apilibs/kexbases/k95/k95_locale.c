@@ -4,7 +4,8 @@
  *  LOCALES: Windows 98 SE's locale data for the programs KernelEx runs on Windows 95.
  *
  *  Windows 98 SE's LOCALE.NLS has more than 95's: locales 95 lacks (English Zimbabwe 3009, English Philippines 3409,
- *  Chinese Macau 1404 - Macedonian 042F and Serbian Cyrillic 0C1A are valid on 98 SE too), the LCTYPEs 98 added
+ *  Chinese Macau 1404, French Monaco 180C - Macedonian 042F and Serbian Cyrillic 0C1A are valid on 98 SE too), the
+ *  LCTYPEs 98 added
  *  (LOCALE_SISO639LANGNAME/SISO3166CTRYNAME 59h/5Ah, SYEARMONTH 1006h, SENGCURRNAME/SNATIVECURRNAME 1007h/1008h,
  *  the EBCDIC/Mac code pages 100Ah/1011h/1012h, ...) and newer values (Latin American Spanish date and time formats,
  *  "a.m."/"p.m.", currency symbols and ISO codes, AM/PM for English UK/Australia, ...). verify/k98loc.c measured
@@ -16,10 +17,11 @@
  *    98 has answers only what 98 answered. LOCALE_FONTSIGNATURE (binary, 32 bytes) is 98's where the probe logged
  *    it whole in hex (parity-1 rerun s98r: Arabic xx01, Hebrew 040D, Chinese Hong Kong 0C04 differ from 95's), else 95's
  *    (for a locale only 98 has: the locale of the same language 95 has). KernelEx's GetLocaleInfoW converts these.
- *  - IsValidLocale accepts the five locales 98 added (LCID_INSTALLED as for that same-language locale, 042F/0C1A
- *    as Russian 0419: the same code page) and refuses Serbian Latin 081A, which 98 SE does not know.
+ *  - IsValidLocale accepts the six locales 98 added (LCID_INSTALLED as for that same-language locale, 042F/0C1A
+ *    as Russian 0419: the same code page; 180C as French 040C, LCID_INSTALLED 1 on 98 SE) and refuses Serbian
+ *    Latin 081A, which 98 SE does not know.
  *  - EnumSystemLocalesA lists in 98 SE's order: 98's supported list (with 400A-500A, 042F, 0C1A, which 95's list
- *    lacks although 95 knows 400A-500A; without 081A; 1404/3009/3409 are valid but not listed, as on 98); for
+ *    lacks although 95 knows 400A-500A; without 081A; 1404/3009/3409/180C are valid but not listed, as on 98); for
  *    LCID_INSTALLED 95's own entries plus those of 98's that IsValidLocale reports installed.
  *  - GetNumberFormatA, GetCurrencyFormatA, GetDateFormatA and GetTimeFormatA without a caller's format use these
  *    values for the locales they change: numbers and currency are composed from them (98's negative and currency
@@ -41,10 +43,14 @@
  *  locale of that language keeps 95's answers (a 95 set up for Russian keeps its own locale's data). The last
  *  error of the format functions is not in the log (ERROR_INVALID_PARAMETER, as GetLocaleInfoA's), and their
  *  answers with a caller's format are 95's (not measured).
- *  Not covered: French Monaco 180C is left to 95: IsValidLocale accepted it in the rerun (s98r) and in the range run
- *  k98loc_r01 but not in the first run (s98), and EnumSystemLocalesA listed it in none; 98 SE's
- *  IsValidLocale(LCID_INSTALLED) also changed between those runs for Icelandic 040F. The W functions MSLU serves
- *  (date, time, number, currency, EnumSystemLocalesW) keep 95's data.
+ *  French Monaco 180C: valid (supported and installed) with the same answers in every fresh-boot run of the current
+ *  probe (s98b, the range runs r01 of s98e and s98f, s98f's main run - main process, child and range process each);
+ *  only the very first run (s98, round-1 probe) refused it - its table rows now come from s98r + s98f. Its date,
+ *  time, number and currency lines equal French 040C's on 98 SE, which is its donor here. Not listed by
+ *  EnumSystemLocalesA on 98 SE (either list), so not here either.
+ *  Not covered: IsValidLocale(LCID_INSTALLED) of 98 SE for Finnish 040B (0 in every 98 run although listed and named
+ *  in its registry) - not copied. The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep
+ *  95's data.
  *  Windows 98/ME: none of this (Windows 95 tables only).
  */
 
@@ -73,6 +79,7 @@ static WORD donor(WORD id)
 	case 0x1404: return 0x0404;
 	case 0x3009: case 0x3409: return 0x0409;
 	case 0x042f: case 0x0c1a: return 0x0419;
+	case 0x180c: return 0x040c;
 	}
 	return id;
 }

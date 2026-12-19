@@ -14,13 +14,14 @@ read. Written out:
   - the LCIDs IsValidLocale(LCID_SUPPORTED) accepts on one system only;
   - the order of 98 SE's EnumSystemLocalesA(LCID_SUPPORTED) list, and the LCIDs it has and 95's lacks.
 With several 98 SE logs: a value is taken when the logs that hold it agree; an LCID whose IsValidLocale(LCID_SUPPORTED)
-answer differs between the 98 SE logs is left to 95 entirely (validity and values): French Monaco 180C was valid in
-one parity-1 run of stock 98 SE and not in another, and EnumSystemLocalesA listed it in neither.
+answer differs between the 98 SE logs is left to 95 entirely (validity and values). French Monaco 180C was refused
+only in the first parity-1 run (s98, round-1 probe) and valid in every fresh-boot run since (s98b = s98r, s98e,
+s98f), so the table is now generated from s98r + s98f; EnumSystemLocalesA lists it in neither of its lists.
 Answers 95 gives and 98 SE does not are not in the table: in the 98 SE logs every locale of a primary language from 11h
 up answers nothing at all (Japanese, Russian, ...), even dumped by a child process of its own and in the range runs
 (k98loc_r11/r13/r19/r20); this generator reports them, and k95_locale.c (silent98) answers nothing for them, as 98 SE.
 
-  python3 -I tools/k95locgen.py logs/s98/k98loc.log,logs/s98r/k98loc.log logs/u95b/k98loc_off.log \
+  python3 -I tools/k95locgen.py logs/s98r/k98loc.log,logs/s98f/k98loc.log logs/u95b/k98loc_off.log \
       apilibs/kexbases/k95/k95loctab.h
 """
 import re, sys
