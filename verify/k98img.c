@@ -331,7 +331,8 @@ static void sec_gradient(void)
 				fclose(g);
 				if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
 				{
-					WaitForSingleObject(pi.hProcess, 60000);
+					if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0)
+						TerminateProcess(pi.hProcess, 0xDEADDEAD);   /* hung: never leave it behind */
 					GetExitCodeProcess(pi.hProcess, &code);
 					CloseHandle(pi.hProcess);
 					CloseHandle(pi.hThread);
@@ -389,12 +390,21 @@ static void sec_gradient(void)
 		}
 }
 
+/* child: a fault ends the process with the exception code (no error box waiting for a click on 9x) */
+static LONG WINAPI child_filter(EXCEPTION_POINTERS* e)
+{
+	ExitProcess(e->ExceptionRecord->ExceptionCode);
+	return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int main(int argc, char** argv)
 {
 	strcpy(g_log, argc >= 2 ? argv[1] : "C:\\K98IMG.LOG");
 	if (argc >= 4)
 	{
 		/* child: one GradientFill case, appended to the log */
+		SetUnhandledExceptionFilter(child_filter);
+		SetErrorMode(SEM_NOGPFAULTERRORBOX | SEM_FAILCRITICALERRORS);
 		g_only_t = atoi(argv[2]);
 		g_only_c = atoi(argv[3]);
 		g = fopen(g_log, "a");
