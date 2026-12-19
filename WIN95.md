@@ -312,7 +312,14 @@ differed after the version line). What they showed and what changed this round:
   bitmap holds (98 black, 95 not) - reasoned; the new [invalid3] 53 logs the new bitmap's pixels. Not changed.
 * **WM_CTLCOLORSTATIC** (4 lines: [window] packed37x29 and [window2] dibsec753, ddb64, packed37x29): 95 paints the
   static control inside 16-bit USER with its 8x8 brush; 98 the whole pattern. Not matchable without patching USER.EXE
-  or taking over the control's painting; documented only.
+  or taking over the control's painting; documented only. What a fix needs (inventory BRUSH16): USER.EXE
+  (16-bit, shared by every process) fills with the brush itself in the static, button, edit and list box painting,
+  DefDlgProc's WM_ERASEBKGND, WM_ICONERASEBKGND, scroll bars and menus. Each of those fill points would have to call
+  out to 32-bit KernelEx code that checks whether the current process is a KernelEx program and the brush one of
+  KernelEx's large pattern brushes, and fill the whole pattern (aligned to the parent's client area, as 98) - else
+  take 95's own fill. KernelEx has no 16-bit patch or 16-to-32-bit call path yet (its VxD patches only KERNEL32),
+  every program would run through the patched code, and it cannot be verified without the 98/95 machines; not done
+  in this round.
 Expected against 98 SE with this build (reasoned, not run): 7 of the 759 lines differ - the 2 ddb32 8x8 lines (95's
 GDI), [invalid] 31, the 4 WM_CTLCOLORSTATIC lines - plus 34 when 98's junk style is not 0, plus whatever [invalid3]
 53 shows.
@@ -986,7 +993,18 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
 - Windows 95 itself: TopOCR 2.4 (Armadillo-protected) shows "Error while unpacking program, code 2" on plain
   Windows 95 with no KernelEx installed at all, exactly as with KernelEx-95; on 98 SE it starts. The protector's
   child process ends (exit code FFFFFFFF) before the parent can attach to it; the protector's code is encrypted, so
-  which 95 behaviour it trips on is not known. Not something KernelEx-95 causes.
+  which 95 behaviour it trips on is not known. Not something KernelEx-95 causes. What is known (inventory TOPOCR, API log
+  and a single-step trace of the child on 95): the parent starts TOPOCR.EXE again suspended with inherited handles,
+  writes `EB FE` at its entry point, resumes it, sleeps 100 ms and suspends it - by then the child has ended; it
+  ended inside a KERNEL32 heap routine (the heap's "HI" signature check, then its lock) before reaching its entry
+  point, also with KernelEx disabled for it; replaying the same calls from another EXE keeps the child alive. So
+  the child's own code before its entry point (TLS callbacks or DLL initialisation of TOPOCR.EXE itself) meets a 95
+  difference. No documented 95/98 difference explains it yet, so nothing is changed. Experiment needed (VM): (1) the
+  same single-step trace on 98 SE up to the child's entry point, compared instruction by instruction with 95's -
+  first point where they part; (2) TOPOCR.EXE's PE: TLS directory and callbacks, and whether 95 calls them for a
+  process started suspended (a small probe EXE with a TLS callback that logs, started the same way); (3) the
+  heap the routine checks (process heap, a heap the parent passed, or the shared heap) - its handle and header
+  bytes at the failing instruction on 95, and the same address on 98.
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
@@ -1104,7 +1122,14 @@ there; with the hook installed again 98 gives 95's lines. On 95 the patched DDRA
 (`patch_pagelock95.cpp`), so SoftGPU's intended Wine path is kept. The video memory line followed the desktop
 colour depth (24 bits per pixel on the 95 machine, 32 on the 98 one); with 32 on both it is the same. SoftGPU's
 own setup writes its DWORD settings through INF lines with the type flag 0x00010001; Windows 95's 16-bit SETUPX
-stores those as 1-byte REG_BINARY values (98's as REG_DWORD) - SETUPX is outside KernelEx.
+stores those as 1-byte REG_BINARY values (98's as REG_DWORD). Left as it is (inventory SETUPX): SETUPX is a 16-bit DLL
+that runs only in Windows 95's own processes - RUNDLL.EXE, the hardware wizard, the shell's device installer -, never
+inside a program KernelEx runs (a 32-bit program reaches it only by starting one of those), so a patch gated to
+KernelEx programs would never apply, and an ungated one would change INF installs of 95's own programs. Programs
+KernelEx runs that install INFs through SETUPAPI get 98's REG_DWORD from KernelEx's SETUPAPI (`aux95/setupapi`) on a 95
+without Microsoft's SETUPAPI. `verify/k98addr.c` installs the same AddReg lines (DWORD with 1-5 byte fields and no
+data, binary, multi-string with APPEND, expand, none, NOCLOBBER, a type number) through SETUPAPI and through
+`RUNDLL.EXE SETUPX.DLL,InstallHinfSection` and prints the values - not run yet on 98 SE and 95.
 
 ## SSE on Windows 95 (optional)
 
@@ -1158,6 +1183,13 @@ Two Windows 95 limits the setup works around or lives with (both measured):
   characters (30 runs; 39 and 44 stay unrun; 98 runs them). When a DLL is in use during a reinstall,
   `UpdateDLL.nsh` registers it at the next boot through RunOnce; on 95 the value is named after the file only
   (`Register sheet.dll`), on 98 it keeps the stock name (`Register C:\WINDOWS\KernelEx\sheet.dll`).
+  Not changed for other programs yet (inventory RUNONCE): the RunOnce pass is Explorer's, a Windows 95 program for
+  every user, so it is not patched; what KernelEx could do is run the long-named values that KernelEx programs write
+  (noticed in its RegSetValueEx) at their place in the pass, through a short-named value of its own written next to
+  them. That needs facts not measured yet, or it would run values twice or in another order than 98: the exact
+  length limit, whether 95 skips such a value or ends the pass there (values after it), whether it deletes it, and
+  when 95 and 98 delete a value (before or after running it, '!' names). `verify/k98ronc.c` (setup, restart,
+  report) logs exactly this for names of 10-255 characters in HKLM and HKCU RunOnce, each followed by a short one.
 - **Folders removed at reboot.** NSIS removes an in-use folder with a `DIRNUL=` line in WININIT.INI. Windows 95's
   WININIT deletes every file but not the folder (measured); 98's removes the folder. WININIT runs in real mode
   before Windows, so it is not patched. For DIRNUL lines that KernelEx programs write, KernelEx-95 does what 98's
