@@ -59,13 +59,24 @@ ERROR_INVALID_PARAMETER) and CancelWaitableTimer on one fails too (it returned T
 SE measured (`verify/k98wt.c`, parity run 1; it was ERROR_NOT_SUPPORTED). 98 SE itself, in that run, woke the
 alertable SleepEx with WAIT_IO_COMPLETION without calling the completion routine (and a periodic routine ran fewer
 than 3 times in 600 ms); 95 calls it on the setting thread - not copied, since a routine that never runs is a defect
-and one run is no proof. Still different from 98
-(`verify/k98wt.c`; under Wine, `tools/wttest.c` shows exactly these against NT's answers): a timer's name is shared
-with events (CreateEventA/OpenEventA on a timer name succeed, CreateWaitableTimerA/OpenWaitableTimerA on an event
-name return the event, Set/CancelWaitableTimer accept an event); CancelWaitableTimer from another process does not
-stop the owner's timer thread; a timer duplicated with DuplicateHandle stops when either handle is closed; the timer
-thread shows in Toolhelp. Closing these needs a system-wide timer table keyed by the K32 object (KernelEx's shared
-arena plus one service thread, or VKRNLEX), with the event object type on 95 measured first.
+and one run is no proof.
+Timer names and cross-process cancel (`verify/k98wt.c`, parity run 1 measured 98 SE): a timer named N is now the
+event `KEX95WT_N`, so N itself stays free, and for KernelEx programs (`k95/k95_wtname.c`, 95 tables only)
+CreateEventA/OpenEventA/CreateMutexA with a timer's name fail with error 6, CreateWaitableTimerA/OpenWaitableTimerA
+with the name of an event, mutex, semaphore or file mapping fail with error 6, and Set/CancelWaitableTimer refuse an
+event handle the program got from CreateEventA/OpenEventA (error 6) - all as 98 SE answers. OpenMutexA,
+Create/OpenSemaphoreA and Create/OpenFileMappingA with a timer's name get the timer's event name, so they give 95's
+own answer for a name of another type, as before (98 SE's answers to these are not measured). A system-wide table of
+named timers (kexbases' shared data, guarded by a mutex) carries a generation that every SetWaitableTimer and
+CancelWaitableTimer on that name advances, in any process; a timer thread fires a named timer only while its own Set
+is the latest, so a child's CancelWaitableTimer (or SetWaitableTimer) stops the parent's pending timer, as on 98.
+DuplicateHandle within the process carries a handle's kind over (DUPLICATE_CLOSE_SOURCE moves a running timer to the
+copy). A host test of the code with a model of 95's object namespace gives the probe's name, handle and cancel lines
+as 98 SE. Not covered: an unnamed timer used from another process (DuplicateHandle into it, inheritance) is still
+not cancelled there; an event the program gets elsewhere (W functions through MSLU, from another process) is
+still accepted as a timer; a timer name too long for the prefix keeps the old behaviour; the timer thread still
+shows in Toolhelp. 95's event object layout was not needed for this (names and handle values only), and none of
+the logs measures it.
 
 MsgWaitForMultipleObjectsEx's fallback (`common/k95mwmo.h`) now also honours MWMO_INPUTAVAILABLE (input already in
 the queue ends the wait) and MWMO_ALERTABLE (APCs, ReadFileEx completions and waitable-timer completion routines run

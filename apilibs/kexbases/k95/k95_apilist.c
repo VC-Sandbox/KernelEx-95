@@ -8,10 +8,15 @@ extern "C" void k95sym_CancelIo(void) __asm__("_CancelIo@4");
 extern "C" void k95sym_CancelWaitableTimer(void) __asm__("_CancelWaitableTimer@4");
 extern "C" void k95sym_CloseHandle(void) __asm__("_k95_CloseHandle@4");
 UNIMPL_FUNC(KERNEL32_ConvertThreadToFiber, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_CreateEventA(void) __asm__("_k95_CreateEventA@16");
 extern "C" void k95sym_CreateFiber(void) __asm__("_CreateFiber@12");
+extern "C" void k95sym_CreateFileMappingA(void) __asm__("_k95_CreateFileMappingA@24");
+extern "C" void k95sym_CreateMutexA(void) __asm__("_k95_CreateMutexA@12");
+extern "C" void k95sym_CreateSemaphoreA(void) __asm__("_k95_CreateSemaphoreA@16");
 extern "C" void k95sym_CreateWaitableTimerA(void) __asm__("_CreateWaitableTimerA@12");
 extern "C" void k95sym_DefineDosDeviceA(void) __asm__("_k95_DefineDosDeviceA@12");
 UNIMPL_FUNC(KERNEL32_DeleteFiber, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_DuplicateHandle(void) __asm__("_k95_DuplicateHandle@28");
 extern "C" void k95sym_EnumCalendarInfoExA(void) __asm__("_k95_EnumCalendarInfoExA@16");
 extern "C" void k95sym_EnumDateFormatsExA(void) __asm__("_k95_EnumDateFormatsExA@12");
 extern "C" void k95sym_EnumSystemCodePagesA(void) __asm__("_k95_EnumSystemCodePagesA@8");
@@ -41,6 +46,10 @@ extern "C" void k95sym_IsValidCodePage(void) __asm__("_k95_IsValidCodePage@4");
 extern "C" void k95sym_IsValidLocale(void) __asm__("_k95_IsValidLocale@8");
 extern "C" void k95sym_K32_NtCreateFile(void) __asm__("_k95_K32_NtCreateFile@44");
 extern "C" void k95sym_K32_RtlNtStatusToDosError(void) __asm__("_K32_RtlNtStatusToDosError@4");
+extern "C" void k95sym_OpenEventA(void) __asm__("_k95_OpenEventA@12");
+extern "C" void k95sym_OpenFileMappingA(void) __asm__("_k95_OpenFileMappingA@12");
+extern "C" void k95sym_OpenMutexA(void) __asm__("_k95_OpenMutexA@12");
+extern "C" void k95sym_OpenSemaphoreA(void) __asm__("_k95_OpenSemaphoreA@12");
 extern "C" void k95sym_OpenWaitableTimerA(void) __asm__("_OpenWaitableTimerA@12");
 UNIMPL_FUNC(KERNEL32_ReadDirectoryChangesW, 0x08); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_ReadFileScatter, 0x05); /* as on Windows 98 */
@@ -76,10 +85,15 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("CancelWaitableTimer", k95sym_CancelWaitableTimer),
 	DECL_API("CloseHandle", k95sym_CloseHandle),
 	DECL_API("ConvertThreadToFiber", KERNEL32_ConvertThreadToFiber_stub),
+	DECL_API("CreateEventA", k95sym_CreateEventA),
 	DECL_API("CreateFiber", k95sym_CreateFiber),
+	DECL_API("CreateFileMappingA", k95sym_CreateFileMappingA),
+	DECL_API("CreateMutexA", k95sym_CreateMutexA),
+	DECL_API("CreateSemaphoreA", k95sym_CreateSemaphoreA),
 	DECL_API("CreateWaitableTimerA", k95sym_CreateWaitableTimerA),
 	DECL_API("DefineDosDeviceA", k95sym_DefineDosDeviceA),
 	DECL_API("DeleteFiber", KERNEL32_DeleteFiber_stub),
+	DECL_API("DuplicateHandle", k95sym_DuplicateHandle),
 	DECL_API("EnumCalendarInfoExA", k95sym_EnumCalendarInfoExA),
 	DECL_API("EnumDateFormatsExA", k95sym_EnumDateFormatsExA),
 	DECL_API("EnumSystemCodePagesA", k95sym_EnumSystemCodePagesA),
@@ -109,6 +123,10 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("IsValidLocale", k95sym_IsValidLocale),
 	DECL_API("K32_NtCreateFile", k95sym_K32_NtCreateFile),
 	DECL_API("K32_RtlNtStatusToDosError", k95sym_K32_RtlNtStatusToDosError),
+	DECL_API("OpenEventA", k95sym_OpenEventA),
+	DECL_API("OpenFileMappingA", k95sym_OpenFileMappingA),
+	DECL_API("OpenMutexA", k95sym_OpenMutexA),
+	DECL_API("OpenSemaphoreA", k95sym_OpenSemaphoreA),
 	DECL_API("OpenWaitableTimerA", k95sym_OpenWaitableTimerA),
 	DECL_API("ReadDirectoryChangesW", KERNEL32_ReadDirectoryChangesW_stub),
 	DECL_API("ReadFileScatter", KERNEL32_ReadFileScatter_stub),
@@ -139,7 +157,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_kernel32_kinds[] = "fffofffsfffooooooffooffofoffofffffoofffffffffffffffffffffffoosfss";
+static const char k95_kernel32_kinds[] = "fffofofooofsfoffooooooffooffofoffofffffooffoooofffffffffffffffffffffoosfss";
 
 extern "C" void k95sym_AlignRects(void) __asm__("_k95_AlignRects@16");
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -2032,9 +2050,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[932];
-apilib_named_api k95_kept_apis[932];
-extern "C" const int k95_kept_apis_size = 932;
+extern "C" apilib_named_api k95_kept_apis[941];
+apilib_named_api k95_kept_apis[941];
+extern "C" const int k95_kept_apis_size = 941;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2042,10 +2060,15 @@ extern "C" const int k95_kept_apis_size = 932;
  *   KERNEL32.CancelWaitableTimer: k95imp.c
  *   KERNEL32.CloseHandle: k95/*.c
  *   KERNEL32.ConvertThreadToFiber: not implemented on 95
+ *   KERNEL32.CreateEventA: k95/*.c
  *   KERNEL32.CreateFiber: k95imp.c
+ *   KERNEL32.CreateFileMappingA: k95/*.c
+ *   KERNEL32.CreateMutexA: k95/*.c
+ *   KERNEL32.CreateSemaphoreA: k95/*.c
  *   KERNEL32.CreateWaitableTimerA: k95imp.c
  *   KERNEL32.DefineDosDeviceA: k95/*.c
  *   KERNEL32.DeleteFiber: not implemented on 95
+ *   KERNEL32.DuplicateHandle: k95/*.c
  *   KERNEL32.EnumCalendarInfoExA: k95/*.c
  *   KERNEL32.EnumDateFormatsExA: k95/*.c
  *   KERNEL32.EnumSystemCodePagesA: k95/*.c
@@ -2073,6 +2096,10 @@ extern "C" const int k95_kept_apis_size = 932;
  *   KERNEL32.IsValidLocale: k95/*.c
  *   KERNEL32.K32_NtCreateFile: k95/*.c
  *   KERNEL32.K32_RtlNtStatusToDosError: k95imp.c
+ *   KERNEL32.OpenEventA: k95/*.c
+ *   KERNEL32.OpenFileMappingA: k95/*.c
+ *   KERNEL32.OpenMutexA: k95/*.c
+ *   KERNEL32.OpenSemaphoreA: k95/*.c
  *   KERNEL32.OpenWaitableTimerA: k95imp.c
  *   KERNEL32.RegisterSysMsgHandler: k95/*.c
  *   KERNEL32.RequestDeviceWakeup: k95/*.c
