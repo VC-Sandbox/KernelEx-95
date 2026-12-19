@@ -286,7 +286,24 @@ BOOL WINAPI ExtTextOutA_new(
 			}
 		}
 	}
-	result = ExtTextOutA(hdc,X,Y,fuOptions,lprc,lpString,cbCount,lpDx);
+	/* win95 port: byte 80h as the euro in a TrueType ANSI font, as 98 SE draws it (k95/k95_eurotext.c) */
+	{
+		WCHAR wbuf[256];
+		LPWSTR w = (fuOptions & ETO_GLYPH_INDEX) || !HIWORD(lpString) ? NULL :
+				k95_euro_text(hdc, lpString, cbCount, wbuf, 256);
+		if (w)
+		{
+			result = ExtTextOutW(hdc,X,Y,fuOptions,lprc,w,cbCount,lpDx);
+			if (w != wbuf)
+			{
+				DWORD e = GetLastError();
+				HeapFree(GetProcessHeap(),0,w);
+				SetLastError(e);
+			}
+		}
+		else
+			result = ExtTextOutA(hdc,X,Y,fuOptions,lprc,lpString,cbCount,lpDx);
+	}
 	if ( buffer && cbCount>128 )
 		HeapFree(GetProcessHeap(),0,buffer);
 	return result;

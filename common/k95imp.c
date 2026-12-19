@@ -253,7 +253,12 @@ typedef struct k95_timer
 	LPVOID apc_arg;
 	HANDLE apc_thread;
 	BOOL active;
+	int idx;                   /* named timer: its entry in k95wt_names, else -1 */
+	LONG gen;                  /* k95wt_names[idx].gen when this process set it */
 } k95_timer;
+
+/* a timer handle of this process with a name: its entry in k95wt_names */
+typedef struct { HANDLE h; int idx; } k95_timer_name;
 
 typedef struct
 {
@@ -261,7 +266,30 @@ typedef struct
 	HANDLE wake;
 	HANDLE thread;
 	k95_timer* list;
+	k95_timer_name* names;     /* named timer handles of this process */
+	int nnames, capnames;
+	LONG* events;              /* bit (handle value): an event handle the program got from CreateEventA/OpenEventA */
+	HANDLE lock;               /* the mutex that guards k95wt_names (all processes) */
 } k95_timers;
+
+/* Timer names (WTIMER; verify/k98wt.c, parity run 1). On 98 SE a waitable timer is an object of its own type: an
+ * event or a mutex cannot be created or opened under a timer's name, nor a timer under theirs (NULL, last error 6),
+ * Set/CancelWaitableTimer refuse an event (error 6), and a timer is one object for all processes - another
+ * process's CancelWaitableTimer stops it. On 95 the timer is an event, so a timer named N is the event
+ * K95WT_PREFIX N: N itself stays free, and the k95 API tables (k95_wtname.c) refuse N to the program's event and
+ * mutex functions while that timer exists, and hand the other object types the prefixed name (95's own answer for
+ * a name of another type, as before). An empty name is no name (95 and 98 SE alike: a new timer each time).
+ * k95wt_names holds every named timer of the system - kexbases' data is shared by all processes - with a
+ * generation that each SetWaitableTimer and CancelWaitableTimer on it, in any process, advances; a timer thread fires
+ * a named timer only while the generation is still the one its own SetWaitableTimer took. Entries are freed
+ * again when no event of that name exists any more (when the table is full). A name too long for the prefix, or a
+ * handle duplicated into another process, keeps 95's behaviour (no cross-process cancel). */
+#define K95WT_PREFIX "KEX95WT_"
+#define K95WT_PLEN 8
+#define K95WT_NAMES 64
+#define K95WT_EVBITS 65536         /* handle values below 10000h are tracked (whatever their spacing) */
+typedef struct { volatile LONG gen; char name[MAX_PATH]; } k95wt_name;
+static k95wt_name k95wt_names[K95WT_NAMES];
 
 typedef struct
 {
@@ -299,6 +327,12 @@ static DWORD WINAPI k95_timer_thread(LPVOID param)
 		{
 			if (!t->active)
 				continue;
+			if (t->due <= now && t->idx >= 0 && k95wt_names[t->idx].gen != t->gen)
+			{
+				/* set again or cancelled since, here or in another process */
+				t->active = FALSE;
+				continue;
+			}
 			if (t->due <= now)
 			{
 				SetEvent(t->ev);
@@ -337,6 +371,8 @@ static DWORD WINAPI k95_timer_thread(LPVOID param)
 
 #include "kexcoresdk.h"
 
+static LONG k95_timers_lock;       /* creating a process's block (as k95_get_proc) */
+
 static k95_timers* k95_get_timers(BOOL create)
 {
 	k95_timers* ts;
@@ -350,19 +386,268 @@ static k95_timers* k95_get_timers(BOOL create)
 	ts = (k95_timers*) kexPsGetValue(k95_timers_index);
 	if (ts || !create)
 		return ts;
-	ts = (k95_timers*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*ts));
+	while (InterlockedExchange(&k95_timers_lock, 1))
+		Sleep(1);
+	ts = (k95_timers*) kexPsGetValue(k95_timers_index);
 	if (!ts)
-		return NULL;
-	InitializeCriticalSection(&ts->cs);
-	ts->wake = CreateEventA(NULL, FALSE, FALSE, NULL);
-	if (!ts->wake)
 	{
-		DeleteCriticalSection(&ts->cs);
-		HeapFree(GetProcessHeap(), 0, ts);
-		return NULL;
+		ts = (k95_timers*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*ts));
+		if (ts)
+		{
+			InitializeCriticalSection(&ts->cs);
+			ts->wake = CreateEventA(NULL, FALSE, FALSE, NULL);
+			if (!ts->wake)
+			{
+				DeleteCriticalSection(&ts->cs);
+				HeapFree(GetProcessHeap(), 0, ts);
+				ts = NULL;
+			}
+			else
+				kexPsSetValue(k95_timers_index, ts);
+		}
 	}
-	kexPsSetValue(k95_timers_index, ts);
+	InterlockedExchange(&k95_timers_lock, 0);
 	return ts;
+}
+
+/* "K95WT_PREFIX name" for a timer name (FALSE: no name, a bad pointer, or too long - 95's answer then) */
+static BOOL k95wt_prefixed(LPCSTR name, char* out)
+{
+	int n;
+	if (!name || IsBadStringPtrA(name, MAX_PATH) || !name[0])
+		return FALSE;
+	n = lstrlenA(name);
+	if (n + K95WT_PLEN >= MAX_PATH)
+		return FALSE;
+	memcpy(out, K95WT_PREFIX, K95WT_PLEN);
+	memcpy(out + K95WT_PLEN, name, n + 1);
+	return TRUE;
+}
+
+/* a timer named this exists (its event, under the prefixed name); the last error stays */
+static BOOL k95wt_exists_p(const char* prefixed)
+{
+	DWORD e = GetLastError();
+	HANDLE h = OpenEventA(SYNCHRONIZE, FALSE, prefixed);
+	if (h)
+		CloseHandle(h);
+	SetLastError(e);
+	return h != NULL;
+}
+
+/* an event, mutex, semaphore or file mapping has this name (the named objects 95 has); the last error stays */
+static BOOL k95wt_other_object(LPCSTR name)
+{
+	DWORD e = GetLastError();
+	HANDLE h = OpenEventA(SYNCHRONIZE, FALSE, name);
+	if (!h)
+		h = OpenMutexA(SYNCHRONIZE, FALSE, name);
+	if (!h)
+		h = OpenSemaphoreA(SYNCHRONIZE, FALSE, name);
+	if (!h)
+		h = OpenFileMappingA(FILE_MAP_READ, FALSE, name);
+	if (h)
+		CloseHandle(h);
+	SetLastError(e);
+	return h != NULL;
+}
+
+/* names compare exactly (byte for byte) */
+static BOOL k95wt_same(const char* a, const char* b)
+{
+	while (*a && *a == *b)
+		a++, b++;
+	return *a == *b;
+}
+
+/* k95wt_names entry of a timer name (created when add), or -1; the system-wide table is guarded by a mutex */
+static int k95wt_lookup(k95_timers* ts, LPCSTR name, BOOL add)
+{
+	int i, r = -1, fr = -1;
+	DWORD e = GetLastError();
+	if (!ts->lock)
+	{
+		HANDLE m = CreateMutexA(NULL, FALSE, "KEX95-WT-LOCK");
+		if (!m)
+		{
+			SetLastError(e);
+			return -1;
+		}
+		if (InterlockedCompareExchange((LONG*) &ts->lock, (LONG) m, 0) != 0)
+			CloseHandle(m);
+	}
+	if (WaitForSingleObject(ts->lock, 5000) == WAIT_TIMEOUT)
+	{
+		SetLastError(e);
+		return -1;
+	}
+	for (i = 0 ; i < K95WT_NAMES ; i++)
+	{
+		if (!k95wt_names[i].name[0])
+		{
+			if (fr < 0)
+				fr = i;
+		}
+		else if (k95wt_same(k95wt_names[i].name, name))
+		{
+			r = i;
+			break;
+		}
+	}
+	if (r < 0 && add && fr < 0)
+	{
+		/* full: free the entries whose timer no longer exists anywhere */
+		char p[MAX_PATH];
+		for (i = 0 ; i < K95WT_NAMES ; i++)
+			if (k95wt_prefixed(k95wt_names[i].name, p) && !k95wt_exists_p(p))
+			{
+				k95wt_names[i].name[0] = 0;
+				if (fr < 0)
+					fr = i;
+			}
+	}
+	if (r < 0 && add && fr >= 0)
+	{
+		lstrcpyA(k95wt_names[fr].name, name);
+		r = fr;
+	}
+	ReleaseMutex(ts->lock);
+	SetLastError(e);
+	return r;
+}
+
+/* the k95wt_names entry of a handle of this process, or -1 (ts->cs held) */
+static int k95wt_handle_idx(k95_timers* ts, HANDLE h)
+{
+	int i;
+	for (i = 0 ; i < ts->nnames ; i++)
+		if (ts->names[i].h == h)
+			return ts->names[i].idx;
+	return -1;
+}
+
+/* a handle of this process names a timer (idx >= 0) or is no named timer (any idx < 0) any more */
+static void k95wt_set_handle(k95_timers* ts, HANDLE h, int idx)
+{
+	int i;
+	EnterCriticalSection(&ts->cs);
+	for (i = 0 ; i < ts->nnames && ts->names[i].h != h ; i++);
+	if (i < ts->nnames)
+	{
+		if (idx >= 0)
+			ts->names[i].idx = idx;
+		else
+			ts->names[i] = ts->names[--ts->nnames];
+	}
+	else if (idx >= 0)
+	{
+		if (ts->nnames == ts->capnames)
+		{
+			int cap = ts->capnames ? ts->capnames * 2 : 16;
+			k95_timer_name* n = (k95_timer_name*) (ts->names ?
+					HeapReAlloc(GetProcessHeap(), 0, ts->names, cap * sizeof(*n)) :
+					HeapAlloc(GetProcessHeap(), 0, cap * sizeof(*n)));
+			if (n)
+			{
+				ts->names = n;
+				ts->capnames = cap;
+			}
+		}
+		if (ts->nnames < ts->capnames)
+		{
+			ts->names[ts->nnames].h = h;
+			ts->names[ts->nnames].idx = idx;
+			ts->nnames++;
+		}
+	}
+	LeaveCriticalSection(&ts->cs);
+}
+
+/* the event-handle bits of this process (created on first use, with add) */
+static LONG* k95wt_events(k95_timers* ts, BOOL add)
+{
+	LONG* b = ts->events;
+	if (!b && add)
+	{
+		b = (LONG*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, K95WT_EVBITS / 8);
+		if (b && InterlockedCompareExchange((LONG*) &ts->events, (LONG) b, 0) != 0)
+		{
+			HeapFree(GetProcessHeap(), 0, b);
+			b = ts->events;
+		}
+	}
+	return b;
+}
+
+/* kexbases' k95 tables (apilibs/kexbases/k95/k95_wtname.c), Windows 95 only: a handle is an event the program got
+ * from CreateEventA/OpenEventA (SetWaitableTimer and CancelWaitableTimer refuse it), or no longer one */
+extern "C" void k95_wt_event(HANDLE h, BOOL is_event)
+{
+	DWORD v = (DWORD) h, e = GetLastError();
+	k95_timers* ts;
+	LONG* b;
+	if (v >= K95WT_EVBITS || (ts = k95_get_timers(is_event)) == NULL ||
+			(b = k95wt_events(ts, is_event)) == NULL)
+	{
+		SetLastError(e);
+		return;
+	}
+	if (is_event)
+		__sync_fetch_and_or(&b[v / 32], (LONG) (1u << (v % 32)));
+	else
+		__sync_fetch_and_and(&b[v / 32], (LONG) ~(1u << (v % 32)));
+	SetLastError(e);
+}
+
+static BOOL k95wt_is_event(HANDLE h)
+{
+	DWORD v = (DWORD) h;
+	k95_timers* ts;
+	if (v >= K95WT_EVBITS || (ts = k95_get_timers(FALSE)) == NULL || !ts->events)
+		return FALSE;
+	return (ts->events[v / 32] >> (v % 32)) & 1;
+}
+
+/* a timer named this exists (k95_wtname.c: the program's event and mutex functions refuse the name); prefixed gets
+ * the timer's own name */
+extern "C" BOOL k95_wt_timer_named(LPCSTR name, char* prefixed)
+{
+	return k95wt_prefixed(name, prefixed) && k95wt_exists_p(prefixed);
+}
+
+/* DuplicateHandle within this process (k95_wtname.c): the copy is what the original is; with
+ * DUPLICATE_CLOSE_SOURCE the timer goes on under the copy (98 SE: the object lives while a handle does) */
+extern "C" void k95_wt_duplicated(HANDLE src, HANDLE dst, BOOL close_src)
+{
+	k95_timers* ts = k95_get_timers(FALSE);
+	k95_timer* t;
+	int idx;
+	if (!ts)
+		return;
+	k95_wt_event(dst, k95wt_is_event(src));
+	EnterCriticalSection(&ts->cs);
+	idx = k95wt_handle_idx(ts, src);
+	if (close_src)
+		for (t = ts->list ; t ; t = t->next)
+			if (t->ev == src)
+				t->ev = dst;
+	LeaveCriticalSection(&ts->cs);
+	k95wt_set_handle(ts, dst, idx);
+	if (close_src)
+	{
+		k95_wt_event(src, FALSE);
+		k95wt_set_handle(ts, src, -1);
+	}
+}
+
+/* a timer handle this process got: no event any more (its value may have been one before), and its name */
+static void k95wt_remember(HANDLE h, LPCSTR name)
+{
+	k95_timers* ts = k95_get_timers(TRUE);
+	if (!ts)
+		return;
+	k95_wt_event(h, FALSE);
+	k95wt_set_handle(ts, h, name ? k95wt_lookup(ts, name, TRUE) : -1);
 }
 
 K95IMP("KERNEL32", HANDLE, CreateWaitableTimerA, 12,
@@ -370,7 +655,23 @@ K95IMP("KERNEL32", HANDLE, CreateWaitableTimerA, 12,
 		(lpTimerAttributes, bManualReset, lpTimerName))
 {
 	/* a manual-reset timer stays signalled like a manual-reset event; a synchronization timer releases one waiter */
-	return CreateEventA(lpTimerAttributes, bManualReset, FALSE, lpTimerName);
+	char p[MAX_PATH];
+	HANDLE h;
+	BOOL named = k95wt_prefixed(lpTimerName, p);
+	if (named && !k95wt_exists_p(p) && k95wt_other_object(lpTimerName))
+	{
+		/* 98 SE: the name of an event or a mutex -> NULL, last error 6 (verify/k98wt.c) */
+		SetLastError(ERROR_INVALID_HANDLE);
+		return NULL;
+	}
+	h = CreateEventA(lpTimerAttributes, bManualReset, FALSE, named ? p : lpTimerName);
+	if (h)
+	{
+		DWORD e = GetLastError();
+		k95wt_remember(h, named ? lpTimerName : NULL);
+		SetLastError(e);
+	}
+	return h;
 }
 
 K95IMP("KERNEL32", HANDLE, OpenWaitableTimerA, 12,
@@ -378,7 +679,19 @@ K95IMP("KERNEL32", HANDLE, OpenWaitableTimerA, 12,
 		(dwDesiredAccess, bInheritHandle, lpTimerName))
 {
 	/* TIMER_* access bits are the EVENT_* ones */
-	return OpenEventA(dwDesiredAccess, bInheritHandle, lpTimerName);
+	char p[MAX_PATH];
+	HANDLE h;
+	BOOL named = k95wt_prefixed(lpTimerName, p);
+	h = OpenEventA(dwDesiredAccess, bInheritHandle, named ? p : lpTimerName);
+	if (h)
+	{
+		DWORD e = GetLastError();
+		k95wt_remember(h, named ? lpTimerName : NULL);
+		SetLastError(e);
+	}
+	else if (named && k95wt_other_object(lpTimerName))
+		SetLastError(ERROR_INVALID_HANDLE);   /* 98 SE: the name of an event -> NULL, last error 6 */
+	return h;
 }
 
 K95IMP("KERNEL32", BOOL, SetWaitableTimer, 24,
@@ -393,6 +706,12 @@ K95IMP("KERNEL32", BOOL, SetWaitableTimer, 24,
 	if (!pDueTime || lPeriod < 0)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (k95wt_is_event(hTimer))
+	{
+		/* 98 SE: an event is no timer (verify/k98wt.c) */
+		SetLastError(ERROR_INVALID_HANDLE);
 		return FALSE;
 	}
 	if (!ResetEvent(hTimer)) /* setting a timer clears its signalled state; not a handle: as 98 (WTIMER, reasoned) */
@@ -437,6 +756,8 @@ K95IMP("KERNEL32", BOOL, SetWaitableTimer, 24,
 	t->period = lPeriod;
 	t->apc = pfnCompletionRoutine;
 	t->apc_arg = lpArgToCompletionRoutine;
+	t->idx = k95wt_handle_idx(ts, hTimer);
+	t->gen = t->idx >= 0 ? InterlockedIncrement((LONG*) &k95wt_names[t->idx].gen) : 0;
 	t->active = TRUE;
 	if (!ts->thread)
 	{
@@ -463,19 +784,24 @@ K95IMP("KERNEL32", BOOL, CancelWaitableTimer, 4, (HANDLE hTimer), (hTimer))
 	/* a value that is no handle fails, as on 98 (WTIMER, reasoned: ERROR_INVALID_HANDLE); DuplicateHandle tests it
 	 * without touching the timer's state (a wait would consume a synchronization timer's signal); the pseudo
 	 * handles of the current process and thread (-1, -2) are no timers */
-	if (hTimer == (HANDLE) -1 || hTimer == (HANDLE) -2 ||
+	if (hTimer == (HANDLE) -1 || hTimer == (HANDLE) -2 || k95wt_is_event(hTimer) ||
 			!DuplicateHandle(GetCurrentProcess(), hTimer, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS))
 	{
-		SetLastError(ERROR_INVALID_HANDLE);
+		SetLastError(ERROR_INVALID_HANDLE);   /* an event: 98 SE (verify/k98wt.c) */
 		return FALSE;
 	}
 	CloseHandle(dup);
 	if (ts)
 	{
+		int idx;
 		EnterCriticalSection(&ts->cs);
 		for (t = ts->list ; t ; t = t->next)
 			if (t->ev == hTimer)
 				t->active = FALSE;
+		/* a named timer stops in every process that set it (98 SE: one object; verify/k98wt.c, a child cancels) */
+		idx = k95wt_handle_idx(ts, hTimer);
+		if (idx >= 0)
+			InterlockedIncrement((LONG*) &k95wt_names[idx].gen);
 		LeaveCriticalSection(&ts->cs);
 	}
 	return TRUE;
@@ -492,6 +818,8 @@ extern "C" void k95_timer_closed(HANDLE h)
 	k95_timer* t;
 	if (!ts)
 		return;
+	k95_wt_event(h, FALSE);         /* the value may be given to another object next */
+	k95wt_set_handle(ts, h, -1);
 	EnterCriticalSection(&ts->cs);
 	for (t = ts->list ; t ; t = t->next)
 		if (t->ev == h)

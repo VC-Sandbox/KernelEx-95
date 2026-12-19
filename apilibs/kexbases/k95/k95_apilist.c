@@ -8,10 +8,15 @@ extern "C" void k95sym_CancelIo(void) __asm__("_CancelIo@4");
 extern "C" void k95sym_CancelWaitableTimer(void) __asm__("_CancelWaitableTimer@4");
 extern "C" void k95sym_CloseHandle(void) __asm__("_k95_CloseHandle@4");
 UNIMPL_FUNC(KERNEL32_ConvertThreadToFiber, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_CreateEventA(void) __asm__("_k95_CreateEventA@16");
 extern "C" void k95sym_CreateFiber(void) __asm__("_CreateFiber@12");
+extern "C" void k95sym_CreateFileMappingA(void) __asm__("_k95_CreateFileMappingA@24");
+extern "C" void k95sym_CreateMutexA(void) __asm__("_k95_CreateMutexA@12");
+extern "C" void k95sym_CreateSemaphoreA(void) __asm__("_k95_CreateSemaphoreA@16");
 extern "C" void k95sym_CreateWaitableTimerA(void) __asm__("_CreateWaitableTimerA@12");
 extern "C" void k95sym_DefineDosDeviceA(void) __asm__("_k95_DefineDosDeviceA@12");
 UNIMPL_FUNC(KERNEL32_DeleteFiber, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_DuplicateHandle(void) __asm__("_k95_DuplicateHandle@28");
 extern "C" void k95sym_EnumCalendarInfoExA(void) __asm__("_k95_EnumCalendarInfoExA@16");
 extern "C" void k95sym_EnumDateFormatsExA(void) __asm__("_k95_EnumDateFormatsExA@12");
 extern "C" void k95sym_EnumSystemCodePagesA(void) __asm__("_k95_EnumSystemCodePagesA@8");
@@ -41,6 +46,10 @@ extern "C" void k95sym_IsValidCodePage(void) __asm__("_k95_IsValidCodePage@4");
 extern "C" void k95sym_IsValidLocale(void) __asm__("_k95_IsValidLocale@8");
 extern "C" void k95sym_K32_NtCreateFile(void) __asm__("_k95_K32_NtCreateFile@44");
 extern "C" void k95sym_K32_RtlNtStatusToDosError(void) __asm__("_K32_RtlNtStatusToDosError@4");
+extern "C" void k95sym_OpenEventA(void) __asm__("_k95_OpenEventA@12");
+extern "C" void k95sym_OpenFileMappingA(void) __asm__("_k95_OpenFileMappingA@12");
+extern "C" void k95sym_OpenMutexA(void) __asm__("_k95_OpenMutexA@12");
+extern "C" void k95sym_OpenSemaphoreA(void) __asm__("_k95_OpenSemaphoreA@12");
 extern "C" void k95sym_OpenWaitableTimerA(void) __asm__("_OpenWaitableTimerA@12");
 UNIMPL_FUNC(KERNEL32_ReadDirectoryChangesW, 0x08); /* as on Windows 98 */
 UNIMPL_FUNC(KERNEL32_ReadFileScatter, 0x05); /* as on Windows 98 */
@@ -76,10 +85,15 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("CancelWaitableTimer", k95sym_CancelWaitableTimer),
 	DECL_API("CloseHandle", k95sym_CloseHandle),
 	DECL_API("ConvertThreadToFiber", KERNEL32_ConvertThreadToFiber_stub),
+	DECL_API("CreateEventA", k95sym_CreateEventA),
 	DECL_API("CreateFiber", k95sym_CreateFiber),
+	DECL_API("CreateFileMappingA", k95sym_CreateFileMappingA),
+	DECL_API("CreateMutexA", k95sym_CreateMutexA),
+	DECL_API("CreateSemaphoreA", k95sym_CreateSemaphoreA),
 	DECL_API("CreateWaitableTimerA", k95sym_CreateWaitableTimerA),
 	DECL_API("DefineDosDeviceA", k95sym_DefineDosDeviceA),
 	DECL_API("DeleteFiber", KERNEL32_DeleteFiber_stub),
+	DECL_API("DuplicateHandle", k95sym_DuplicateHandle),
 	DECL_API("EnumCalendarInfoExA", k95sym_EnumCalendarInfoExA),
 	DECL_API("EnumDateFormatsExA", k95sym_EnumDateFormatsExA),
 	DECL_API("EnumSystemCodePagesA", k95sym_EnumSystemCodePagesA),
@@ -109,6 +123,10 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("IsValidLocale", k95sym_IsValidLocale),
 	DECL_API("K32_NtCreateFile", k95sym_K32_NtCreateFile),
 	DECL_API("K32_RtlNtStatusToDosError", k95sym_K32_RtlNtStatusToDosError),
+	DECL_API("OpenEventA", k95sym_OpenEventA),
+	DECL_API("OpenFileMappingA", k95sym_OpenFileMappingA),
+	DECL_API("OpenMutexA", k95sym_OpenMutexA),
+	DECL_API("OpenSemaphoreA", k95sym_OpenSemaphoreA),
 	DECL_API("OpenWaitableTimerA", k95sym_OpenWaitableTimerA),
 	DECL_API("ReadDirectoryChangesW", KERNEL32_ReadDirectoryChangesW_stub),
 	DECL_API("ReadFileScatter", KERNEL32_ReadFileScatter_stub),
@@ -139,7 +157,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_kernel32_kinds[] = "fffofffsfffooooooffooffofoffofffffoofffffffffffffffffffffffoosfss";
+static const char k95_kernel32_kinds[] = "fffofofooofsfoffooooooffooffofoffofffffooffoooofffffffffffffffffffffoosfss";
 
 extern "C" void k95sym_AlignRects(void) __asm__("_k95_AlignRects@16");
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -308,6 +326,7 @@ extern "C" void k95sym_GetObjectA(void) __asm__("_k95_GetObjectA@12");
 extern "C" void k95sym_PatBlt(void) __asm__("_k95_PatBlt@24");
 UNIMPL_FUNC(GDI32_SetLayout, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetMagicColors(void) __asm__("_k95_SetMagicColors@12");
+extern "C" void k95sym_TextOutA(void) __asm__("_k95_TextOutA@20");
 
 static const apilib_named_api k95_gdi32_named_apis[] =
 {
@@ -322,10 +341,11 @@ static const apilib_named_api k95_gdi32_named_apis[] =
 	DECL_API("PatBlt", k95sym_PatBlt),
 	DECL_API("SetLayout", GDI32_SetLayout_stub),
 	DECL_API("SetMagicColors", k95sym_SetMagicColors),
+	DECL_API("TextOutA", k95sym_TextOutA),
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_gdi32_kinds[] = "fooooffooff";
+static const char k95_gdi32_kinds[] = "fooooffooffo";
 
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameA, 0x05); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameW, 0x05); /* as on Windows 98 */
@@ -348,17 +368,25 @@ UNIMPL_FUNC(ADVAPI32_ConvertSecurityDescriptorToAccessNamedW, 0xe7); /* as on Wi
 UNIMPL_FUNC(ADVAPI32_ConvertSecurityDescriptorToAccessW, 0xe7); /* as on Windows 98 */
 extern "C" void k95sym_CryptContextAddRef(void) __asm__("_k95_CryptContextAddRef@12");
 extern "C" void k95sym_CryptCreateHash(void) __asm__("_k95_CryptCreateHash@20");
+extern "C" void k95sym_CryptDecrypt(void) __asm__("_k95_CryptDecrypt@24");
+extern "C" void k95sym_CryptDeriveKey(void) __asm__("_k95_CryptDeriveKey@20");
 extern "C" void k95sym_CryptDestroyHash(void) __asm__("_k95_CryptDestroyHash@4");
+extern "C" void k95sym_CryptDestroyKey(void) __asm__("_k95_CryptDestroyKey@4");
 extern "C" void k95sym_CryptDuplicateHash(void) __asm__("_k95_CryptDuplicateHash@16");
 extern "C" void k95sym_CryptDuplicateKey(void) __asm__("_k95_CryptDuplicateKey@16");
+extern "C" void k95sym_CryptEncrypt(void) __asm__("_k95_CryptEncrypt@28");
 extern "C" void k95sym_CryptEnumProviderTypesA(void) __asm__("_k95_CryptEnumProviderTypesA@24");
 extern "C" void k95sym_CryptEnumProvidersA(void) __asm__("_k95_CryptEnumProvidersA@24");
+extern "C" void k95sym_CryptGenKey(void) __asm__("_k95_CryptGenKey@16");
 extern "C" void k95sym_CryptGetDefaultProviderA(void) __asm__("_k95_CryptGetDefaultProviderA@20");
 extern "C" void k95sym_CryptGetHashParam(void) __asm__("_k95_CryptGetHashParam@20");
+extern "C" void k95sym_CryptGetUserKey(void) __asm__("_k95_CryptGetUserKey@12");
 extern "C" void k95sym_CryptHashData(void) __asm__("_k95_CryptHashData@16");
 extern "C" void k95sym_CryptHashSessionKey(void) __asm__("_k95_CryptHashSessionKey@12");
+extern "C" void k95sym_CryptImportKey(void) __asm__("_k95_CryptImportKey@24");
 extern "C" void k95sym_CryptReleaseContext(void) __asm__("_k95_CryptReleaseContext@8");
 extern "C" void k95sym_CryptSetHashParam(void) __asm__("_k95_CryptSetHashParam@16");
+extern "C" void k95sym_CryptSetKeyParam(void) __asm__("_k95_CryptSetKeyParam@16");
 extern "C" void k95sym_CryptSetProviderExA(void) __asm__("_k95_CryptSetProviderExA@16");
 UNIMPL_FUNC(ADVAPI32_GetAccessPermissionsForObjectA, 0xe9); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_GetAccessPermissionsForObjectW, 0xe9); /* as on Windows 98 */
@@ -436,17 +464,25 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("ConvertSecurityDescriptorToAccessW", ADVAPI32_ConvertSecurityDescriptorToAccessW_stub),
 	DECL_API("CryptContextAddRef", k95sym_CryptContextAddRef),
 	DECL_API("CryptCreateHash", k95sym_CryptCreateHash),
+	DECL_API("CryptDecrypt", k95sym_CryptDecrypt),
+	DECL_API("CryptDeriveKey", k95sym_CryptDeriveKey),
 	DECL_API("CryptDestroyHash", k95sym_CryptDestroyHash),
+	DECL_API("CryptDestroyKey", k95sym_CryptDestroyKey),
 	DECL_API("CryptDuplicateHash", k95sym_CryptDuplicateHash),
 	DECL_API("CryptDuplicateKey", k95sym_CryptDuplicateKey),
+	DECL_API("CryptEncrypt", k95sym_CryptEncrypt),
 	DECL_API("CryptEnumProviderTypesA", k95sym_CryptEnumProviderTypesA),
 	DECL_API("CryptEnumProvidersA", k95sym_CryptEnumProvidersA),
+	DECL_API("CryptGenKey", k95sym_CryptGenKey),
 	DECL_API("CryptGetDefaultProviderA", k95sym_CryptGetDefaultProviderA),
 	DECL_API("CryptGetHashParam", k95sym_CryptGetHashParam),
+	DECL_API("CryptGetUserKey", k95sym_CryptGetUserKey),
 	DECL_API("CryptHashData", k95sym_CryptHashData),
 	DECL_API("CryptHashSessionKey", k95sym_CryptHashSessionKey),
+	DECL_API("CryptImportKey", k95sym_CryptImportKey),
 	DECL_API("CryptReleaseContext", k95sym_CryptReleaseContext),
 	DECL_API("CryptSetHashParam", k95sym_CryptSetHashParam),
+	DECL_API("CryptSetKeyParam", k95sym_CryptSetKeyParam),
 	DECL_API("CryptSetProviderExA", k95sym_CryptSetProviderExA),
 	DECL_API("GetAccessPermissionsForObjectA", ADVAPI32_GetAccessPermissionsForObjectA_stub),
 	DECL_API("GetAccessPermissionsForObjectW", ADVAPI32_GetAccessPermissionsForObjectW_stub),
@@ -503,7 +539,7 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_advapi32_kinds[] = "ffffffffffffffffffffoofffffooooofffffffffffffffffffffffffffffooosooooofffffffffffffff";
+static const char k95_advapi32_kinds[] = "ffffffffffffffffffffoooooffoffofoooooooofffffffffffffffffffffffffffffooosooooofffffffffffffff";
 
 extern "C" void k95sym_Control_FillCache_RunDLLA(void) __asm__("_k95_Control_FillCache_RunDLLA@16");
 extern "C" void k95sym_Control_FillCache_RunDLLW(void) __asm__("_k95_Control_FillCache_RunDLLW@16");
@@ -2032,9 +2068,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[932];
-apilib_named_api k95_kept_apis[932];
-extern "C" const int k95_kept_apis_size = 932;
+extern "C" apilib_named_api k95_kept_apis[950];
+apilib_named_api k95_kept_apis[950];
+extern "C" const int k95_kept_apis_size = 950;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2042,10 +2078,15 @@ extern "C" const int k95_kept_apis_size = 932;
  *   KERNEL32.CancelWaitableTimer: k95imp.c
  *   KERNEL32.CloseHandle: k95/*.c
  *   KERNEL32.ConvertThreadToFiber: not implemented on 95
+ *   KERNEL32.CreateEventA: k95/*.c
  *   KERNEL32.CreateFiber: k95imp.c
+ *   KERNEL32.CreateFileMappingA: k95/*.c
+ *   KERNEL32.CreateMutexA: k95/*.c
+ *   KERNEL32.CreateSemaphoreA: k95/*.c
  *   KERNEL32.CreateWaitableTimerA: k95imp.c
  *   KERNEL32.DefineDosDeviceA: k95/*.c
  *   KERNEL32.DeleteFiber: not implemented on 95
+ *   KERNEL32.DuplicateHandle: k95/*.c
  *   KERNEL32.EnumCalendarInfoExA: k95/*.c
  *   KERNEL32.EnumDateFormatsExA: k95/*.c
  *   KERNEL32.EnumSystemCodePagesA: k95/*.c
@@ -2073,6 +2114,10 @@ extern "C" const int k95_kept_apis_size = 932;
  *   KERNEL32.IsValidLocale: k95/*.c
  *   KERNEL32.K32_NtCreateFile: k95/*.c
  *   KERNEL32.K32_RtlNtStatusToDosError: k95imp.c
+ *   KERNEL32.OpenEventA: k95/*.c
+ *   KERNEL32.OpenFileMappingA: k95/*.c
+ *   KERNEL32.OpenMutexA: k95/*.c
+ *   KERNEL32.OpenSemaphoreA: k95/*.c
  *   KERNEL32.OpenWaitableTimerA: k95imp.c
  *   KERNEL32.RegisterSysMsgHandler: k95/*.c
  *   KERNEL32.RequestDeviceWakeup: k95/*.c
@@ -2157,19 +2202,28 @@ extern "C" const int k95_kept_apis_size = 932;
  *   GDI32.GetObjectA: k95/*.c
  *   GDI32.PatBlt: k95/*.c
  *   GDI32.SetMagicColors: k95/*.c
+ *   GDI32.TextOutA: k95/*.c
  *   ADVAPI32.CryptContextAddRef: k95/*.c
  *   ADVAPI32.CryptCreateHash: k95/*.c
+ *   ADVAPI32.CryptDecrypt: k95/*.c
+ *   ADVAPI32.CryptDeriveKey: k95/*.c
  *   ADVAPI32.CryptDestroyHash: k95/*.c
+ *   ADVAPI32.CryptDestroyKey: k95/*.c
  *   ADVAPI32.CryptDuplicateHash: k95/*.c
  *   ADVAPI32.CryptDuplicateKey: k95/*.c
+ *   ADVAPI32.CryptEncrypt: k95/*.c
  *   ADVAPI32.CryptEnumProviderTypesA: k95/*.c
  *   ADVAPI32.CryptEnumProvidersA: k95/*.c
+ *   ADVAPI32.CryptGenKey: k95/*.c
  *   ADVAPI32.CryptGetDefaultProviderA: k95/*.c
  *   ADVAPI32.CryptGetHashParam: k95/*.c
+ *   ADVAPI32.CryptGetUserKey: k95/*.c
  *   ADVAPI32.CryptHashData: k95/*.c
  *   ADVAPI32.CryptHashSessionKey: k95/*.c
+ *   ADVAPI32.CryptImportKey: k95/*.c
  *   ADVAPI32.CryptReleaseContext: k95/*.c
  *   ADVAPI32.CryptSetHashParam: k95/*.c
+ *   ADVAPI32.CryptSetKeyParam: k95/*.c
  *   ADVAPI32.CryptSetProviderExA: k95/*.c
  *   ADVAPI32.RegCloseKey: k95/*.c
  *   ADVAPI32.RegDeleteValueA: k95/*.c
