@@ -6,13 +6,15 @@
  *  code and condition code. When K98TEST.DS (verify/k98twds.c) is beside the EXE it is first copied into
  *  WINDOWS\TWAIN_32\K98TEST\ (removed at the end) and the calls it got are logged too. Sources the machine has
  *  besides it are counted, not named (lines "info"). "k98twn select" also opens the selection dialog
- *  (MSG_USERSELECT) and closes it with Cancel after a second.
+ *  (MSG_USERSELECT) and closes it with Cancel after a second. MSG_OPENDSM with NULL data comes last: the
+ *  source manager 1.6.0.1 of August 1996 that Windows 95 OSR2 installs in WINDOWS faults on it (measured).
  *  Log k98twn.log beside the EXE.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98twn.exe k98twn.c -luser32
  */
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #pragma pack(push, 2)
 typedef struct { WORD MajorNum, MinorNum, Language, Country; char Info[34]; } TW_VERSION;
@@ -157,6 +159,29 @@ int main(int argc, char** argv)
 		goto out;
 	GetModuleFileNameA(h, log, MAX_PATH);
 	fprintf(g, "info: %s\n", log);
+	{
+		/* which source manager answers: the system's (version resource) or KernelEx-95's (none); VERSION.DLL is
+		 * loaded at run time so the build line stays as it was */
+		typedef DWORD (WINAPI* GFVIS)(LPCSTR, LPDWORD);
+		typedef BOOL (WINAPI* GFVI)(LPCSTR, DWORD, DWORD, LPVOID);
+		typedef BOOL (WINAPI* VQV)(LPCVOID, LPCSTR, LPVOID*, PUINT);
+		HMODULE ver = LoadLibraryA("VERSION.DLL");
+		GFVIS gs = ver ? (GFVIS) GetProcAddress(ver, "GetFileVersionInfoSizeA") : NULL;
+		GFVI gi = ver ? (GFVI) GetProcAddress(ver, "GetFileVersionInfoA") : NULL;
+		VQV vq = ver ? (VQV) GetProcAddress(ver, "VerQueryValueA") : NULL;
+		DWORD z, n = gs && gi && vq ? gs(log, &z) : 0;
+		char* v = n ? (char*) malloc(n) : NULL;
+		VS_FIXEDFILEINFO* ffi;
+		UINT len;
+		if (v && gi(log, 0, n, v) && vq(v, "\\", (void**) &ffi, &len) && len)
+			fprintf(g, "info: version %u.%u.%u.%u\n", HIWORD(ffi->dwFileVersionMS), LOWORD(ffi->dwFileVersionMS),
+				HIWORD(ffi->dwFileVersionLS), LOWORD(ffi->dwFileVersionLS));
+		else
+			fprintf(g, "info: no version resource\n");
+		free(v);
+		if (ver)
+			FreeLibrary(ver);
+	}
 	dsm = (DSMENTRY) GetProcAddress(h, "DSM_Entry");
 	fprintf(g, "exports: DSM_Entry %s, #1 %s\n", dsm ? "yes" : "no", GetProcAddress(h, (LPCSTR) 1) ? "yes" : "no");
 	if (!dsm)
@@ -182,9 +207,6 @@ int main(int argc, char** argv)
 	call("DAT_IDENTITY MSG_OPENDS", &app, NULL, DG_CONTROL, DAT_IDENTITY, MSG_OPENDS, &id);
 
 	fprintf(g, "[open]\n");
-	rc = call("DAT_PARENT MSG_OPENDSM (NULL data)", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_OPENDSM, NULL);
-	if (!rc)
-		call("DAT_PARENT MSG_CLOSEDSM", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_CLOSEDSM, NULL);
 	app.Id = 0;
 	rc = call("DAT_PARENT MSG_OPENDSM", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_OPENDSM, &parent);
 	fprintf(g, "application Id %s\n", app.Id ? "set" : "0");
@@ -301,6 +323,11 @@ int main(int argc, char** argv)
 	call("DAT_PARENT MSG_CLOSEDSM", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_CLOSEDSM, &parent);
 	call("DAT_PARENT MSG_CLOSEDSM again", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_CLOSEDSM, &parent);
 	call("DAT_IDENTITY MSG_GETFIRST after close", &app, NULL, DG_CONTROL, DAT_IDENTITY, MSG_GETFIRST, &id);
+	/* last: the TWAIN 1.6.0.1 source manager of August 1996 (Windows 95 OSR2 installs it) faults here */
+	fprintf(g, "[MSG_OPENDSM with NULL data]\n");
+	rc = call("DAT_PARENT MSG_OPENDSM (NULL data)", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_OPENDSM, NULL);
+	if (!rc)
+		call("DAT_PARENT MSG_CLOSEDSM", &app, NULL, DG_CONTROL, DAT_PARENT, MSG_CLOSEDSM, NULL);
 	DestroyWindow(parent);
 out:
 	if (h)

@@ -2,7 +2,7 @@
  *  k98desk - the exports Windows 98 SE added to DESK.CPL (GPL v2; inventory item DESKCPL, KernelEx-95's side in
  *  apilibs/kexbases/k95/k95_desk.c). Looks up all 15 of 98 SE's names in DESK.CPL (as RUNDLL32 and programs do,
  *  through GetProcAddress) and calls the ones that need no user: the return value and the last error.
- *  "k98desk install" also calls InstallScreenSaverA with the first *.SCR in SYSTEM, as
+ *  "k98desk install" also calls InstallScreenSaverA with the first *.SCR in SYSTEM (else WINDOWS), as
  *  "rundll32 desk.cpl,InstallScreenSaver x.scr" does: it logs SYSTEM.INI [boot] SCRNSAVE.EXE afterwards and the
  *  title of the window that opened (closed after two seconds), then puts SCRNSAVE.EXE back as it was.
  *  Log k98desk.log beside the EXE.
@@ -38,7 +38,10 @@ static DWORD WINAPI close_window(LPVOID p)
 		for (h = GetTopWindow(NULL) ; h ; h = GetWindow(h, GW_HWNDNEXT))
 		{
 			GetWindowThreadProcessId(h, &wp);
-			if (wp == pid && IsWindowVisible(h))
+			char cls[32];
+			/* not the console window (class "tty" on 9x, ConsoleWindowClass on NT): closing it asks the user */
+			if (wp == pid && IsWindowVisible(h) && GetClassNameA(h, cls, sizeof(cls)) && lstrcmpiA(cls, "tty")
+				&& lstrcmpiA(cls, "ConsoleWindowClass"))
 			{
 				char title[64];
 				GetWindowTextA(h, title, sizeof(title));
@@ -125,6 +128,13 @@ int main(int argc, char** argv)
 		GetSystemDirectoryA(sys, MAX_PATH);
 		sprintf(scr, "%s\\*.SCR", sys);
 		fh = FindFirstFileA(scr, &fd);
+		if (fh == INVALID_HANDLE_VALUE)
+		{
+			/* 98 SE without the screen savers component has only WINDOWS\Channel Screen Saver.SCR */
+			GetWindowsDirectoryA(sys, MAX_PATH);
+			sprintf(scr, "%s\\*.SCR", sys);
+			fh = FindFirstFileA(scr, &fd);
+		}
 		if (fh != INVALID_HANDLE_VALUE)
 		{
 			FindClose(fh);
@@ -132,16 +142,22 @@ int main(int argc, char** argv)
 			GetPrivateProfileStringA("boot", "SCRNSAVE.EXE", "", before, MAX_PATH, "SYSTEM.INI");
 			t = CreateThread(NULL, 0, close_window, NULL, 0, &tid);
 			PRE(); ((F4) f)(0, (DWORD) desk, (DWORD) scr, SW_SHOW);
-			fprintf(g, "InstallScreenSaverA(first .SCR in SYSTEM) returned (%lu)\n", LE());
+			fprintf(g, "InstallScreenSaverA(first .SCR) returned (%lu)\n", LE());
 			WaitForSingleObject(t, 20000);
 			CloseHandle(t);
 			GetPrivateProfileStringA("boot", "SCRNSAVE.EXE", "", after, MAX_PATH, "SYSTEM.INI");
-			fprintf(g, "SCRNSAVE.EXE is the installed saver: %s\n", !lstrcmpiA(after, scr) ? "yes" :
-				!lstrcmpiA(after, before) ? "no, unchanged" : "no, changed to another value");
+			{
+				char s1[MAX_PATH], s2[MAX_PATH];
+				BOOL same = !lstrcmpiA(after, scr);
+				if (!same && GetShortPathNameA(after, s1, MAX_PATH) && GetShortPathNameA(scr, s2, MAX_PATH))
+					same = !lstrcmpiA(s1, s2);
+				fprintf(g, "SCRNSAVE.EXE is the installed saver: %s\n", same ? (!lstrcmpiA(after, scr) ? "yes" :
+					"yes (short path)") : !lstrcmpiA(after, before) ? "no, unchanged" : "no, changed to another value");
+			}
 			WritePrivateProfileStringA("boot", "SCRNSAVE.EXE", before[0] ? before : NULL, "SYSTEM.INI");
 		}
 		else
-			fprintf(g, "no .SCR in SYSTEM\n");
+			fprintf(g, "no .SCR in SYSTEM or WINDOWS\n");
 	}
 	fprintf(g, "done\n");
 	fclose(g);

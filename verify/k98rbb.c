@@ -5,7 +5,7 @@
  *  Inserts, sets, reads and deletes bands with cbSize 30h, 38h, 3Ch, 50h and 64h, A and W, and logs every answer
  *  and field, so a 98 SE log and a 95 + KernelEx log can be compared line by line. Fields the call must not touch
  *  are pre-filled with 77777777h. Lines starting with "layout" depend on the band layout (4.70 and 5.80 lay bands
- *  out differently; expected to differ).
+ *  out differently; expected to differ). The calls with a NULL structure come last, on a rebar of their own.
  *  Log k98rbb.log beside the EXE.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98rbb.exe k98rbb.c
  *         -luser32 -lgdi32 -lcomctl32
@@ -262,7 +262,6 @@ int main(void)
 	}
 	get(50, RB_GETBANDINFOA, 0x50, 0xfff);
 	get(-1, RB_GETBANDINFOA, 0x50, 0xfff);
-	fprintf(g, "GETBANDINFOA(0, NULL) -> %ld\n", (long) SendMessageA(rb, RB_GETBANDINFOA, 0, 0));
 
 	fprintf(g, "[set]\n");
 	set(0, 0x50, FALSE, RBBIM_LPARAM | RBBIM_IDEALSIZE | RBBIM_HEADERSIZE, 0, "", 0x66666666, 200, 9);
@@ -272,7 +271,6 @@ int main(void)
 	set(3, 0x30, FALSE, RBBIM_TEXT, 0, "small", 0, 0, 0);
 	set(3, 0x64, FALSE, RBBIM_TEXT | RBBIM_LPARAM, 0, "vset", 0x12121212, 0, 0);
 	set(40, 0x50, FALSE, RBBIM_LPARAM, 0, "", 1, 0, 0);
-	fprintf(g, "SETBANDINFOA(0, NULL) -> %ld\n", (long) SendMessageA(rb, RB_SETBANDINFOA, 0, 0));
 	all("after set");
 
 	fprintf(g, "[delete]\n");
@@ -295,6 +293,22 @@ int main(void)
 		insert(-1, 0x50, TRUE, RBBIM_TEXT | RBBIM_ID | RBBIM_LPARAM | RBBIM_CHILD, 0, 0, "w1", 21, 0, 0x0a0a0a0a);
 		insert(-1, 0x50, FALSE, RBBIM_TEXT | RBBIM_ID | RBBIM_LPARAM | RBBIM_CHILD, 0, 1, "a2", 22, 0, 0x0b0b0b0b);
 		all("CreateWindowExW rebar");
+	}
+
+	/* last, on a rebar of its own: COMCTL32 5.81 (Internet Explorer 5.5 on 95) faults on RB_GETBANDINFOA with a NULL
+	 * structure, where 98 SE's 5.80 answers 0 */
+	fprintf(g, "[NULL band pointers]\n");
+	if (rb)
+		DestroyWindow(rb);
+	rb = CreateWindowExA(0, "ReBarWindow32", NULL, WS_CHILD | WS_VISIBLE | RBS_VARHEIGHT, 0, 0, 640, 60, parent, (HMENU) 3,
+		NULL, NULL);
+	if (rb)
+	{
+		child[0] = CreateWindowExA(0, "BUTTON", "b", WS_CHILD | WS_VISIBLE, 0, 0, 40, 20, rb, (HMENU) 100, NULL, NULL);
+		insert(-1, 0x50, FALSE, RBBIM_TEXT | RBBIM_ID | RBBIM_LPARAM | RBBIM_CHILD, 0, 0, "n1", 31, 0, 0x31313131);
+		fprintf(g, "SETBANDINFOA(0, NULL) -> %ld\n", (long) SendMessageA(rb, RB_SETBANDINFOA, 0, 0));
+		get(0, RB_GETBANDINFOA, 0x50, RBBIM_TEXT | RBBIM_ID | RBBIM_LPARAM);
+		fprintf(g, "GETBANDINFOA(0, NULL) -> %ld\n", (long) SendMessageA(rb, RB_GETBANDINFOA, 0, 0));
 	}
 	DestroyWindow(parent);
 	fprintf(g, "done\n");
