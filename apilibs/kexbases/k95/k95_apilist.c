@@ -14,11 +14,12 @@ extern "C" void k95sym_DefineDosDeviceA(void) __asm__("_k95_DefineDosDeviceA@12"
 UNIMPL_FUNC(KERNEL32_DeleteFiber, 1); /* real on Windows 98 - not implemented on 95 */
 extern "C" void k95sym_EnumCalendarInfoExA(void) __asm__("_k95_EnumCalendarInfoExA@16");
 extern "C" void k95sym_EnumDateFormatsExA(void) __asm__("_k95_EnumDateFormatsExA@12");
+extern "C" void k95sym_EnumSystemCodePagesA(void) __asm__("_k95_EnumSystemCodePagesA@8");
 extern "C" void k95sym_ExpandEnvironmentStringsA(void) __asm__("_k95_ExpandEnvironmentStringsA@12");
 extern "C" void k95sym_FreeLibrary(void) __asm__("_k95_FreeLibrary@4");
 extern "C" void k95sym_FreeLibraryAndExitThread(void) __asm__("_k95_FreeLibraryAndExitThread@8");
 extern "C" void k95sym_GetCPInfo(void) __asm__("_k95_GetCPInfo@8");
-extern "C" void k95sym_GetCPInfoExA(void) __asm__("_GetCPInfoExA@12");
+extern "C" void k95sym_GetCPInfoExA(void) __asm__("_k95_GetCPInfoExA@12");
 extern "C" void k95sym_GetCalendarInfoA(void) __asm__("_k95_GetCalendarInfoA@24");
 extern "C" void k95sym_GetDevicePowerState(void) __asm__("_GetDevicePowerState@8");
 extern "C" void k95sym_GetFileAttributesExA(void) __asm__("_GetFileAttributesExA@12");
@@ -74,6 +75,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("DeleteFiber", KERNEL32_DeleteFiber_stub),
 	DECL_API("EnumCalendarInfoExA", k95sym_EnumCalendarInfoExA),
 	DECL_API("EnumDateFormatsExA", k95sym_EnumDateFormatsExA),
+	DECL_API("EnumSystemCodePagesA", k95sym_EnumSystemCodePagesA),
 	DECL_API("ExpandEnvironmentStringsA", k95sym_ExpandEnvironmentStringsA),
 	DECL_API("FreeLibrary", k95sym_FreeLibrary),
 	DECL_API("FreeLibraryAndExitThread", k95sym_FreeLibraryAndExitThread),
@@ -123,7 +125,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_kernel32_kinds[] = "fffofffsfffooooffffffffffffofffffffffffffffffffffffoosfss";
+static const char k95_kernel32_kinds[] = "fffofffsfffoooooffffffffffffofffffffffffffffffffffffoosfss";
 
 extern "C" void k95sym_AlignRects(void) __asm__("_k95_AlignRects@16");
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -1998,9 +2000,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[915];
-apilib_named_api k95_kept_apis[915];
-extern "C" const int k95_kept_apis_size = 915;
+extern "C" apilib_named_api k95_kept_apis[916];
+apilib_named_api k95_kept_apis[916];
+extern "C" const int k95_kept_apis_size = 916;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2014,11 +2016,12 @@ extern "C" const int k95_kept_apis_size = 915;
  *   KERNEL32.DeleteFiber: not implemented on 95
  *   KERNEL32.EnumCalendarInfoExA: k95/*.c
  *   KERNEL32.EnumDateFormatsExA: k95/*.c
+ *   KERNEL32.EnumSystemCodePagesA: k95/*.c
  *   KERNEL32.ExpandEnvironmentStringsA: k95/*.c
  *   KERNEL32.FreeLibrary: k95/*.c
  *   KERNEL32.FreeLibraryAndExitThread: k95/*.c
  *   KERNEL32.GetCPInfo: k95/*.c
- *   KERNEL32.GetCPInfoExA: k95imp.c
+ *   KERNEL32.GetCPInfoExA: k95/*.c
  *   KERNEL32.GetCalendarInfoA: k95/*.c
  *   KERNEL32.GetDevicePowerState: k95imp.c
  *   KERNEL32.GetFileAttributesExA: k95imp.c

@@ -587,7 +587,9 @@ static const struct { WORD cp; const char* name; } k95_cp_names[] =
 	{ 28599, "28599 (ISO 8859-9 Latin 5)" }, { 28605, "28605 (ISO 8859-15 Latin 9)" }, { 29001, "29001 (Europa 3)" }
 };
 
-static void k95_cp_name(char* out, UINT cp)
+/* also used by kexbases' GetCPInfoExA for the code pages KernelEx adds on Windows 95 (k95_kernel32.c) */
+extern "C" void k95_cp_name(char* out, UINT cp);
+extern "C" void k95_cp_name(char* out, UINT cp)
 {
 	int i;
 	for (i = 0 ; i < (int) (sizeof(k95_cp_names) / sizeof(k95_cp_names[0])) ; i++)

@@ -1,3 +1,11 @@
+tools/k95cpgen.py reads ICU's Windows code page mapping tables (unicode-org/icu-data,
+charset/data/ucm/windows-<cp>-2000.ucm, Copyright (c) 2016 and later Unicode, Inc. and others; released under the
+Unicode License below, https://github.com/unicode-org/icu-data) and Unicode's IBMGRAPH.TXT
+(https://www.unicode.org/Public/MAPPINGS/VENDORS/MISC/IBMGRAPH.TXT, Unicode, Inc., which grants free use of the
+information in that file for products supporting the Unicode Standard, with its notice kept with copies of the file)
+and writes apilibs/kexbases/k95/k95cptab.h, which is derived from these files. The files themselves are not kept in
+this repository.
+
 tools/k95ct3gen.py reads the Unicode Character Database of Unicode 2.1 (UnicodeData-2.1.9.txt, PropList-2.1.9.txt,
 Copyright (c) 1991-1999 Unicode, Inc.) and writes apilibs/kexbases/Kernel32/locale_ctype3.h, which is derived from
 these Data Files. The files themselves are not kept in this repository; they are available at

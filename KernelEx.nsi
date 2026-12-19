@@ -21,6 +21,8 @@
   !include "WinVer.nsh"
   !include "UpdateDLL.nsh"
   !include "nsDialogs.nsh"
+  !include "WordFunc.nsh"
+  !insertmacro VersionCompare
 
 ;--------------------------------
 ;General
@@ -43,6 +45,8 @@
   Var WARNING_TEXT
   Var SSEBUTTON
   Var StartMenuFolder
+  Var UPD95_FILE
+  Var UPD95_COUNT
 
 ;--------------------------------
 ;Interface Settings
@@ -65,6 +69,7 @@
 
   !insertmacro MUI_PAGE_INSTFILES
   Page custom PageDefConfig PageLeaveDefConfig
+  Page custom PageUpdates95
   !insertmacro MUI_PAGE_FINISH
 
   !insertmacro MUI_UNPAGE_WELCOME
@@ -161,6 +166,212 @@ Function ToggleWarning
 		ShowWindow $WARNING_TEXT ${SW_SHOW}
 	${EndIf}
 
+FunctionEnd
+
+;--------------------------------
+;Windows 95 only: which of Microsoft's free updates for Windows 95 are missing. KernelEx-95 makes Windows 95 do
+;what Windows 98 SE does, but parts of that are Microsoft components KernelEx must not include: these come from
+;Microsoft's own updates for Windows 95 (the "Route A" set, see WIN95.md). The check never blocks and downloads
+;nothing; it lists what is missing, in install order, on a setup page and in $INSTDIR\UPDATES95.TXT (silent setup:
+;only the file and the details log). Each line: file and minimum version -> the Microsoft package.
+
+;K95_ADD text: one missing update. The list goes to a file line by line ($PLUGINSDIR\upd95.txt): with nearly
+;everything missing (a plain Windows 95) it is longer than an NSIS variable can hold (NSIS_MAX_STRLEN 1024)
+!macro K95_ADD TEXT
+  FileWrite $UPD95_FILE "- ${TEXT}$\r$\n"
+  IntOp $UPD95_COUNT $UPD95_COUNT + 1
+!macroend
+
+;K95_NEEDFILE file major minor build text: listed when the file has no version resource or an older one
+!macro K95_NEEDFILE FILE MAJ MIN BLD TEXT
+  ClearErrors
+  GetDllVersion "${FILE}" $R0 $R1
+  StrCpy $R5 0
+  ${If} ${Errors}
+    StrCpy $R5 1
+  ${Else}
+    IntOp $R2 $R0 / 0x00010000
+    IntOp $R3 $R0 & 0x0000FFFF
+    IntOp $R4 $R1 / 0x00010000
+    ${If} $R2 < ${MAJ}
+      StrCpy $R5 1
+    ${ElseIf} $R2 == ${MAJ}
+      ${If} $R3 < ${MIN}
+        StrCpy $R5 1
+      ${ElseIf} $R3 == ${MIN}
+      ${AndIf} $R4 < ${BLD}
+        StrCpy $R5 1
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ${If} $R5 == 1
+    !insertmacro K95_ADD "${TEXT}"
+  ${EndIf}
+!macroend
+
+Function K95CheckUpdates
+  Push $R0
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  Push $R5
+  StrCpy $UPD95_COUNT 0
+  InitPluginsDir
+  ClearErrors
+  FileOpen $UPD95_FILE "$PLUGINSDIR\upd95.txt" w
+  ;1. DCOM: COM/OLE for 32-bit programs (needed by everything below)
+  !insertmacro K95_NEEDFILE "$SYSDIR\ole32.dll" 4 71 3328 "DCOM95 1.3 (dcom95.exe) - OLE32.DLL 4.71.3328"
+  ;2. Windows Sockets 2 (OSR2 lacks WS2_32.DLL)
+  !insertmacro K95_NEEDFILE "$SYSDIR\ws2_32.dll" 4 10 1656 "Windows Sockets 2 update for Windows 95 (W95ws2setup.exe) - WS2_32.DLL"
+  ;3. Internet Explorer 5.5 SP2: SHDOCVW, COMCTL32 5.81, CRYPT32, HTML Help 1.32, WinInet, ...
+  !insertmacro K95_NEEDFILE "$SYSDIR\shdocvw.dll" 5 50 4807 "Internet Explorer 5.5 SP2 (ie5setup.exe) - SHDOCVW.DLL 5.50.4807"
+  !insertmacro K95_NEEDFILE "$SYSDIR\comctl32.dll" 5 81 0 "Internet Explorer 5.5 SP2 - COMCTL32.DLL 5.81 (common controls)"
+  !insertmacro K95_NEEDFILE "$SYSDIR\crypt32.dll" 5 131 0 "Internet Explorer 5.5 SP2 - CRYPT32.DLL 5.131 (certificates)"
+  !insertmacro K95_NEEDFILE "$SYSDIR\hhctrl.ocx" 4 74 0 "Internet Explorer 5.5 SP2 or HTML Help 1.32 (hhupd.exe) - HHCTRL.OCX 4.74"
+  ;4. Windows Installer 2.0
+  !insertmacro K95_NEEDFILE "$SYSDIR\msi.dll" 2 0 2600 "Windows Installer 2.0 for Windows 95/98/Me (InstMsiA.exe) - MSI.DLL 2.0.2600"
+  ;5-6. runtimes Windows 98 SE has (VB 5, VC 6: MFC42, MSVCRT)
+  !insertmacro K95_NEEDFILE "$SYSDIR\msvbvm50.dll" 5 1 0 "Visual Basic 5.0 run-time (msvbvm50.exe) - MSVBVM50.DLL"
+  !insertmacro K95_NEEDFILE "$SYSDIR\mfc42.dll" 6 0 8447 "Visual C++ 6.0 run-time (vcredist.exe) - MFC42.DLL 6.0"
+  !insertmacro K95_NEEDFILE "$SYSDIR\msvcrt.dll" 6 0 8397 "Visual C++ 6.0 run-time (vcredist.exe) - MSVCRT.DLL 6.0"
+  ;9-10. Jet 4.0 and MDAC (data access)
+  !insertmacro K95_NEEDFILE "$SYSDIR\msjet40.dll" 4 0 0 "Jet 4.0 SP8 (Jet40SP8_9xNT.exe) - MSJET40.DLL"
+  !insertmacro K95_NEEDFILE "$COMMONFILES\System\ado\msado15.dll" 2 10 0 "Microsoft Data Access Components 2.6 SP2 (mdac_typ.exe) - ADO, ODBC"
+  ;11. DirectX: 8.0a is the last DirectX for Windows 95
+  ReadRegStr $R0 HKLM "Software\Microsoft\DirectX" "Version"
+  StrCpy $R5 0
+  ${If} $R0 == ""
+    StrCpy $R5 1
+  ${Else}
+    ${VersionCompare} $R0 "4.08.00.0400" $R1
+    ${If} $R1 == 2
+      StrCpy $R5 1
+    ${EndIf}
+  ${EndIf}
+  ${If} $R5 == 1
+    !insertmacro K95_ADD "DirectX 8.0a (the last DirectX for Windows 95) - this system: $R0"
+  ${EndIf}
+  ;components Windows 98 SE has that the set above does not bring (versions: Windows 98 SE's own)
+  !insertmacro K95_NEEDFILE "$SYSDIR\tapi32.dll" 4 10 0 "TAPI 2.1 for Windows 95 (tapi2195.exe) - TAPI32.DLL 2.1"
+  !insertmacro K95_NEEDFILE "$SYSDIR\rasapi32.dll" 4 10 0 "Dial-Up Networking 1.4 upgrade for Windows 95 (msdun14.exe) - RASAPI32.DLL"
+  !insertmacro K95_NEEDFILE "$SYSDIR\wbem\wbemcore.dll" 1 10 0 "WMI Core 1.5 for Windows 95/98/NT 4.0 (wmi9x.exe) - Windows Management Instrumentation"
+  ;fonts and national language data from the Windows 95 CD and the euro update (KernelEx converts the code pages
+  ;itself for the programs it runs; the fonts are Microsoft's)
+  ${IfNot} ${FileExists} "$SYSDIR\CP_1251.NLS"
+    !insertmacro K95_ADD "Multilanguage Support from the Windows 95 CD (Control Panel, Add/Remove Programs, Windows Setup) - Central European, Cyrillic and Greek fonts"
+  ${EndIf}
+  ;95's own ARIAL.TTF (65,412 bytes, 1996) has no euro sign; the euro-enabled one (as on 98 SE: 273,020) is larger
+  StrCpy $R5 0
+  ClearErrors
+  FileOpen $R0 "$FONTS\ARIAL.TTF" r
+  ${IfNot} ${Errors}
+    FileSeek $R0 0 END $R1
+    FileClose $R0
+    ${If} $R1 < 200000
+      StrCpy $R5 1
+    ${EndIf}
+  ${EndIf}
+  ${If} $R5 == 1
+    !insertmacro K95_ADD "Microsoft's euro currency update for Windows 95 - fonts with the euro sign (ARIAL.TTF has none)"
+  ${EndIf}
+  ;Tahoma and Verdana: Windows 98 SE has both, Windows 95 has neither (also not with the updates above). KernelEx
+  ;must not add or substitute fonts (a font is visible to every program on Windows 95); Microsoft gave both away
+  ${IfNot} ${FileExists} "$FONTS\TAHOMA.TTF"
+    !insertmacro K95_ADD "Tahoma font (Microsoft; Windows 98 SE has it, Windows 95 and its updates do not)"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$FONTS\VERDANA.TTF"
+    !insertmacro K95_ADD "Verdana font (Microsoft's Core fonts for the Web: verdan32.exe)"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$SYSDIR\unicows.dll"
+    !insertmacro K95_ADD "Microsoft Layer for Unicode (unicows.exe) - UNICOWS.DLL"
+  ${EndIf}
+  FileClose $UPD95_FILE
+  Pop $R5
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+;the list as a file (also in silent mode) and in the details log
+Function K95LogUpdates
+  Push $R0
+  Push $R1
+  Push $R2
+  Call K95CheckUpdates
+  ClearErrors
+  FileOpen $R0 "$INSTDIR\UPDATES95.TXT" w
+  ${If} ${Errors}
+    StrCpy $R0 ""
+  ${Else}
+    FileWrite $R0 "KernelEx ${VERSION} on Windows 95: Microsoft updates for Windows 95 that this computer lacks$\r$\n"
+    FileWrite $R0 "(install them in this order; KernelEx works without them, programs that need them do not):$\r$\n$\r$\n"
+    ${If} $UPD95_COUNT == 0
+      FileWrite $R0 "none - every checked update is installed.$\r$\n"
+    ${EndIf}
+  ${EndIf}
+  DetailPrint "Microsoft updates for Windows 95 missing: $UPD95_COUNT (list: $INSTDIR\UPDATES95.TXT)"
+  ;each line into the file and the details log (silent setup too)
+  ClearErrors
+  FileOpen $R1 "$PLUGINSDIR\upd95.txt" r
+  ${IfNot} ${Errors}
+    ${Do}
+      ClearErrors
+      FileRead $R1 $R2
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      ${If} $R0 != ""
+        FileWrite $R0 $R2
+      ${EndIf}
+      StrCpy $R2 $R2 -2
+      DetailPrint "  $R2"
+    ${Loop}
+    FileClose $R1
+  ${EndIf}
+  ${If} $R0 != ""
+    FileClose $R0
+  ${EndIf}
+  Pop $R2
+  Pop $R1
+  Pop $R0
+FunctionEnd
+
+Function PageUpdates95
+  ${IfNot} ${IsWin95}
+    Abort
+  ${EndIf}
+  Call K95CheckUpdates
+  ${If} $UPD95_COUNT == 0
+    Abort
+  ${EndIf}
+  nsDialogs::Create /NOUNLOAD 1018
+  Pop $0
+  !insertmacro MUI_HEADER_TEXT "Microsoft updates for Windows 95" "Updates this computer lacks for what Windows 98 SE can do."
+  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 52 "Some of what Windows 98 SE has comes from Microsoft's own free updates for Windows 95, which KernelEx does not include. These are missing here; install them in this order (KernelEx works without them, but programs that need them will not). The list is also in $INSTDIR\UPDATES95.TXT."
+  Pop $R0
+  nsDialogs::CreateItem /NOUNLOAD EDIT ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_AUTOVSCROLL} ${WS_EX_CLIENTEDGE} 0 56 100% -56 ""
+  Pop $R0
+  ;the list line by line (EM_REPLACESEL appends at the caret), then read-only
+  ClearErrors
+  FileOpen $R1 "$PLUGINSDIR\upd95.txt" r
+  ${IfNot} ${Errors}
+    ${Do}
+      ClearErrors
+      FileRead $R1 $R2
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      SendMessage $R0 ${EM_REPLACESEL} 0 "STR:$R2"
+    ${Loop}
+    FileClose $R1
+  ${EndIf}
+  SendMessage $R0 ${EM_SETREADONLY} 1 0
+  SendMessage $R0 ${EM_SETSEL} 0 0
+  SendMessage $R0 ${EM_SCROLLCARET} 0 0
+  nsDialogs::Show
 FunctionEnd
 
 ;--------------------------------
@@ -387,6 +598,8 @@ Section "Install"
     File /oname=$0 "sse95\SSE95.vxd"
     Delete "$INSTDIR\SSE95.vxd"
     Rename /REBOOTOK $0 "$INSTDIR\SSE95.vxd"
+    ;the missing Microsoft updates for Windows 95 (UPDATES95.TXT; the page after the configuration shows them)
+    Call K95LogUpdates
   ${EndIf}
 
   SetOverwrite lastused
@@ -494,6 +707,7 @@ Section "Uninstall"
   !insertmacro AUX95_UNINSTALL ksuser.dll KSUSER
   !insertmacro AUX95_UNINSTALL twain_32.dll TWAIN_32
   Delete /REBOOTOK "$INSTDIR\SSE95.vxd"
+  Delete "$INSTDIR\UPDATES95.TXT"
   DeleteRegKey HKLM "System\CurrentControlSet\Services\VxD\SSE95"
   
   File "util\sdbcreate\sdbdb\kexsdb.u.reg"

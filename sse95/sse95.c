@@ -21,16 +21,23 @@
  *     on Windows 98 SE. A thread without an area (one that existed before the VxD started) gets that same clean
  *     state and keeps nothing.
  *   - If something cleared CR4.OSFXSR (a BIOS on resume), the callback sets it again.
+ *   - APM suspend/resume (Power_Event, the system control message VPOWERD sends every VxD, Windows 95 DDK): at the
+ *     suspend request the running thread's XMM0-7/MXCSR go to its save area; at the resume notification
+ *     (PWR_SUSPENDRESUME / PWR_CRITICALRESUME) CR4.OSFXSR is set again if the BIOS cleared it, and if no thread
+ *     switch happened since the suspend request, that thread's registers are loaded back - so an SSE instruction
+ *     right after the resume neither faults nor sees lost registers. The thread-switch repair stays as a fallback.
+ *     (reasoned: no APM machine has been measured yet; the counters below show what happened)
  *
  *  DeviceIoControl 1 (\\.\SSE95): {version, active, switches, threads with an area, switches to threads without,
- *  CR4 fixes, table full}; 2: the first 16 threads switched to without an area {count, (handle, switches)...} -
- *  for the tests.
+ *  CR4 fixes, table full}; 2: the first 16 threads switched to without an area {count, (handle, switches)...};
+ *  3 (version 2): {Power_Event messages, suspend saves, resume CR4 repairs, resume register reloads} - for the
+ *  tests.
  *  Only documented VMM services. Built with Open Watcom like VKrnlEx.vxd (vmm.h: MIT, JHRobotics' vmdisp9x).
  */
 #include "winhack.h"
 #include "vmm.h"
 
-#define SSE95_VERSION 1
+#define SSE95_VERSION 2
 
 #define VMM__Get_VMM_Version 0
 #define VMM___HeapAllocate 79
@@ -76,6 +83,9 @@ static slot table[TABLE_SIZE];
 static DWORD ready;                     /* Sys_Critical_Init found Windows 95 and an SSE CPU: threads are tracked */
 static DWORD active;                    /* Device_Init enabled SSE */
 static DWORD stat_switches, stat_areas, stat_noarea, stat_cr4fix, stat_full;
+/* APM: Power_Event messages, saves at a suspend request, CR4 repairs and register reloads at a resume */
+static DWORD stat_power, stat_psave, stat_pcr4, stat_preload;
+static DWORD susp_thread, susp_switches, susp_saved;    /* the thread saved at the suspend request */
 /* diagnostics: the first threads switched to without an area (IOCTL 2) */
 #define NOAREA_MAX 16
 static DWORD noarea_thread[NOAREA_MAX], noarea_count[NOAREA_MAX], noarea_n;
@@ -328,6 +338,100 @@ static void __declspec(naked) on_switch(void)
 	}
 }
 
+/* Power_Event (ESI = the event: 1 PWR_SUSPENDREQUEST, 2 PWR_SUSPENDRESUME, 3 PWR_CRITICALRESUME; EDI = the
+ * return value, left alone). Only called once the VxD is active. */
+#define PWR_SUSPENDREQUEST 1
+#define PWR_SUSPENDRESUME 2
+#define PWR_CRITICALRESUME 3
+static void __declspec(naked) on_power(void)
+{
+	_asm {
+		pushad
+		pushfd
+		cli
+		inc stat_power
+		mov ebx, esi                    /* the event */
+		VMMCall(Get_Cur_Thread_Handle)  /* EDI = the running thread */
+		push edi
+		call find_area
+		add esp, 4
+		mov esi, eax                    /* its area or 0 */
+		cmp ebx, PWR_SUSPENDREQUEST
+		jne not_suspend
+		test esi, esi
+		jz done
+		/* save the running thread's SSE state; CR4.OSFXSR is still set here */
+		mov ecx, cr4
+		test ecx, 200h
+		jz done
+		mov edx, cr0
+		clts
+		movups [esi], xmm0
+		movups [esi+16], xmm1
+		movups [esi+32], xmm2
+		movups [esi+48], xmm3
+		movups [esi+64], xmm4
+		movups [esi+80], xmm5
+		movups [esi+96], xmm6
+		movups [esi+112], xmm7
+		stmxcsr [esi+128]
+		test edx, 8
+		jz s_ts_clear
+		mov cr0, edx
+	s_ts_clear:
+		mov susp_thread, edi
+		mov eax, stat_switches
+		mov susp_switches, eax
+		mov susp_saved, 1
+		inc stat_psave
+		jmp done
+	not_suspend:
+		cmp ebx, PWR_SUSPENDRESUME
+		je resume
+		cmp ebx, PWR_CRITICALRESUME
+		jne done
+	resume:
+		mov ecx, cr4
+		test ecx, 200h
+		jnz cr4_set
+		or ecx, 200h
+		mov cr4, ecx
+		inc stat_pcr4
+		/* the same thread still running, no switch since its registers were saved: load them back */
+		cmp susp_saved, 0
+		je cr4_set
+		cmp susp_thread, edi
+		jne cr4_set
+		mov eax, stat_switches
+		cmp susp_switches, eax
+		jne cr4_set
+		test esi, esi
+		jz cr4_set
+		mov edx, cr0
+		clts
+		movups xmm0, [esi]
+		movups xmm1, [esi+16]
+		movups xmm2, [esi+32]
+		movups xmm3, [esi+48]
+		movups xmm4, [esi+64]
+		movups xmm5, [esi+80]
+		movups xmm6, [esi+96]
+		movups xmm7, [esi+112]
+		ldmxcsr [esi+128]
+		test edx, 8
+		jz r_ts_clear
+		mov cr0, edx
+	r_ts_clear:
+		inc stat_preload
+	cr4_set:
+		mov susp_saved, 0
+	done:
+		popfd
+		popad
+		ret
+	}
+}
+
 static DWORD cpu_ok(void)
 {
 	DWORD ok = 0;
@@ -485,6 +589,16 @@ DWORD __stdcall SSE95_ioctl(DWORD vm, struct DIOCParams* p)
 		if (p->lpcbBytesReturned)
 			*(DWORD*) p->lpcbBytesReturned = 28;
 		return 0;
+	case 3:
+		if (!out || p->cbOutBuffer < 16)
+			return 87;
+		out[0] = stat_power;
+		out[1] = stat_psave;
+		out[2] = stat_pcr4;
+		out[3] = stat_preload;
+		if (p->lpcbBytesReturned)
+			*(DWORD*) p->lpcbBytesReturned = 16;
+		return 0;
 	case 2:
 	{
 		/* {count, then per thread: handle, switches to it} */
@@ -572,6 +686,14 @@ void __declspec(naked) SSE95_control(void)
 		clc
 		ret
 	not_vmdestroy:
+		cmp eax, Power_Event
+		jnz not_power
+		cmp active, 0
+		je done
+		call on_power
+		clc
+		ret
+	not_power:
 		cmp eax, W32_DEVICEIOCONTROL
 		jnz done
 		push esi

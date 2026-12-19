@@ -22,6 +22,7 @@
 #include <windows.h>
 #include "kexcoresdk.h"
 #include "../k95/k95utf.h"
+#include "../k95/k95cp.h"
 
 #ifndef CP_THREAD_ACP
 #define CP_THREAD_ACP 3
@@ -31,6 +32,11 @@
 #define WC_ERR_INVALID_CHARS 0x0080
 #endif
 
+/* CP_ACP / CP_THREAD_ACP / CP_OEMCP as the code page number (as k95cp_find resolves them) */
+static UINT k95_real_cp(UINT cp)
+{
+	return (cp == CP_ACP || cp == CP_THREAD_ACP) ? GetACP() : cp == CP_OEMCP ? GetOEMCP() : cp;
+}
 
 /* MAKE_EXPORT WideCharToMultiByte_new=WideCharToMultiByte */
 int WINAPI WideCharToMultiByte_new(
@@ -58,6 +64,27 @@ int WINAPI WideCharToMultiByte_new(
 			if (err)
 				SetLastError(err);
 			return r;
+		}
+	}
+	/* win95 port: Windows 98 SE's single-byte code pages (k95/k95cp.c); MB/WC_COMPOSITECHECK for a code page
+	 * Windows 95 has stays the system's */
+	if ((kexGetVersion() & 0x8000ffff) == 0x80000004)
+	{
+		int idx = k95cp_find(CodePage);
+		if (idx >= 0 && !((dwFlags & WC_COMPOSITECHECK) && IsValidCodePage(k95_real_cp(CodePage))))
+		{
+			unsigned err;
+			int used = 0;
+			int r = k95cp_w2m(idx, CodePage, dwFlags, (const unsigned short*) lpWideCharStr, cchWideChar,
+					lpMultiByteStr, cchMultiByte, lpDefaultChar, lpUsedDefaultChar ? &used : NULL, &err);
+			if (r != -2)
+			{
+				if (err)
+					SetLastError(err);
+				if (lpUsedDefaultChar)
+					*lpUsedDefaultChar = used;
+				return r;
+			}
 		}
 	}
 	return WideCharToMultiByte(CodePage, dwFlags, lpWideCharStr, cchWideChar, 
@@ -88,6 +115,23 @@ int WINAPI MultiByteToWideChar_new(
 			if (err)
 				SetLastError(err);
 			return r;
+		}
+	}
+	/* win95 port: see WideCharToMultiByte_new */
+	if ((kexGetVersion() & 0x8000ffff) == 0x80000004)
+	{
+		int idx = k95cp_find(CodePage);
+		if (idx >= 0 && !((dwFlags & MB_COMPOSITE) && IsValidCodePage(k95_real_cp(CodePage))))
+		{
+			unsigned err;
+			int r = k95cp_m2w(idx, CodePage, dwFlags, lpMultiByteStr, cchMultiByte,
+					(unsigned short*) lpWideCharStr, cchWideChar, &err);
+			if (r != -2)
+			{
+				if (err)
+					SetLastError(err);
+				return r;
+			}
 		}
 	}
 	return MultiByteToWideChar(CodePage, dwFlags, lpMultiByteStr, cchMultiByte,

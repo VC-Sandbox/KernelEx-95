@@ -56,6 +56,8 @@ typedef struct
 	void* hashlog;                                                            /* CryptDuplicateHash records */
 	struct { DWORD tid; HANDLE th; DWORD es; } stes[K95_MAX_STES];               /* SetThreadExecutionState */
 	HANDLE stes_keeper;                                                       /* its idle-reset thread */
+	DWORD* ecp_list;                                                          /* EnumSystemCodePagesA: the */
+	int ecp_n;                                                                /* system's list being collected */
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
