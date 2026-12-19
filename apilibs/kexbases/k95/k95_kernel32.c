@@ -900,18 +900,19 @@ K95API("KERNEL32", BOOL, CancelDeviceWakeupRequest, 4, (HANDLE hDevice))
 }
 
 /* ---- SetThreadExecutionState ----
- * 98 keeps an execution state per thread and returns the previous one; while a thread holds ES_DISPLAY_REQUIRED or
- * ES_SYSTEM_REQUIRED with ES_CONTINUOUS, the display does not go idle (no screen saver). Windows 95 has no such
+ * 98 keeps an execution state per thread and returns the previous one; while a thread holds ES_DISPLAY_REQUIRED
+ * with ES_CONTINUOUS, the display does not go idle (no screen saver). ES_SYSTEM_REQUIRED keeps only the system out
+ * of sleep: 98 SE starts the screen saver while a thread holds it (measured, k98stes sys/none: saver at 65 s in both
+ * with a 60 s timeout; k98stes hold: no saver in 150 s). Windows 95 has no such
  * state, and the old fallback returned ES_CONTINUOUS and did nothing (media players then got the screen saver).
  * Here, for programs KernelEx runs on 95, 98 SE's state as measured (verify/k98stes.c seq): per thread, kept only
  * by calls with ES_CONTINUOUS, which store their ES_SYSTEM_REQUIRED / ES_DISPLAY_REQUIRED bits (ES_USER_PRESENT and
  * unknown bits are dropped, nothing is refused - even FFFFFFFFh stores both); every call returns ES_CONTINUOUS | the
  * stored bits, so a thread that never set one, and every call after a one-shot, sees 80000000h-based values; the last
- * error is never changed. The display idle timer is reset at the call and, while
- * a live thread holds the state continuously, every 20 s by a helper thread of the process: re-setting the screen
+ * error is never changed. The display idle timer is reset at a call with ES_DISPLAY_REQUIRED and, while a live
+ * thread holds ES_DISPLAY_REQUIRED continuously, every 20 s by a helper thread of the process: re-setting the screen
  * saver's own "active" value (SPI_SETSCREENSAVEACTIVE with its current value, no ini write, no broadcast) restarts
- * USER's screen-saver countdown - reasoned, verify/k98stes.c measures SPI_GETSCREENSAVERRUNNING with a 60 s
- * timeout on both systems. Not done on 95: APM idle suspend (ES_SYSTEM_REQUIRED) and monitor power-down timers -
+ * USER's screen-saver countdown (measured on 95, k98stes hold: no saver in 150 s with a 60 s timeout). Not done on 95: APM idle suspend (ES_SYSTEM_REQUIRED) and monitor power-down timers -
  * 95's VPOWERD has no interface for a busy request from a program; see WIN95.md. ---- */
 #ifndef ES_USER_PRESENT
 #define ES_USER_PRESENT 0x00000004
@@ -925,7 +926,8 @@ static void stes_reset_idle(void)
 		SystemParametersInfoA(SPI_SETSCREENSAVEACTIVE, active, NULL, 0);
 }
 
-/* drops the entries of threads that ended; TRUE when a live thread still holds the display or the system */
+/* drops the entries of threads that ended; TRUE when a live thread still holds the display (ES_SYSTEM_REQUIRED
+ * alone does not hold the screen saver on 98 SE) */
 static BOOL stes_any_held(k95_proc* p)
 {
 	int i;
@@ -941,7 +943,7 @@ static BOOL stes_any_held(k95_proc* p)
 			p->stes[i].th = NULL;
 			continue;
 		}
-		if (p->stes[i].es & (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))
+		if (p->stes[i].es & ES_DISPLAY_REQUIRED)
 			held = TRUE;
 	}
 	return held;
@@ -1007,7 +1009,7 @@ K95API("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE
 			}
 			if (slot >= 0)
 				p->stes[slot].es = esFlags & K95_ES_HELD;
-			if (!p->stes_keeper)
+			if (!p->stes_keeper && (esFlags & ES_DISPLAY_REQUIRED))
 			{
 				DWORD id;
 				p->stes_keeper = CreateThread(NULL, 0, stes_keeper_proc, p, 0, &id);
@@ -1015,7 +1017,7 @@ K95API("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE
 		}
 	}
 	LeaveCriticalSection(&p->cs);
-	if (esFlags & (ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED))
+	if (esFlags & ES_DISPLAY_REQUIRED)
 		stes_reset_idle();
 	SetLastError(le);
 	return prev;

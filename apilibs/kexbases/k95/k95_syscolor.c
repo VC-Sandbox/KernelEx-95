@@ -49,6 +49,7 @@
 
 #define K95_SPI_FIRST_EFFECT 0x1000
 #define K95_SPI_LAST_EFFECT  0x100F
+#define K95_SPI_GETSAVERRUN  0x0072    /* SPI_GETSCREENSAVERRUNNING */
 #define K95_SPI_GETFGLOCK    0x2000
 #define K95_SPI_SETFGLOCK    0x2001
 #define K95_SPI_GETTRKTIME   0x2002
@@ -311,6 +312,19 @@ static BOOL put_dword(PVOID pv, DWORD v)
 	return TRUE;
 }
 
+/* a visible top-level window of the screen-saver library's class (SPI_GETSCREENSAVERRUNNING) */
+static BOOL saver_window(void)
+{
+	HWND w = NULL;
+	BOOL found = FALSE;
+	DWORD le = GetLastError();   /* the search is ours, not 98's: its last error must not reach the caller */
+	while (!found && (w = FindWindowExA(NULL, w, "WindowsScreenSaverClass", NULL)) != NULL)
+		if (IsWindowVisible(w))
+			found = TRUE;
+	SetLastError(le);
+	return found;
+}
+
 /* TRUE when the action is one Windows 98 added and this answered it (*ret is the result); FALSE: 95's own */
 extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni, BOOL* ret)
 {
@@ -352,6 +366,19 @@ extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni
 	}
 	switch (uiAction)
 	{
+	case K95_SPI_GETSAVERRUN:
+		/* 98 SE answers TRUE and 0 / 1 (measured, verify/k98stes.c none/sys: 0 until its saver window appears, 1
+		 * while it is up, sampled every 5 s); Windows 95's USER has no getter and fails. A running saver is told by
+		 * its window: the screen savers built on the system's screen-saver library (95's and 98's own) show a
+		 * top-level window of class "WindowsScreenSaverClass" while they run (measured on 95 and 98 by the same
+		 * probe: the class appears when the saver starts); the preview in Display properties is a child window
+		 * and is not found. Known difference: 98's answer is USER's own flag - with a saver window left over from
+		 * an earlier start, after SPI_SETSCREENSAVETIMEOUT/ACTIVE calls, 98 answered 0 until its idle countdown
+		 * ran out again (parity logs s98x, first hold/sys runs); here that window answers 1. A saver that
+		 * registers another class is not seen (0). A NULL pvParam is answered as the other 98 GETs (TRUE, nothing
+		 * written) - not measured for this action. */
+		*ret = put_dword(pvParam, saver_window() ? TRUE : FALSE);
+		return TRUE;
 	case K95_SPI_GETFGLOCK:
 		*ret = put_dword(pvParam, fg_lock_set ? fg_lock : dword_registry("ForegroundLockTimeout", 15000));
 		return TRUE;

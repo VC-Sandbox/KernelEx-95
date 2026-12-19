@@ -5,10 +5,19 @@
  *  kexbases records the WININIT.INI "DIRNUL=" lines that KernelEx programs wrote (apilibs/kexbases/k95/k95_dirnul.c)
  *  as values of HKLM\Software\KernelEx\Dirnul95. Windows 95's WININIT has deleted the files (NUL= lines) before
  *  Windows started but not the folders; Windows 98's WININIT removes them. Here, in MPREXE before the shell starts
- *  (MprStart), each recorded folder is removed with RemoveDirectoryA in the recorded order (an empty folder only -
- *  reasoned: WININIT removes a folder as DOS does; verify/k98dirn.c shows what 98 does with a folder that is not
- *  empty), then the records are deleted. A record whose line is in a WININIT.INI written during this start already is
- *  kept for the next start. Windows 98/ME: never called.
+ *  (MprStart), each recorded folder is removed in the recorded order as 98's WININIT does (measured, verify/k98dirn.c,
+ *  parity logs s98x/u95x):
+ *    - with everything in it: 98 removed a folder holding a file no line deleted (F, and F\f.txt with it) and a
+ *      parent listed before its subfolder (R, then R\SUB); here the files are deleted with DeleteFileA and the
+ *      subfolders the same way, depth first - a file DeleteFileA cannot delete (read-only) keeps its folders (98's
+ *      answer for read-only, hidden and system files inside is not measured);
+ *    - only by a DOS path: 98's WININIT runs in real mode without long names, and kept "Long Folder" written by its
+ *      long name while it removed "Long Folder2" written by its short name and "lc" written in lower case; here a
+ *      line that is not "X:\" followed by 8.3 names (DOS characters, no blank) is not removed;
+ *    - a missing folder is nothing (MISSING), an empty read-only folder is removed (RO).
+ *  Never removed (no 98 measurement, protection against a stray line): a drive root, and the Windows folder, the
+ *  system folder and any folder that holds them. Then the records are deleted. A record whose line is in a
+ *  WININIT.INI written during this start already is kept for the next start. Windows 98/ME: never called.
  */
 
 #include <windows.h>
@@ -64,6 +73,127 @@ static bool pending(const char* wininit, const char* folder)
 
 #define DIRNUL95_MAX 256
 
+/* one 8.3 name as real-mode DOS takes it: 1-8 characters, optionally '.' and 1-3 more, no blank or reserved one */
+static bool dos_name(const char* s, int n)
+{
+	int base = 0, ext = -1;
+	if (n <= 0 || (n == 1 && s[0] == '.') || (n == 2 && s[0] == '.' && s[1] == '.'))
+		return false;
+	for (int i = 0 ; i < n ; i++)
+	{
+		unsigned char c = (unsigned char) s[i];
+		if (c == '.')
+		{
+			if (ext >= 0 || !base)
+				return false;
+			ext = 0;
+			continue;
+		}
+		if (c <= ' ' || strchr("\"*+,/:;<=>?[\\]|", c))
+			return false;
+		if (ext >= 0)
+		{
+			if (++ext > 3)
+				return false;
+		}
+		else if (++base > 8)
+			return false;
+	}
+	return true;   /* "NAME." is NAME for DOS */
+}
+
+/* "X:\NAME\NAME..." with 8.3 names only, at least one below the root (a trailing '\' is allowed) */
+static bool dos_path(const char* p)
+{
+	if (!((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) || p[1] != ':' || p[2] != '\\' || !p[3])
+		return false;
+	for (p += 3 ; *p ; )
+	{
+		const char* e = p;
+		while (*e && *e != '\\')
+			e++;
+		if (!dos_name(p, (int) (e - p)))
+			return false;
+		p = *e ? e + 1 : e;
+	}
+	return true;
+}
+
+/* the folder is the Windows or system folder or holds one of them (compared by full and by short path) */
+static bool protected_folder(const char* f)
+{
+	char full[MAX_PATH], sh[MAX_PATH], w[MAX_PATH];
+	char* fp;
+	if (!GetFullPathName(f, MAX_PATH, full, &fp))
+		return true;
+	if (!GetShortPathName(full, sh, MAX_PATH))
+		lstrcpy(sh, full);
+	for (int i = 0 ; i < 2 ; i++)
+	{
+		UINT l = i ? GetSystemDirectory(w, MAX_PATH) : GetWindowsDirectory(w, MAX_PATH);
+		if (!l || l >= MAX_PATH)
+			return true;
+		char ws[MAX_PATH];
+		if (!GetShortPathName(w, ws, MAX_PATH))
+			lstrcpy(ws, w);
+		const char* cand[2] = { full, sh };
+		for (int j = 0 ; j < 2 ; j++)
+		{
+			int n = lstrlen(cand[j]);
+			while (n > 3 && cand[j][n - 1] == '\\')
+				n--;
+			if (n <= 3)
+				return true;   /* a drive root */
+			const char* wl[2] = { w, ws };
+			for (int k = 0 ; k < 2 ; k++)
+				if (lstrlen(wl[k]) >= n && !CompareString(LOCALE_SYSTEM_DEFAULT, NORM_IGNORECASE, wl[k], n, cand[j], n)
+						&& (!wl[k][n] || wl[k][n] == '\\'))
+					return true;
+		}
+	}
+	return false;
+}
+
+/* removes folder f with all it holds, depth first; false when something stays */
+static bool remove_tree(const char* f, int depth)
+{
+	char pat[MAX_PATH];
+	WIN32_FIND_DATA fd;
+	HANDLE h;
+	bool all = true;
+	int l = lstrlen(f);
+	if (depth > 64 || l + 3 >= MAX_PATH)
+		return false;
+	lstrcpy(pat, f);
+	if (pat[l - 1] != '\\')
+		pat[l++] = '\\';
+	lstrcpy(pat + l, "*");
+	h = FindFirstFile(pat, &fd);
+	if (h != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (!lstrcmp(fd.cFileName, ".") || !lstrcmp(fd.cFileName, ".."))
+				continue;
+			if (l + lstrlen(fd.cFileName) >= MAX_PATH)
+			{
+				all = false;
+				continue;
+			}
+			lstrcpy(pat + l, fd.cFileName);
+			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			{
+				if (!remove_tree(pat, depth + 1))
+					all = false;
+			}
+			else if (!DeleteFile(pat))
+				all = false;
+		} while (FindNextFile(h, &fd));
+		FindClose(h);
+	}
+	return all && RemoveDirectory(f);
+}
+
 void dirnul95_boot()
 {
 	HKEY k;
@@ -104,7 +234,10 @@ void dirnul95_boot()
 			kept++;
 			continue;
 		}
-		BOOL ok = RemoveDirectory(folder[i]);
+		DWORD a = GetFileAttributes(folder[i]);
+		bool ok = false;
+		if (a != (DWORD) -1 && (a & FILE_ATTRIBUTE_DIRECTORY) && dos_path(folder[i]) && !protected_folder(folder[i]))
+			ok = remove_tree(folder[i], 0);
 		DBGPRINTF(("dirnul95: %s %s (%d)\n", folder[i], ok ? "removed" : "kept", ok ? 0 : GetLastError()));
 		RegDeleteValue(k, folder[i]);
 	}

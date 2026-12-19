@@ -12,7 +12,9 @@
  *  Cases (in this order in WININIT.INI): E empty; F holding a file nobody deletes; G holding a file deleted by a NUL=
  *  line before it (NSIS's order); N\SUB then N (child first); R then R\SUB (parent first); RO a read-only empty
  *  folder; "Long Folder" by its long name; "Long Folder2" by its short name; MISSING (not there); lc written as
- *  "dirnul=" in lower case.
+ *  "dirnul=" in lower case. Added later (printed after the old lines, so earlier logs stay comparable): H holding a
+ *  read-only file; S holding a hidden + system file; T\A\B a nested tree with a file at the bottom, listed as T only;
+ *  "LongFolderX" (no blank) by its long name.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98dirn.exe k98dirn.c
  */
 #include <windows.h>
@@ -23,6 +25,10 @@
 
 static const char* const dirs[] = { ROOT, ROOT "\\E", ROOT "\\F", ROOT "\\G", ROOT "\\N", ROOT "\\N\\SUB", ROOT "\\R",
 	ROOT "\\R\\SUB", ROOT "\\RO", ROOT "\\Long Folder", ROOT "\\Long Folder2", ROOT "\\LC" };
+
+/* the later cases */
+static const char* const dirs2[] = { ROOT "\\H", ROOT "\\S", ROOT "\\T", ROOT "\\T\\A", ROOT "\\T\\A\\B",
+	ROOT "\\LongFolderX" };
 
 static void wininit(char* p)
 {
@@ -45,6 +51,13 @@ static int setup(void)
 	}
 	for (i = 0; i < (int) (sizeof(dirs) / sizeof(dirs[0])); i++)
 		CreateDirectoryA(dirs[i], NULL);
+	for (i = 0; i < (int) (sizeof(dirs2) / sizeof(dirs2[0])); i++)
+		CreateDirectoryA(dirs2[i], NULL);
+	f = fopen(ROOT "\\H\\h.txt", "w"); if (f) { fputs("read-only\n", f); fclose(f); }
+	f = fopen(ROOT "\\S\\s.txt", "w"); if (f) { fputs("hidden system\n", f); fclose(f); }
+	f = fopen(ROOT "\\T\\A\\B\\t.txt", "w"); if (f) { fputs("nested\n", f); fclose(f); }
+	SetFileAttributesA(ROOT "\\H\\h.txt", FILE_ATTRIBUTE_READONLY);
+	SetFileAttributesA(ROOT "\\S\\s.txt", FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
 	f = fopen(ROOT "\\F\\f.txt", "w"); if (f) { fputs("stays\n", f); fclose(f); }
 	f = fopen(ROOT "\\G\\g.txt", "w"); if (f) { fputs("deleted by NUL=\n", f); fclose(f); }
 	SetFileAttributesA(ROOT "\\RO", FILE_ATTRIBUTE_READONLY);
@@ -63,7 +76,11 @@ static int setup(void)
 		"DIRNUL=" ROOT "\\Long Folder\r\n"
 		"DIRNUL=%s\r\n"
 		"DIRNUL=" ROOT "\\MISSING\r\n"
-		"dirnul=c:\\k98dirn\\lc\r\n", shortname);
+		"dirnul=c:\\k98dirn\\lc\r\n"
+		"DIRNUL=" ROOT "\\H\r\n"
+		"DIRNUL=" ROOT "\\S\r\n"
+		"DIRNUL=" ROOT "\\T\r\n"
+		"DIRNUL=" ROOT "\\LongFolderX\r\n", shortname);
 	f = fopen(path, "wb");
 	if (!f)
 	{
@@ -94,6 +111,18 @@ static void report(void)
 		GetFileAttributesA(ROOT "\\G\\g.txt") == (DWORD) -1 ? "gone" : "exists");
 	wininit(path);
 	printf("[wininit] WININIT.INI %s\n", GetFileAttributesA(path) == (DWORD) -1 ? "gone" : "still there");
+	for (i = 0; i < (int) (sizeof(dirs2) / sizeof(dirs2[0])); i++)
+	{
+		DWORD a = GetFileAttributesA(dirs2[i]);
+		printf("[dir] %-28s %s", dirs2[i], a == (DWORD) -1 ? "gone" : "exists");
+		if (a != (DWORD) -1)
+			printf(" (attributes %02lx)", a);
+		printf("\n");
+	}
+	printf("[file] H\\h.txt %s, S\\s.txt %s, T\\A\\B\\t.txt %s\n",
+		GetFileAttributesA(ROOT "\\H\\h.txt") == (DWORD) -1 ? "gone" : "exists",
+		GetFileAttributesA(ROOT "\\S\\s.txt") == (DWORD) -1 ? "gone" : "exists",
+		GetFileAttributesA(ROOT "\\T\\A\\B\\t.txt") == (DWORD) -1 ? "gone" : "exists");
 	/* informational: KernelEx-95's records (none on 98, none once processed) */
 	if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\KernelEx\\Dirnul95", 0, KEY_READ, &k))
 	{
@@ -108,6 +137,13 @@ static void clean(void)
 {
 	int i;
 	SetFileAttributesA(ROOT "\\RO", FILE_ATTRIBUTE_NORMAL);
+	SetFileAttributesA(ROOT "\\H\\h.txt", FILE_ATTRIBUTE_NORMAL);
+	SetFileAttributesA(ROOT "\\S\\s.txt", FILE_ATTRIBUTE_NORMAL);
+	DeleteFileA(ROOT "\\H\\h.txt");
+	DeleteFileA(ROOT "\\S\\s.txt");
+	DeleteFileA(ROOT "\\T\\A\\B\\t.txt");
+	for (i = (int) (sizeof(dirs2) / sizeof(dirs2[0])) - 1; i >= 0; i--)
+		RemoveDirectoryA(dirs2[i]);
 	DeleteFileA(ROOT "\\F\\f.txt");
 	DeleteFileA(ROOT "\\G\\g.txt");
 	for (i = (int) (sizeof(dirs) / sizeof(dirs[0])) - 1; i >= 0; i--)

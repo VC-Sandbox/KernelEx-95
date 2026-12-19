@@ -13,8 +13,8 @@
  *      exists, and never for KernelEx's own folder, so an uninstaller of KernelEx itself leaves
  *      no key behind);
  *    - KernelEx.dll at the next start (core/dirnul95.cpp, in MPREXE before the shell starts and after WININIT has
- *      deleted the files) removes each recorded folder with RemoveDirectoryA, in the recorded order, and deletes the
- *      records.
+ *      deleted the files) removes each recorded folder as 98's WININIT does (with its contents, DOS 8.3 paths only),
+ *      in the recorded order, and deletes the records.
  *  The usual case costs one GetFileAttributesA per program start and end (no WININIT.INI). Limits: a line a Windows
  *  95 program writes while a KernelEx program runs is taken as the KernelEx program's; a program ended with
  *  TerminateProcess records nothing; KernelEx's own uninstaller is not helped (KernelEx is gone at the next start).
