@@ -64,6 +64,10 @@ k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
 k95_proc* k95_peek_proc(void);  /* NULL when this process has none yet (never creates it) */
 extern "C" void k95_ww_detach(void);   /* kexbases' DLL_PROCESS_DETACH: write-watch locks back (k95_kernel32.c) */
 
+/* WININIT.INI DIRNUL lines written by KernelEx programs (k95_dirnul.c): kexbases' process attach / detach */
+extern "C" void k95_dirnul_attach(void);
+extern "C" void k95_dirnul_detach(void);
+
 /* VirtualAlloc with MEM_WRITE_WATCH for Windows 95 (k95_kernel32.c); also used by VirtualAllocEx_new */
 extern "C" LPVOID WINAPI k95_VirtualAlloc(LPVOID, SIZE_T, DWORD, DWORD) __asm__("_k95_VirtualAlloc@16");
 extern "C" BOOL WINAPI k95_VirtualFree(LPVOID, SIZE_T, DWORD) __asm__("_k95_VirtualFree@12");

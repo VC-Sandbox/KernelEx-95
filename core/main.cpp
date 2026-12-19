@@ -168,9 +168,31 @@ static DWORD WINAPI clip_thread(LPVOID)
 	return 0;
 }
 
+void dirnul95_boot();   /* dirnul95.cpp */
+
+static DWORD WINAPI dirnul95_thread(LPVOID)
+{
+	dirnul95_boot();
+	return 0;
+}
+
 extern "C" _KEXCOREIMP
 DWORD WINAPI MprStart(LPVOID)
 {
+	static LONG started;
+	/* win95 port: folders KernelEx programs listed as DIRNUL= in WININIT.INI, once per start (dirnul95.cpp) */
+	if (is_win95 && !InterlockedExchange(&started, 1))
+	{
+		/* on a thread of its own: MPREXE gives this entry point a 4 KB stack (KernelEx.nsi); waited for, so the
+		 * folders are gone before the shell starts, as with Windows 98's WININIT */
+		DWORD tid;
+		HANDLE t = CreateThread(NULL, 0, dirnul95_thread, NULL, 0, &tid);
+		if (t)
+		{
+			WaitForSingleObject(t, 10000);
+			CloseHandle(t);
+		}
+	}
 	if (is_win95 && !clip_wnd)
 	{
 		DWORD tid;

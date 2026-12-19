@@ -22,9 +22,14 @@
 #include "common.h"
 #include "kexcoresdk.h"
 
+<<<<<<< HEAD
 /* win95 port: apilibs/kexbases/k95/k95_user32.c */
 extern "C" UINT k95_wheel_scroll_lines(void);
 extern "C" BOOL k95_set_wheel_scroll_lines(UINT lines, UINT fWinIni);
+=======
+/* win95 port: Windows 98's user interface effect settings (k95/k95_syscolor.c) */
+extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni, BOOL* ret);
+>>>>>>> par-patch
 
 /* MAKE_EXPORT SystemParametersInfoA_fix=SystemParametersInfoA */
 BOOL WINAPI SystemParametersInfoA_fix(
@@ -36,6 +41,8 @@ BOOL WINAPI SystemParametersInfoA_fix(
 {
 	BOOL ret;
 	
+	if ((kexGetVersion() & 0x8000ffff) == 0x80000004 && k95_spi(uiAction, uiParam, pvParam, fWinIni, &ret))
+		return ret;   /* win95 port: an action Windows 98 added (95 fails it) */
 	if (uiAction == SPI_GETHIGHCONTRAST && uiParam == 0)
 	{
 		uiParam = sizeof(HIGHCONTRAST);
