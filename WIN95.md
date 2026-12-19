@@ -371,7 +371,14 @@ DefaultChar '?', no lead bytes - 98's values for all 20), GetCPInfoExA names the
 EnumSystemCodePagesA lists them after the system's own entries (that order is reasoned; `verify/k98cpn.c` shows 98's).
 Windows 95's own conversions - its KERNEL32, USER32 and GDI, and every program KernelEx does not run - keep 95's
 tables (native programs rule), so text a KernelEx program hands to an ANSI function of Windows 95 itself is still
-converted by 95 there. `verify/k98cpt.c` prints every table and the edge cases on both systems; `verify/k98euro.c` the
+converted by 95 there. Which programs those are: DOS and 16-bit programs never; a 32-bit program made for
+Windows 95 does when KernelEx's extensions are enabled for it, which the setup's default ("Enable KernelEx extensions
+for all applications") does - such a program then sees 98's tables too, as it would on 98 SE. Open consequence
+(reasoned, not measured): only the program's own MultiByteToWideChar/WideCharToMultiByte calls use 98's tables;
+KernelEx's own conversions inside its W functions (common/common.h AtoW/WtoA, kexbases being a shared module) and
+Windows 95's own W functions (e.g. GDI's TextOutW) still use 95's. On a 95 machine without the euro update, text
+with 80h/8Eh/9Eh in code page 1252 can therefore change on a round trip between the two (for example a file name
+with Z caron read through FindFirstFileW and converted back by the program). `verify/k98cpt.c` prints every table and the edge cases on both systems; `verify/k98euro.c` the
 euro conversions, which fonts draw a euro glyph, and year-2000 dates. 28593/28594 (on the 95 machine, refused by
 98) are left as Windows 95 has them - a question for the maintainer whether KernelEx programs should see 98's
 refusal. The euro glyph itself is a font matter: Windows 95's 1996 ARIAL.TTF (65,412 bytes) has none (98's, 273,020

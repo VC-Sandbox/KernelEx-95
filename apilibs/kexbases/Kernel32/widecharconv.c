@@ -32,10 +32,10 @@
 #define WC_ERR_INVALID_CHARS 0x0080
 #endif
 
-/* CP_ACP / CP_OEMCP as the code page number */
+/* CP_ACP / CP_THREAD_ACP / CP_OEMCP as the code page number (as k95cp_find resolves them) */
 static UINT k95_real_cp(UINT cp)
 {
-	return cp == CP_ACP ? GetACP() : cp == CP_OEMCP ? GetOEMCP() : cp;
+	return (cp == CP_ACP || cp == CP_THREAD_ACP) ? GetACP() : cp == CP_OEMCP ? GetOEMCP() : cp;
 }
 
 /* MAKE_EXPORT WideCharToMultiByte_new=WideCharToMultiByte */

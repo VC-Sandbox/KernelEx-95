@@ -45,7 +45,7 @@
   Var WARNING_TEXT
   Var SSEBUTTON
   Var StartMenuFolder
-  Var UPD95_LIST
+  Var UPD95_FILE
   Var UPD95_COUNT
 
 ;--------------------------------
@@ -175,6 +175,13 @@ FunctionEnd
 ;nothing; it lists what is missing, in install order, on a setup page and in $INSTDIR\UPDATES95.TXT (silent setup:
 ;only the file and the details log). Each line: file and minimum version -> the Microsoft package.
 
+;K95_ADD text: one missing update. The list goes to a file line by line ($PLUGINSDIR\upd95.txt): with nearly
+;everything missing (a plain Windows 95) it is longer than an NSIS variable can hold (NSIS_MAX_STRLEN 1024)
+!macro K95_ADD TEXT
+  FileWrite $UPD95_FILE "- ${TEXT}$\r$\n"
+  IntOp $UPD95_COUNT $UPD95_COUNT + 1
+!macroend
+
 ;K95_NEEDFILE file major minor build text: listed when the file has no version resource or an older one
 !macro K95_NEEDFILE FILE MAJ MIN BLD TEXT
   ClearErrors
@@ -198,8 +205,7 @@ FunctionEnd
     ${EndIf}
   ${EndIf}
   ${If} $R5 == 1
-    StrCpy $UPD95_LIST "$UPD95_LIST- ${TEXT}$\r$\n"
-    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+    !insertmacro K95_ADD "${TEXT}"
   ${EndIf}
 !macroend
 
@@ -210,8 +216,10 @@ Function K95CheckUpdates
   Push $R3
   Push $R4
   Push $R5
-  StrCpy $UPD95_LIST ""
   StrCpy $UPD95_COUNT 0
+  InitPluginsDir
+  ClearErrors
+  FileOpen $UPD95_FILE "$PLUGINSDIR\upd95.txt" w
   ;1. DCOM: COM/OLE for 32-bit programs (needed by everything below)
   !insertmacro K95_NEEDFILE "$SYSDIR\ole32.dll" 4 71 3328 "DCOM95 1.3 (dcom95.exe) - OLE32.DLL 4.71.3328"
   ;2. Windows Sockets 2 (OSR2 lacks WS2_32.DLL)
@@ -242,8 +250,7 @@ Function K95CheckUpdates
     ${EndIf}
   ${EndIf}
   ${If} $R5 == 1
-    StrCpy $UPD95_LIST "$UPD95_LIST- DirectX 8.0a (the last DirectX for Windows 95) - this system: $R0$\r$\n"
-    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+    !insertmacro K95_ADD "DirectX 8.0a (the last DirectX for Windows 95) - this system: $R0"
   ${EndIf}
   ;components Windows 98 SE has that the set above does not bring (versions: Windows 98 SE's own)
   !insertmacro K95_NEEDFILE "$SYSDIR\tapi32.dll" 4 10 0 "TAPI 2.1 for Windows 95 (tapi2195.exe) - TAPI32.DLL 2.1"
@@ -252,8 +259,7 @@ Function K95CheckUpdates
   ;fonts and national language data from the Windows 95 CD and the euro update (KernelEx converts the code pages
   ;itself for the programs it runs; the fonts are Microsoft's)
   ${IfNot} ${FileExists} "$SYSDIR\CP_1251.NLS"
-    StrCpy $UPD95_LIST "$UPD95_LIST- Multilanguage Support from the Windows 95 CD (Control Panel, Add/Remove Programs, Windows Setup) - Central European, Cyrillic and Greek fonts$\r$\n"
-    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+    !insertmacro K95_ADD "Multilanguage Support from the Windows 95 CD (Control Panel, Add/Remove Programs, Windows Setup) - Central European, Cyrillic and Greek fonts"
   ${EndIf}
   ;95's own ARIAL.TTF (65,412 bytes, 1996) has no euro sign; the euro-enabled one (as on 98 SE: 273,020) is larger
   StrCpy $R5 0
@@ -267,23 +273,20 @@ Function K95CheckUpdates
     ${EndIf}
   ${EndIf}
   ${If} $R5 == 1
-    StrCpy $UPD95_LIST "$UPD95_LIST- Microsoft's euro currency update for Windows 95 - fonts with the euro sign (ARIAL.TTF has none)$\r$\n"
-    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+    !insertmacro K95_ADD "Microsoft's euro currency update for Windows 95 - fonts with the euro sign (ARIAL.TTF has none)"
   ${EndIf}
   ;Tahoma and Verdana: Windows 98 SE has both, Windows 95 has neither (also not with the updates above). KernelEx
   ;must not add or substitute fonts (a font is visible to every program on Windows 95); Microsoft gave both away
   ${IfNot} ${FileExists} "$FONTS\TAHOMA.TTF"
-    StrCpy $UPD95_LIST "$UPD95_LIST- Tahoma font (Microsoft; Windows 98 SE has it, Windows 95 and its updates do not)$\r$\n"
-    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+    !insertmacro K95_ADD "Tahoma font (Microsoft; Windows 98 SE has it, Windows 95 and its updates do not)"
   ${EndIf}
   ${IfNot} ${FileExists} "$FONTS\VERDANA.TTF"
-    StrCpy $UPD95_LIST "$UPD95_LIST- Verdana font (Microsoft's Core fonts for the Web: verdan32.exe)$\r$\n"
-    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+    !insertmacro K95_ADD "Verdana font (Microsoft's Core fonts for the Web: verdan32.exe)"
   ${EndIf}
   ${IfNot} ${FileExists} "$SYSDIR\unicows.dll"
-    StrCpy $UPD95_LIST "$UPD95_LIST- Microsoft Layer for Unicode (unicows.exe) - UNICOWS.DLL$\r$\n"
-    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+    !insertmacro K95_ADD "Microsoft Layer for Unicode (unicows.exe) - UNICOWS.DLL"
   ${EndIf}
+  FileClose $UPD95_FILE
   Pop $R5
   Pop $R4
   Pop $R3
@@ -295,20 +298,44 @@ FunctionEnd
 ;the list as a file (also in silent mode) and in the details log
 Function K95LogUpdates
   Push $R0
+  Push $R1
+  Push $R2
   Call K95CheckUpdates
   ClearErrors
   FileOpen $R0 "$INSTDIR\UPDATES95.TXT" w
-  ${IfNot} ${Errors}
+  ${If} ${Errors}
+    StrCpy $R0 ""
+  ${Else}
     FileWrite $R0 "KernelEx ${VERSION} on Windows 95: Microsoft updates for Windows 95 that this computer lacks$\r$\n"
     FileWrite $R0 "(install them in this order; KernelEx works without them, programs that need them do not):$\r$\n$\r$\n"
     ${If} $UPD95_COUNT == 0
       FileWrite $R0 "none - every checked update is installed.$\r$\n"
-    ${Else}
-      FileWrite $R0 $UPD95_LIST
     ${EndIf}
-    FileClose $R0
   ${EndIf}
   DetailPrint "Microsoft updates for Windows 95 missing: $UPD95_COUNT (list: $INSTDIR\UPDATES95.TXT)"
+  ;each line into the file and the details log (silent setup too)
+  ClearErrors
+  FileOpen $R1 "$PLUGINSDIR\upd95.txt" r
+  ${IfNot} ${Errors}
+    ${Do}
+      ClearErrors
+      FileRead $R1 $R2
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      ${If} $R0 != ""
+        FileWrite $R0 $R2
+      ${EndIf}
+      StrCpy $R2 $R2 -2
+      DetailPrint "  $R2"
+    ${Loop}
+    FileClose $R1
+  ${EndIf}
+  ${If} $R0 != ""
+    FileClose $R0
+  ${EndIf}
+  Pop $R2
+  Pop $R1
   Pop $R0
 FunctionEnd
 
@@ -323,10 +350,27 @@ Function PageUpdates95
   nsDialogs::Create /NOUNLOAD 1018
   Pop $0
   !insertmacro MUI_HEADER_TEXT "Microsoft updates for Windows 95" "Updates this computer lacks for what Windows 98 SE can do."
-  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 36 "Some of what Windows 98 SE has comes from Microsoft's own free updates for Windows 95, which KernelEx does not include. These are missing here; install them in this order (KernelEx works without them, but programs that need them will not). The list is also in $INSTDIR\UPDATES95.TXT."
+  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 52 "Some of what Windows 98 SE has comes from Microsoft's own free updates for Windows 95, which KernelEx does not include. These are missing here; install them in this order (KernelEx works without them, but programs that need them will not). The list is also in $INSTDIR\UPDATES95.TXT."
   Pop $R0
-  nsDialogs::CreateItem /NOUNLOAD EDIT ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_READONLY}|${ES_AUTOVSCROLL} ${WS_EX_CLIENTEDGE} 0 40 100% -40 $UPD95_LIST
+  nsDialogs::CreateItem /NOUNLOAD EDIT ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_AUTOVSCROLL} ${WS_EX_CLIENTEDGE} 0 56 100% -56 ""
   Pop $R0
+  ;the list line by line (EM_REPLACESEL appends at the caret), then read-only
+  ClearErrors
+  FileOpen $R1 "$PLUGINSDIR\upd95.txt" r
+  ${IfNot} ${Errors}
+    ${Do}
+      ClearErrors
+      FileRead $R1 $R2
+      ${If} ${Errors}
+        ${ExitDo}
+      ${EndIf}
+      SendMessage $R0 ${EM_REPLACESEL} 0 "STR:$R2"
+    ${Loop}
+    FileClose $R1
+  ${EndIf}
+  SendMessage $R0 ${EM_SETREADONLY} 1 0
+  SendMessage $R0 ${EM_SETSEL} 0 0
+  SendMessage $R0 ${EM_SCROLLCARET} 0 0
   nsDialogs::Show
 FunctionEnd
 
