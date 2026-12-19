@@ -930,8 +930,8 @@ asks for "Windows version 4.1 or later": in KernelEx's Windows 98 mode it instal
 needs DirectX 9 (its ffdshow.ax imports d3d9.dll): on plain 95 with DirectX 8.0a the setup asks about the old DirectX,
 then cannot register ffdshow.ax (RegSvr32 exit code 3) and stops in silent mode; with DirectX 9.0c installed as below
 it installs in its Windows XP mode as on 98, and its Codec Tweak Tool and Media Player Classic HC open. Real Alternative
-2.0.1's setup stopped at a typed default registry value, which is now emulated (above; not yet retested with that
-setup).
+2.0.1's setup stopped at a typed default registry value, which is now emulated (above); in the final program list it
+installs on 95 as on 98 SE, and its "RealMedia Settings" window opens in the Windows 2000 mode on both.
 The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2 against Windows 98 SE, 123 runs:
 82 identical) leaves these differences besides the ones above, each traced to its cause:
 - Windows Installer, which plain 95 lacks: Acrobat Reader 7.0.9 (its package carries only the NT installer
