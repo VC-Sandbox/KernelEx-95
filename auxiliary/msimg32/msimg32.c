@@ -61,6 +61,40 @@ static BOOL dc_bitmap(HDC dc, BITMAP* bm)
 	return GetObject(h, sizeof(*bm), bm) == (int) sizeof(BITMAP);
 }
 
+/* win95 port: Windows 95 (KernelEx-95); 98/ME with KernelEx keep 4.5.2's code */
+static BOOL is_w95(void)
+{
+	return (kexGetVersion() & 0x8000ffff) == 0x80000004;
+}
+
+/* win95 port: the first AlphaBlend, TransparentBlt or GradientFill of a process leaves last error 0 on 98 SE before
+ * its checks set one (measured with verify/k98img.c, 98 SE's own MSIMG32, every case in a child process: each
+ * child's first call - AlphaBlend SCA 128 of every depth and every 8-bit AlphaBlend, which runs alone, the first
+ * GradientFill of a child (RECT_H, NULL vertices, NULL meshes, TRIANGLE partly outside) and the first TransparentBlt
+ * (NULL source DC after the fault) - shows 0 where the same call later in a child leaves 57005; checks that set an
+ * error (87, 6) still do). One flag for the three functions: whether 98's is per process or per function is not
+ * measured yet ([first] in verify/k98img.c). This DLL's data is per process (private base address). */
+static LONG first_done;
+
+static void first_call(void)
+{
+	if ( !InterlockedExchange(&first_done, 1) )
+		SetLastError(0);
+}
+
+/* win95 port: the bits per pixel of the DIB section selected into dc (a memory DC), else 0 */
+static int dc_dib_bpp(HDC dc)
+{
+	HGDIOBJ h;
+	DIBSECTION ds;
+	if ( GetObjectType(dc) != OBJ_MEMDC || (h = GetCurrentObject(dc, OBJ_BITMAP)) == NULL )
+		return 0;
+	ZeroMemory(&ds, sizeof(ds));
+	if ( GetObject(h, sizeof(ds), &ds) != (int) sizeof(ds) || !ds.dsBm.bmBits )
+		return 0;
+	return ds.dsBmih.biBitCount;
+}
+
 /* win95 port: the checks Windows 98 SE's AlphaBlend makes, as measured with verify/k98img.c on 98 SE (its own
  * MSIMG32, KernelEx disabled): -1 = go on and draw, else the answer (last error set as 98 sets it).
  *  - NULL destination DC: FALSE, ERROR_INVALID_HANDLE; NULL source DC: FALSE, last error unchanged;
@@ -129,18 +163,36 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	HBITMAP srcBM, dstBM, dcBM;
 	HDC srcDC, dstDC;
 	RGBQUAD *srcPixel, *dstPixel;	
-	BOOL w95 = (kexGetVersion() & 0x8000ffff) == 0x80000004;
+	BOOL w95 = is_w95();
 	unsigned int rnd = 0;
+	int clipped_answer = 0;
 	INITBITMAPINFO(bmi,nWidthDest,nHeightDest);
 
 	if ( w95 )
 	{
 		/* win95 port: Windows 98 SE's own MSIMG32 answers (verify/k98img.c, 98 SE log against the 95 log) */
-		int r = alpha98_check(hdcDest, nXOriginDest, nYOriginDest, nWidthDest, nHeightDest, hdcSrc, nXOriginSrc,
+		int r;
+		HRGN clip;
+		first_call();
+		r = alpha98_check(hdcDest, nXOriginDest, nYOriginDest, nWidthDest, nHeightDest, hdcSrc, nXOriginSrc,
 			nYOriginSrc, nWidthSrc, nHeightSrc, blendFunction);
 		if ( r >= 0 )
 			return r;
 		rnd = 127;    /* 98 rounds: (s * a + d * (255 - a) + 127) / 255 */
+		/* a destination with a clip region: 98 SE answers 24 for the 32x24 blend into a 32-, 24- and 16-bit DIB
+		 * section clipped to 10,10-30,20 (two runs, the same answer; 1 into an 8-bit one, as without a clip
+		 * region). 24 is the height of both rectangles there; the destination's is taken here (reasoned: a blend
+		 * written back row by row through the clip), [alpha2] in verify/k98img.c measures which one it is and
+		 * a clip region that clips nothing. Only the measured shape is copied: an unstretched blend with a constant
+		 * alpha below 255 (SCA 128 measured). */
+		if ( nWidthDest == nWidthSrc && nHeightDest == nHeightSrc && !(blendFunction.AlphaFormat & AC_SRC_ALPHA)
+			&& blendFunction.SourceConstantAlpha != 0xFF && dc_dib_bpp(hdcDest) >= 16
+			&& (clip = CreateRectRgn(0, 0, 0, 0)) != NULL )
+		{
+			if ( GetClipRgn(hdcDest, clip) == 1 )
+				clipped_answer = nHeightDest;
+			DeleteObject(clip);
+		}
 	}
 	if ( !hdcDest || !hdcSrc || blendFunction.BlendOp != AC_SRC_OVER 
 		|| nWidthDest < 0 || nHeightDest < 0 || nWidthSrc < 0 || nHeightSrc < 0)
@@ -218,7 +270,7 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	DeleteObject(srcBM);
 	DeleteObject(dstBM);
 
-	return TRUE;
+	return clipped_answer ? clipped_answer : TRUE;
 }
 
 /******************************************************************************
@@ -230,8 +282,40 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
                           void * grad_array, ULONG ngrad, ULONG mode )
 {
   unsigned int i;
+  BOOL w95 = is_w95();
 
-  if ( !hdc || !vert_array || ! grad_array )
+  if ( w95 )
+    {
+      /* win95 port: Windows 98 SE's own MSIMG32 answers (verify/k98img.c [gradient], two runs, the same answers):
+       *  - a NULL DC: FALSE, last error unchanged;
+       *  - NULL meshes: TRUE, nothing drawn; NULL vertices: TRUE (98 then draws from what it reads at address 0 -
+       *    not copied: nothing is drawn here);
+       *  - a mesh whose vertex index is not below nvert ("no vertices": nvert 0, RECT_H 0-1): 98 answers TRUE and
+       *    draws nothing; here such a mesh is skipped (one index out of range among good ones is not measured yet:
+       *    [gradient2]);
+       *  - a triangle of zero area ("TRIANGLE degenerate (a line)", the only mesh): FALSE, last error unchanged,
+       *    nothing drawn; here checked for every triangle before anything is drawn ([gradient2] measures a
+       *    degenerate one next to a good one). */
+      first_call();
+      if ( !hdc )
+        return FALSE;
+      if ( !vert_array || !grad_array )
+        return TRUE;
+      if ( mode == GRADIENT_FILL_TRIANGLE )
+        for (i = 0; i < ngrad; i++)
+          {
+            GRADIENT_TRIANGLE *tri = ((GRADIENT_TRIANGLE *)grad_array) + i;
+            TRIVERTEX *v1, *v2, *v3;
+            if ( tri->Vertex1 >= nvert || tri->Vertex2 >= nvert || tri->Vertex3 >= nvert )
+              continue;
+            v1 = vert_array + tri->Vertex1;
+            v2 = vert_array + tri->Vertex2;
+            v3 = vert_array + tri->Vertex3;
+            if ( (LONGLONG) (v2->x - v1->x) * (v3->y - v1->y) == (LONGLONG) (v3->x - v1->x) * (v2->y - v1->y) )
+              return FALSE;
+          }
+    }
+  else if ( !hdc || !vert_array || ! grad_array )
     {
       SetLastError(ERROR_INVALID_PARAMETER);
       return FALSE;
@@ -243,11 +327,14 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
       for(i = 0; i < ngrad; i++) 
         {
           GRADIENT_RECT *rect = ((GRADIENT_RECT *)grad_array) + i;
-          TRIVERTEX *v1 = vert_array + rect->UpperLeft;
-          TRIVERTEX *v2 = vert_array + rect->LowerRight;
-          int y1 = v1->y < v2->y ? v1->y : v2->y;
-          int y2 = v2->y > v1->y ? v2->y : v1->y;
-          int x, dx;
+          TRIVERTEX *v1, *v2;
+          int y1, y2, x, dx;
+          if ( w95 && (rect->UpperLeft >= nvert || rect->LowerRight >= nvert) )
+            continue;                     /* win95 port: 98 draws nothing for it (above) */
+          v1 = vert_array + rect->UpperLeft;
+          v2 = vert_array + rect->LowerRight;
+          y1 = v1->y < v2->y ? v1->y : v2->y;
+          y2 = v2->y > v1->y ? v2->y : v1->y;
           if (v1->x > v2->x)
             {
               TRIVERTEX *t = v2;
@@ -278,11 +365,14 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
       for(i = 0; i < ngrad; i++) 
         {
           GRADIENT_RECT *rect = ((GRADIENT_RECT *)grad_array) + i;
-          TRIVERTEX *v1 = vert_array + rect->UpperLeft;
-          TRIVERTEX *v2 = vert_array + rect->LowerRight;
-          int x1 = v1->x < v2->x ? v1->x : v2->x;
-          int x2 = v2->x > v1->x ? v2->x : v1->x;
-          int y, dy;
+          TRIVERTEX *v1, *v2;
+          int x1, x2, y, dy;
+          if ( w95 && (rect->UpperLeft >= nvert || rect->LowerRight >= nvert) )
+            continue;                     /* win95 port: 98 draws nothing for it (above) */
+          v1 = vert_array + rect->UpperLeft;
+          v2 = vert_array + rect->LowerRight;
+          x1 = v1->x < v2->x ? v1->x : v2->x;
+          x2 = v2->x > v1->x ? v2->x : v1->x;
           if (v1->y > v2->y)
             {
               TRIVERTEX *t = v2;
@@ -313,10 +403,13 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
       for (i = 0; i < ngrad; i++)  
         {
           GRADIENT_TRIANGLE *tri = ((GRADIENT_TRIANGLE *)grad_array) + i;
-          TRIVERTEX *v1 = vert_array + tri->Vertex1;
-          TRIVERTEX *v2 = vert_array + tri->Vertex2;
-          TRIVERTEX *v3 = vert_array + tri->Vertex3;
+          TRIVERTEX *v1, *v2, *v3;
           int y, dy;
+          if ( w95 && (tri->Vertex1 >= nvert || tri->Vertex2 >= nvert || tri->Vertex3 >= nvert) )
+            continue;                     /* win95 port: 98 draws nothing for it (above) */
+          v1 = vert_array + tri->Vertex1;
+          v2 = vert_array + tri->Vertex2;
+          v3 = vert_array + tri->Vertex3;
           
           if (v1->y > v2->y)
             { TRIVERTEX *t = v1; v1 = v2; v2 = t; }
@@ -392,7 +485,27 @@ BOOL WINAPI TransparentBlt_NEW( HDC hdcDest, int xDest, int yDest, int widthDest
 	COLORREF oldBackground;
 	COLORREF oldForeground;
 	int oldStretchMode;
+	BOOL w95 = is_w95();
 
+	if ( w95 )
+	{
+		/* win95 port: Windows 98 SE's own MSIMG32 answers (verify/k98img.c [transparent], two runs, the same
+		 * answers): a NULL destination DC FALSE, ERROR_INVALID_HANDLE; a NULL source DC FALSE, last error unchanged;
+		 * a zero destination height FALSE, last error unchanged; a source rectangle past the right edge of the
+		 * source bitmap FALSE, last error unchanged. Zero widths, a source past the bottom or with a negative
+		 * origin are not measured yet ([transparent2]): as before. */
+		BITMAP bm;
+		first_call();
+		if ( !hdcDest )
+		{
+			SetLastError(ERROR_INVALID_HANDLE);
+			return FALSE;
+		}
+		if ( !hdcSrc || !heightDest )
+			return FALSE;
+		if ( dc_bitmap(hdcSrc, &bm) && xSrc >= 0 && widthSrc >= 0 && xSrc + widthSrc > bm.bmWidth )
+			return FALSE;
+	}
 	if ( !hdcDest || !hdcSrc )
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
@@ -434,6 +547,13 @@ BOOL WINAPI TransparentBlt_NEW( HDC hdcDest, int xDest, int yDest, int widthDest
 	if(!BitBlt(hdcDest, xDest, yDest, widthDest, heightDest, hdcWork, 0, 0, SRCPAINT)) goto error;
 
 	ret = TRUE;
+	/* win95 port: 98 SE leaves last error 87 after every TransparentBlt it draws from a 32-bit DIB section (same size,
+	 * stretched, shrunk, under MM_ANISOTROPIC, any transparent colour; into 32-, 24-, 16- and 8-bit DIB sections),
+	 * and leaves it unchanged after one from an 8-bit or a monochrome DIB section (measured, [transparent]). The
+	 * shrink into a 16-bit DIB section faults inside 98's MSIMG32 (reading past a buffer): not copied, it is drawn
+	 * and answered as the other shrinks (TRUE, 87). 24- and 16-bit sources are not measured yet ([transparent2]). */
+	if ( w95 && dc_dib_bpp(hdcSrc) == 32 )
+		SetLastError(ERROR_INVALID_PARAMETER);
 error:
 	SetStretchBltMode(hdcSrc, oldStretchMode);
 	SetBkColor(hdcDest, oldBackground);

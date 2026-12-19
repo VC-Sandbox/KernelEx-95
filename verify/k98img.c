@@ -19,6 +19,12 @@
  *  with 00, CC and 5A: different answers or sums there mean the DLL reads stack memory it did not write (98 SE's 1:1
  *  blends gave different sums in two runs of the same EXE, and the same first case ran in one build and died in
  *  another, where the case code is the same and AlphaBlend runs deeper on the stack).
+ *  Added later, after [stack] so the old lines keep their places: [alpha2] (AlphaBlend's answer with a clipped
+ *  destination: 98 SE answers 24 for the clipped 32x24 blend - rows of what, destination or source?), [transparent2]
+ *  (TransparentBlt checks [transparent] did not try, and the last error of a success from 24-, 16- and 8-bit
+ *  sources: 98 leaves 87 after a success from a 32-bit source), [gradient2] (vertex indices out of range, a degenerate
+ *  triangle next to a good one) and [first] (98 leaves last error 0 after a process's first call: once per process
+ *  or once per function?).
  *  Usage: k98img [log]      (default C:\K98IMG.LOG)
  *         (child: k98img log section depth first end - section a/t/g/s, cases first..end-1 of that depth)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98img.exe k98img.c
@@ -349,6 +355,189 @@ static void stack_case(unsigned t, unsigned c)
 	alpha_one(t, 0, g_stack_cases[c], g_stack_fill[c]);
 }
 
+/********************************* [img2] (added later) *********************************/
+
+/* AlphaBlend's answer with a clipped destination (98: 24 for the 32x24 blend into 32/24/16-bit DIBs, 1 into 8-bit):
+ * which number is it? The first case only takes the child's first-call side effect (98 leaves last error 0 there). */
+static const char* const g_alpha2_cases[] = { "first call: zero width", "clipped, stretch 32x24 to 64x48",
+	"clipped, shrink 32x24 to 16x12", "clip region that clips nothing", "clipped, destination at 0,0",
+	"clipped, nothing visible", "clipped, per-pixel SCA 255" };
+
+static void alpha2_case(unsigned t, unsigned c)
+{
+	dib d, s;
+	BLENDFUNCTION bf;
+	BOOL r;
+	int xd = 8, yd = 6, wd = SW, hd = SH;
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-34s -> no target DIB section\n", g_bpps[t], g_alpha2_cases[c]);
+		dib_free(&d);
+		return;
+	}
+	dib_new(&s, SW, SH, 32);
+	background(&d);
+	source32(&s);
+	bf.BlendOp = AC_SRC_OVER;
+	bf.BlendFlags = 0;
+	bf.SourceConstantAlpha = 128;
+	bf.AlphaFormat = 0;
+	switch (c)
+	{
+	case 0: wd = 0; break;
+	case 1: xd = 0; yd = 0; wd = DW; hd = DH; IntersectClipRect(d.dc, 10, 10, 30, 20); break;
+	case 2: wd = 16; hd = 12; IntersectClipRect(d.dc, 10, 10, 30, 14); break;
+	case 3: IntersectClipRect(d.dc, 0, 0, DW, DH); break;
+	case 4: xd = 0; yd = 0; IntersectClipRect(d.dc, 10, 10, 30, 20); break;
+	case 5: IntersectClipRect(d.dc, 50, 40, 60, 46); break;
+	case 6: bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA; IntersectClipRect(d.dc, 10, 10, 30, 20); break;
+	}
+	PRE();
+	r = AlphaBlend(d.dc, xd, yd, wd, hd, s.dc, 0, 0, SW, SH, bf);
+	LOG("  dib%-2d %-34s -> %d (%lu) sum %08lx\n", g_bpps[t], g_alpha2_cases[c], r, LE(), sum(&d));
+	dib_free(&s);
+	dib_free(&d);
+}
+
+/* TransparentBlt: the checks and the last error of a success, for sources and rectangles [transparent] did not try */
+static const char* const g_trans2_cases[] = { "first call: zero height", "zero width", "zero source width",
+	"source past the bottom", "source origin negative", "24-bit source", "16-bit source", "32-bit source again",
+	"8-bit source, stretch x2" };
+
+static void trans2_case(unsigned t, unsigned c)
+{
+	dib d, s;
+	BOOL r;
+	int xd = 8, yd = 6, wd = SW, hd = SH, xs = 0, ys = 0, ws = SW, hs = SH;
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-38s -> no target DIB section\n", g_bpps[t], g_trans2_cases[c]);
+		dib_free(&d);
+		return;
+	}
+	dib_new(&s, SW, SH, c == 5 ? 24 : c == 6 ? 16 : c == 8 ? 8 : 32);
+	background(&d);
+	source_any(&s);
+	switch (c)
+	{
+	case 0: hd = 0; break;
+	case 1: wd = 0; break;
+	case 2: ws = 0; break;
+	case 3: ys = 4; break;
+	case 4: xs = -2; ys = -1; break;
+	case 8: xd = 0; yd = 0; wd = DW; hd = DH; break;
+	}
+	PRE();
+	r = TransparentBlt(d.dc, xd, yd, wd, hd, s.dc, xs, ys, ws, hs, RGB(255, 0, 255));
+	LOG("  dib%-2d %-38s -> %d (%lu) sum %08lx\n", g_bpps[t], g_trans2_cases[c], r, LE(), sum(&d));
+	dib_free(&s);
+	dib_free(&d);
+}
+
+/* GradientFill: vertex indices out of range, a degenerate triangle after a good one */
+static const char* const g_grad2_cases[] = { "first call: mode 3", "RECT_H one index out of range",
+	"two RECT_H, the second out of range", "two TRIANGLEs, the second degenerate",
+	"two TRIANGLEs, the first degenerate", "TRIANGLE one index out of range" };
+
+static void grad2_case(unsigned t, unsigned c)
+{
+	dib d;
+	BOOL r;
+	TRIVERTEX v[6];
+	GRADIENT_RECT gr[2] = { { 0, 1 }, { 2, 3 } };
+	GRADIENT_TRIANGLE gt[2] = { { 0, 1, 2 }, { 3, 4, 5 } };
+	void* mesh = gr;
+	ULONG nv = 4, nm = 1, mode = GRADIENT_FILL_RECT_H;
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-36s -> no target DIB section\n", g_bpps[t], g_grad2_cases[c]);
+		dib_free(&d);
+		return;
+	}
+	background(&d);
+	ZeroMemory(v, sizeof(v));
+	v[0].x = 4; v[0].y = 3; v[0].Red = 0xff00; v[0].Green = 0x2000;
+	v[1].x = 60; v[1].y = 40; v[1].Green = 0xc000; v[1].Blue = 0xff00;
+	v[2].x = 10; v[2].y = 44; v[2].Red = 0x8000; v[2].Green = 0x8000; v[2].Blue = 0x1000;
+	v[3].x = 50; v[3].y = 20; v[3].Red = 0x4000; v[3].Green = 0xff00; v[3].Blue = 0x4000;
+	v[4].x = 30; v[4].y = 25; v[4].Red = 0x2000; v[4].Blue = 0xff00;
+	v[5].x = 10; v[5].y = 10; v[5].Green = 0x8000;
+	switch (c)
+	{
+	case 0: mode = 3; break;
+	case 1: gr[0].LowerRight = 7; break;
+	case 2: nm = 2; gr[1].LowerRight = 9; break;
+	case 3: case 4:
+		/* the degenerate one: 4,2 - 60,40 - 32,21 (on one line, as [gradient]'s "TRIANGLE degenerate") */
+		mode = GRADIENT_FILL_TRIANGLE; mesh = gt; nv = 6; nm = 2;
+		v[c == 3 ? 3 : 0].x = 4; v[c == 3 ? 3 : 0].y = 2;
+		v[c == 3 ? 4 : 1].x = 60; v[c == 3 ? 4 : 1].y = 40;
+		v[c == 3 ? 5 : 2].x = 32; v[c == 3 ? 5 : 2].y = 21;
+		if (c == 4)
+		{
+			v[3].x = 50; v[3].y = 5; v[4].x = 62; v[4].y = 45; v[5].x = 20; v[5].y = 40;
+		}
+		break;
+	case 5: mode = GRADIENT_FILL_TRIANGLE; mesh = gt; nv = 3; gt[0].Vertex3 = 6; break;
+	}
+	PRE();
+	r = GradientFill(d.dc, v, nv, mesh, nm, mode);
+	LOG("  dib%-2d %-36s -> %d (%lu) sum %08lx\n", g_bpps[t], g_grad2_cases[c], r, LE(), sum(&d));
+	dib_free(&d);
+}
+
+/* the first-call side effect (98: the first AlphaBlend / TransparentBlt / GradientFill of a process leaves last error
+ * 0): one per process, or one per function? Each case is a child's first calls: one function, then another one that
+ * fails with the last error unchanged; logged as "first, second" */
+static const char* const g_first_cases[] = { "GradientFill, then AlphaBlend(NULL src)",
+	"AlphaBlend, then TransparentBlt(NULL src)", "TransparentBlt, then GradientFill(mode 3)",
+	"AlphaBlend, then AlphaBlend(NULL src)" };
+
+static void first_case(unsigned t, unsigned c)
+{
+	dib d, s;
+	BLENDFUNCTION bf;
+	TRIVERTEX v[2];
+	GRADIENT_RECT gr = { 0, 1 };
+	BOOL r1 = 0, r2 = 0;
+	DWORD e1, e2;
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-40s -> no target DIB section\n", g_bpps[t], g_first_cases[c]);
+		dib_free(&d);
+		return;
+	}
+	dib_new(&s, SW, SH, 32);
+	background(&d);
+	source32(&s);
+	ZeroMemory(v, sizeof(v));
+	v[0].x = 4; v[0].y = 3; v[0].Red = 0xff00;
+	v[1].x = 60; v[1].y = 40; v[1].Blue = 0xff00;
+	bf.BlendOp = AC_SRC_OVER;
+	bf.BlendFlags = 0;
+	bf.SourceConstantAlpha = 128;
+	bf.AlphaFormat = 0;
+	PRE();
+	if (c == 0)
+		r1 = GradientFill(d.dc, v, 2, &gr, 1, GRADIENT_FILL_RECT_H);
+	else if (c == 2)
+		r1 = TransparentBlt(d.dc, 8, 6, SW, SH, s.dc, 0, 0, SW, SH, RGB(255, 0, 255));
+	else
+		r1 = AlphaBlend(d.dc, 8, 6, SW, SH, s.dc, 0, 0, SW, SH, bf);
+	e1 = LE();
+	PRE();
+	if (c == 1)
+		r2 = TransparentBlt(d.dc, 8, 6, SW, SH, NULL, 0, 0, SW, SH, RGB(255, 0, 255));
+	else if (c == 2)
+		r2 = GradientFill(d.dc, v, 2, &gr, 1, 3);
+	else
+		r2 = AlphaBlend(d.dc, 8, 6, SW, SH, NULL, 0, 0, SW, SH, bf);
+	e2 = LE();
+	LOG("  dib%-2d %-40s -> %d (%lu), %d (%lu)\n", g_bpps[t], g_first_cases[c], r1, e1, r2, e2);
+	dib_free(&s);
+	dib_free(&d);
+}
+
 /********************************* children *********************************/
 
 struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
@@ -357,6 +546,10 @@ static const struct sec_t g_secs[] = {
 	{ 't', g_trans_cases, sizeof(g_trans_cases) / sizeof(g_trans_cases[0]), 38, trans_case },
 	{ 'g', g_grad_cases, sizeof(g_grad_cases) / sizeof(g_grad_cases[0]), 30, grad_case },
 	{ 's', g_stack_cases, sizeof(g_stack_cases) / sizeof(g_stack_cases[0]), 34, stack_case },
+	{ 'b', g_alpha2_cases, sizeof(g_alpha2_cases) / sizeof(g_alpha2_cases[0]), 34, alpha2_case },
+	{ 'u', g_trans2_cases, sizeof(g_trans2_cases) / sizeof(g_trans2_cases[0]), 38, trans2_case },
+	{ 'h', g_grad2_cases, sizeof(g_grad2_cases) / sizeof(g_grad2_cases[0]), 36, grad2_case },
+	{ 'f', g_first_cases, sizeof(g_first_cases) / sizeof(g_first_cases[0]), 40, first_case },
 };
 #define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
 #define CHILD_WAIT 30000
@@ -570,6 +763,24 @@ int main(int argc, char** argv)
 	LOG("[stack] the first AlphaBlend of a child, 16 KB of stack below the call filled first\n");
 	for (c = 0 ; c < sec_find('s')->n ; c++)
 		run_cases('s', 0, c, c + 1);
+	/* added later, after the old lines: one child per depth (the 8-bit AlphaBlends one child each, as in [alpha]),
+	 * the first case of each child takes the first-call side effect */
+	LOG("[alpha2] AlphaBlend with a clipped destination: the answer\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		if (g_bpps[t] == 8)
+			for (c = 0 ; c < sec_find('b')->n ; c++)
+				run_cases('b', t, c, c + 1);
+		else
+			run_cases('b', t, 0, sec_find('b')->n);
+	LOG("[transparent2] TransparentBlt: more checks, sources of other depths\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		run_cases('u', t, 0, sec_find('u')->n);
+	LOG("[gradient2] GradientFill: vertex indices out of range, degenerate triangles\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		run_cases('h', t, 0, sec_find('h')->n);
+	LOG("[first] a child's first two calls: is the first-call last error 0 per process or per function?\n");
+	for (c = 0 ; c < sec_find('f')->n ; c++)
+		run_cases('f', 0, c, c + 1);
 	LOG("done\n");
 	fclose(g);
 	return 0;
