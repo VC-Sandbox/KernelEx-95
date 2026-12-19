@@ -135,8 +135,18 @@ X95 BOOL WINAPI x95_Ctl3dEnabled(void)
 	return reg_count > 0;
 }
 
+/* Measured on Windows 98 SE (verify/k98c3d.c): the first Ctl3dRegister leaves last error 203
+ * (ERROR_ENVVAR_NOT_FOUND), a second one leaves it alone. 98's CTL3D32 imports GetEnvironmentVariableA and carries
+ * the name "Ctl3d_RunAlways" (the documented switch that lets CTL3D32 run from any folder): this one looks it up the
+ * same way when a registration starts, so the last error is 98's - 203 while the variable is not set. Reasoned:
+ * that it happens each time the count goes from 0 to 1 (98 SE was measured only on the first one). */
 X95 BOOL WINAPI x95_Ctl3dRegister(HANDLE inst)
 {
+	if (reg_count == 0)
+	{
+		char v[8];
+		GetEnvironmentVariableA("Ctl3d_RunAlways", v, sizeof(v));
+	}
 	if (reg_count++ == 0 || !face_brush)
 		make_brush();
 	return TRUE;
