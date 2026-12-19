@@ -23,6 +23,7 @@
  */
 
 #include <windows.h>
+#include "kexcoresdk.h"
 #define INITBITMAPINFO(bInfo,cx,cy) \
 	ZeroMemory(&bInfo,sizeof(BITMAPINFO)); \
 	bInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER); \
@@ -50,6 +51,74 @@ BOOL WINAPI DllMain (HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
 }
 
 
+/* win95 port: the bitmap selected into a memory DC (DIB section or DDB): its size and depth, FALSE for other DCs */
+static BOOL dc_bitmap(HDC dc, DIBSECTION* ds, BOOL* dibsec)
+{
+	HGDIOBJ bm;
+	int n;
+	if ( GetObjectType(dc) != OBJ_MEMDC || (bm = GetCurrentObject(dc, OBJ_BITMAP)) == NULL )
+		return FALSE;
+	ZeroMemory(ds, sizeof(*ds));
+	n = GetObject(bm, sizeof(*ds), ds);
+	*dibsec = n == sizeof(*ds);
+	return n >= (int) sizeof(BITMAP);
+}
+
+/* win95 port: the checks Windows 98 SE's AlphaBlend makes, as measured with verify/k98img.c on 98 SE (its own
+ * MSIMG32, KernelEx disabled): -1 = go on and draw, else the answer (last error set as 98 sets it).
+ *  - NULL destination DC: FALSE, ERROR_INVALID_HANDLE; NULL source DC: FALSE, last error unchanged;
+ *  - BlendOp other than AC_SRC_OVER, BlendFlags not 0, AlphaFormat other than 0 / AC_SRC_ALPHA, a negative width
+ *    or height: FALSE, ERROR_INVALID_PARAMETER; a zero width or height: FALSE, last error unchanged;
+ *  - AC_SRC_ALPHA with a source bitmap that is not 32 bits per pixel (24- and 8-bit measured): FALSE,
+ *    ERROR_INVALID_PARAMETER;
+ *  - a source rectangle not inside the source bitmap (origin negative, or past the right edge): FALSE, last error
+ *    unchanged;
+ *  - SourceConstantAlpha 0: TRUE, nothing drawn;
+ *  - source DC = destination DC with overlapping rectangles: TRUE, nothing drawn (98 leaves the bits as they were);
+ *  - an 8-bit DIB section as the destination: 98 SE faults inside AlphaBlend (the probe's process ends with an
+ *    illegal operation box). Not copied: FALSE, ERROR_INVALID_PARAMETER. */
+static int alpha98_check(HDC hdcDest, int xd, int yd, int wd, int hd, HDC hdcSrc, int xs, int ys, int ws, int hs,
+	BLENDFUNCTION bf)
+{
+	DIBSECTION ds;
+	BOOL dibsec;
+	if ( !hdcDest )
+	{
+		SetLastError(ERROR_INVALID_HANDLE);
+		return FALSE;
+	}
+	if ( !hdcSrc )
+		return FALSE;
+	if ( bf.BlendOp != AC_SRC_OVER || bf.BlendFlags || (bf.AlphaFormat & ~AC_SRC_ALPHA) || wd < 0 || hd < 0
+		|| ws < 0 || hs < 0 )
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if ( !wd || !hd )
+		return FALSE;
+	if ( dc_bitmap(hdcSrc, &ds, &dibsec) )
+	{
+		if ( (bf.AlphaFormat & AC_SRC_ALPHA) && ds.dsBm.bmBitsPixel != 32 )
+		{
+			SetLastError(ERROR_INVALID_PARAMETER);
+			return FALSE;
+		}
+		if ( xs < 0 || ys < 0 || xs + ws > ds.dsBm.bmWidth || ys + hs > ds.dsBm.bmHeight )
+			return FALSE;
+	}
+	if ( !bf.SourceConstantAlpha )
+		return TRUE;
+	if ( hdcSrc == hdcDest && xs < xd + wd && xd < xs + ws && ys < yd + hd && yd < ys + hs )
+		return TRUE;
+	if ( dc_bitmap(hdcDest, &ds, &dibsec) && dibsec && ds.dsBm.bmBitsPixel == 8 )
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	return -1;
+}
+
 BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	int nXOriginDest,            // x-coord of upper-left corner
 	int nYOriginDest,            // y-coord of upper-left corner
@@ -68,8 +137,19 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	HBITMAP srcBM, dstBM, dcBM;
 	HDC srcDC, dstDC;
 	RGBQUAD *srcPixel, *dstPixel;	
+	BOOL w95 = (kexGetVersion() & 0x8000ffff) == 0x80000004;
+	unsigned int rnd = 0;
 	INITBITMAPINFO(bmi,nWidthDest,nHeightDest);
 
+	if ( w95 )
+	{
+		/* win95 port: Windows 98 SE's own MSIMG32 answers (verify/k98img.c, 98 SE log against the 95 log) */
+		int r = alpha98_check(hdcDest, nXOriginDest, nYOriginDest, nWidthDest, nHeightDest, hdcSrc, nXOriginSrc,
+			nYOriginSrc, nWidthSrc, nHeightSrc, blendFunction);
+		if ( r >= 0 )
+			return r;
+		rnd = 127;    /* 98 rounds: (s * a + d * (255 - a) + 127) / 255 */
+	}
 	if ( !hdcDest || !hdcSrc || blendFunction.BlendOp != AC_SRC_OVER 
 		|| nWidthDest < 0 || nHeightDest < 0 || nWidthSrc < 0 || nHeightSrc < 0)
 	{
@@ -107,10 +187,10 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 		dstalpha = 255 - srcalpha;
 		for (i = 0; i < (nWidthDest*nHeightDest); i++)
 		{
-			dstPixel->rgbBlue = ( (srcPixel->rgbBlue * srcalpha) + (dstPixel->rgbBlue * dstalpha) ) / 255;
-			dstPixel->rgbGreen = ( (srcPixel->rgbGreen * srcalpha) + (dstPixel->rgbGreen * dstalpha) ) / 255;
-			dstPixel->rgbRed = ( (srcPixel->rgbRed * srcalpha) + (dstPixel->rgbRed * dstalpha) ) / 255;
-			dstPixel->rgbReserved = ( (srcPixel->rgbReserved * srcalpha) + (dstPixel->rgbReserved * dstalpha) ) / 255;
+			dstPixel->rgbBlue = ( (srcPixel->rgbBlue * srcalpha) + (dstPixel->rgbBlue * dstalpha) + rnd ) / 255;
+			dstPixel->rgbGreen = ( (srcPixel->rgbGreen * srcalpha) + (dstPixel->rgbGreen * dstalpha) + rnd ) / 255;
+			dstPixel->rgbRed = ( (srcPixel->rgbRed * srcalpha) + (dstPixel->rgbRed * dstalpha) + rnd ) / 255;
+			dstPixel->rgbReserved = ( (srcPixel->rgbReserved * srcalpha) + (dstPixel->rgbReserved * dstalpha) + rnd ) / 255;
 			srcPixel++;
 			dstPixel++;
 		}
