@@ -1501,6 +1501,8 @@ K95IMP("USER32", HWND, RealChildWindowFromPoint, 12, (HWND hwndParent, POINT ptP
 	 * it and on its frame (measured on 98 SE, verify/k98win2.c). */
 	HWND hit = ChildWindowFromPointEx(hwndParent, ptParentClientCoords, CWP_SKIPINVISIBLE), child;
 	POINT scr = ptParentClientCoords;
+	/* 98 leaves the last error untouched in every case (k98win2); 95's helper calls below may set it to 0 */
+	DWORD err = GetLastError();
 	if (!hit || hit == hwndParent)
 		return hit;
 	ClientToScreen(hwndParent, &scr);
@@ -1513,11 +1515,12 @@ K95IMP("USER32", HWND, RealChildWindowFromPoint, 12, (HWND hwndParent, POINT ptP
 			continue;
 		if (!SendMessageTimeoutA(child, WM_NCHITTEST, 0, MAKELPARAM(scr.x, scr.y), SMTO_ABORTIFHUNG | SMTO_BLOCK,
 				1000, &r) || (LONG) r != HTTRANSPARENT)
-			return child;
+			break;
 		if (GetClassNameA(child, cls, sizeof(cls)) && !lstrcmpiA(cls, "Static"))
-			return child;
+			break;
 	}
-	return hit;
+	SetLastError(err);
+	return child ? child : hit;
 }
 
 /* 98 SE (verify/k98win2.c): the path of the module whose instance handle the window has, in whatever process the

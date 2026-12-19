@@ -2013,6 +2013,49 @@ static void sec_window3(void)
 	}
 }
 
+/* [getobj] (round 5): GetObjectA/W of pattern brushes with other buffer sizes. The 98 SE reference runs without
+ * KernelEx, where GDI32's GetObjectW is a stub (0 in [create]); KernelEx's GetObjectW of a brush is GetObjectA with
+ * the caller's size (32 in [create]) - what 98 SE's GetObjectA answers for sizes above and below sizeof(LOGBRUSH)
+ * tells what KernelEx's GetObjectW gives there */
+static void sec_getobj(void)
+{
+	static const struct { int kind, w, h, bpp; const char* name; } k[] = { { K_DIBSEC, 64, 64, 32, "dibsec32 64" },
+		{ K_DDB, 64, 64, 32, "ddb 64" }, { K_DDB, 8, 8, 32, "ddb 8x8" }, { K_PACKED, 64, 64, 32, "packed32 64" } };
+	static const int sizes[] = { 0, 8, 12, 16, 32 };
+	unsigned i, j;
+	LOG("[getobj] GetObjectA (and GetObjectW) of pattern brushes with buffers of other sizes (added in round 5)\n");
+	for (i = 0 ; i < sizeof(k) / sizeof(k[0]) ; i++)
+	{
+		pbrush b;
+		char line[256];
+		make_brush(&b, k[i].kind, k[i].w, k[i].h, k[i].bpp);
+		if (!b.br)
+		{
+			LOG("  %-12s no brush\n", k[i].name);
+			continue;
+		}
+		line[0] = 0;
+		for (j = 0 ; j < sizeof(sizes) / sizeof(sizes[0]) ; j++)
+		{
+			BYTE buf[64];
+			int r;
+			memset(buf, 0xcc, sizeof(buf));
+			SetLastError(0xDEAD);
+			r = GetObjectA(b.br, sizes[j], sizes[j] ? buf : NULL);
+			sprintf(line + strlen(line), " A%d=%d(%lu)", sizes[j], r, GetLastError());
+		}
+		{
+			BYTE buf[64];
+			int r;
+			SetLastError(0xDEAD);
+			r = GetObjectW(b.br, 32, buf);
+			sprintf(line + strlen(line), " W32=%d(%lu)", r, GetLastError());
+		}
+		LOG("  %-12s%s\n", k[i].name, line);
+		free_brush(&b);
+	}
+}
+
 /* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
  * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
  * the file's size and checksum. Equal files need the same driver on both systems. */
@@ -2119,6 +2162,7 @@ int main(int argc, char** argv)
 	sec_pklimit();
 	sec_mfbrush();
 	sec_window3();
+	sec_getobj();
 	if (argc >= 3)
 		sec_printer(argv[2]);
 	LOG("done\n");

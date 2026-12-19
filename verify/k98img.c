@@ -437,7 +437,9 @@ static void trans2_case(unsigned t, unsigned c)
 /* GradientFill: vertex indices out of range, a degenerate triangle after a good one */
 static const char* const g_grad2_cases[] = { "first call: mode 3", "RECT_H one index out of range",
 	"two RECT_H, the second out of range", "two TRIANGLEs, the second degenerate",
-	"two TRIANGLEs, the first degenerate", "TRIANGLE one index out of range" };
+	"two TRIANGLEs, the first degenerate", "TRIANGLE one index out of range",
+	/* round 5 review: RECT_V (95 takes it as RECT_H) */
+	"RECT_V one index out of range", "two RECT_V, the second out of range" };
 
 static void grad2_case(unsigned t, unsigned c)
 {
@@ -479,6 +481,8 @@ static void grad2_case(unsigned t, unsigned c)
 		}
 		break;
 	case 5: mode = GRADIENT_FILL_TRIANGLE; mesh = gt; nv = 3; gt[0].Vertex3 = 6; break;
+	case 6: mode = GRADIENT_FILL_RECT_V; gr[0].LowerRight = 7; break;
+	case 7: mode = GRADIENT_FILL_RECT_V; nm = 2; gr[1].LowerRight = 9; break;
 	}
 	PRE();
 	r = GradientFill(d.dc, v, nv, mesh, nm, mode);
@@ -538,6 +542,57 @@ static void first_case(unsigned t, unsigned c)
 	dib_free(&d);
 }
 
+/* [tpix] (round 5): which pixels TransparentBlt changes - 95's sums for "same size" and "colour not present" are
+ * equal, 98's are not: a few destination pixels, read back with GetPixel, from a 24-bit source (98 SE's same-size
+ * blends from a 32-bit source fault). (8,6) and (13,6) take a source pixel of the transparent colour ff00ff, (9,6)
+ * and (10,8) an opaque one, (7,6) lies outside; "keep" = the background colour is still there */
+static const char* const g_tpix_cases[] = { "24-bit source, ff00ff transparent", "24-bit source, 010203 transparent",
+	"16-bit source, ff00ff transparent" };
+
+static void tpix_case(unsigned t, unsigned c)
+{
+	static const int px[][2] = { { 8, 6 }, { 13, 6 }, { 9, 6 }, { 10, 8 }, { 7, 6 } };
+	dib d, s;
+	BOOL r;
+	DWORD e;
+	unsigned i;
+	char line[256];
+	if (!dib_new(&d, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-36s -> no target DIB section\n", g_bpps[t], g_tpix_cases[c]);
+		dib_free(&d);
+		return;
+	}
+	dib_new(&s, SW, SH, c == 2 ? 16 : 24);
+	background(&d);
+	source_any(&s);
+	PRE();
+	r = TransparentBlt(d.dc, 8, 6, SW, SH, s.dc, 0, 0, SW, SH, c == 1 ? RGB(1, 2, 3) : RGB(255, 0, 255));
+	e = LE();
+	line[0] = 0;
+	for (i = 0 ; i < sizeof(px) / sizeof(px[0]) ; i++)
+	{
+		int x = px[i][0], y = px[i][1];
+		COLORREF bgc = RGB((x * 4) & 255, (y * 5) & 255, ((x + y) * 3 + 60) & 255);
+		COLORREF now = GetPixel(d.dc, x, y);
+		COLORREF bgnow;
+		/* the background colour as this depth stores it: drawn into a 1x1 DIB section of the same depth */
+		dib one;
+		if (dib_new(&one, 1, 1, g_bpps[t]))
+		{
+			SetPixelV(one.dc, 0, 0, bgc);
+			bgnow = GetPixel(one.dc, 0, 0);
+		}
+		else
+			bgnow = CLR_INVALID;
+		dib_free(&one);
+		sprintf(line + strlen(line), " (%d,%d) %06lx%s", x, y, (DWORD) now, now == bgnow ? " keep" : "");
+	}
+	LOG("  dib%-2d %-36s -> %d (%lu)%s\n", g_bpps[t], g_tpix_cases[c], r, e, line);
+	dib_free(&s);
+	dib_free(&d);
+}
+
 /********************************* children *********************************/
 
 struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
@@ -550,6 +605,7 @@ static const struct sec_t g_secs[] = {
 	{ 'u', g_trans2_cases, sizeof(g_trans2_cases) / sizeof(g_trans2_cases[0]), 38, trans2_case },
 	{ 'h', g_grad2_cases, sizeof(g_grad2_cases) / sizeof(g_grad2_cases[0]), 36, grad2_case },
 	{ 'f', g_first_cases, sizeof(g_first_cases) / sizeof(g_first_cases[0]), 40, first_case },
+	{ 'p', g_tpix_cases, sizeof(g_tpix_cases) / sizeof(g_tpix_cases[0]), 36, tpix_case },
 };
 #define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
 #define CHILD_WAIT 30000
@@ -781,6 +837,9 @@ int main(int argc, char** argv)
 	LOG("[first] a child's first two calls: is the first-call last error 0 per process or per function?\n");
 	for (c = 0 ; c < sec_find('f')->n ; c++)
 		run_cases('f', 0, c, c + 1);
+	LOG("[tpix] TransparentBlt: destination pixels after a same-size blend (added in round 5)\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		run_cases('p', t, 0, sec_find('p')->n);
 	LOG("done\n");
 	fclose(g);
 	return 0;

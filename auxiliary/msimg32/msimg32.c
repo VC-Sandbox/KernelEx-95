@@ -166,6 +166,7 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	BOOL w95 = is_w95();
 	unsigned int rnd = 0;
 	int clipped_answer = 0;
+	BOOL clipped_stretch = FALSE;
 	INITBITMAPINFO(bmi,nWidthDest,nHeightDest);
 
 	if ( w95 )
@@ -179,18 +180,36 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 		if ( r >= 0 )
 			return r;
 		rnd = 127;    /* 98 rounds: (s * a + d * (255 - a) + 127) / 255 */
-		/* a destination with a clip region: 98 SE answers 24 for the 32x24 blend into a 32-, 24- and 16-bit DIB
-		 * section clipped to 10,10-30,20 (two runs, the same answer; 1 into an 8-bit one, as without a clip
-		 * region). 24 is the height of both rectangles there; the destination's is taken here (reasoned: a blend
-		 * written back row by row through the clip), [alpha2] in verify/k98img.c measures which one it is and
-		 * a clip region that clips nothing. Only the measured shape is copied: an unstretched blend with a constant
-		 * alpha below 255 (SCA 128 measured). */
-		if ( nWidthDest == nWidthSrc && nHeightDest == nHeightSrc && !(blendFunction.AlphaFormat & AC_SRC_ALPHA)
-			&& blendFunction.SourceConstantAlpha != 0xFF && dc_dib_bpp(hdcDest) >= 16
+		/* a destination whose clip region cuts the blend: 98 SE answers the destination height (verify/k98img.c
+		 * [alpha] and [alpha2], into 32-, 24- and 16-bit DIB sections: 24 for the 32x24 blend clipped to
+		 * 10,10-30,20, also with nothing of it visible and per-pixel with SCA 255; 48 for the stretch to 64x48, 12
+		 * for the shrink to 16x12) and 1 into an 8-bit one; a clip region that holds the whole destination
+		 * rectangle gives 1 (16-bit DIB section; 98 faults in the others). A stretched or shrunk clipped blend
+		 * leaves last error 87 (all four depths). A constant alpha of 255 without AC_SRC_ALPHA is not measured with
+		 * a clip region: TRUE as before. */
+		if ( ((blendFunction.AlphaFormat & AC_SRC_ALPHA) || blendFunction.SourceConstantAlpha != 0xFF)
 			&& (clip = CreateRectRgn(0, 0, 0, 0)) != NULL )
 		{
 			if ( GetClipRgn(hdcDest, clip) == 1 )
-				clipped_answer = nHeightDest;
+			{
+				POINT pt[2];
+				HRGN rest;
+				pt[0].x = nXOriginDest; pt[0].y = nYOriginDest;
+				pt[1].x = nXOriginDest + nWidthDest; pt[1].y = nYOriginDest + nHeightDest;
+				LPtoDP(hdcDest, pt, 2);
+				if ( (rest = CreateRectRgn(pt[0].x, pt[0].y, pt[1].x, pt[1].y)) != NULL )
+				{
+					if ( CombineRgn(rest, rest, clip, RGN_DIFF) > NULLREGION )
+					{
+						/* only DIB sections are measured: another destination (a DDB, the screen) keeps TRUE and
+						 * the last error as before */
+						int dbpp = dc_dib_bpp(hdcDest);
+						clipped_answer = dbpp >= 16 ? nHeightDest : 1;
+						clipped_stretch = dbpp && (nWidthDest != nWidthSrc || nHeightDest != nHeightSrc);
+					}
+					DeleteObject(rest);
+				}
+			}
 			DeleteObject(clip);
 		}
 	}
@@ -270,6 +289,8 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	DeleteObject(srcBM);
 	DeleteObject(dstBM);
 
+	if ( clipped_stretch )
+		SetLastError(ERROR_INVALID_PARAMETER);
 	return clipped_answer ? clipped_answer : TRUE;
 }
 
@@ -283,6 +304,7 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
 {
   unsigned int i;
   BOOL w95 = is_w95();
+  BOOL tri_answer = TRUE;
 
   if ( w95 )
     {
@@ -294,26 +316,22 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
        *    draws nothing; here such a mesh is skipped (one index out of range among good ones is not measured yet:
        *    [gradient2]);
        *  - a triangle of zero area ("TRIANGLE degenerate (a line)", the only mesh): FALSE, last error unchanged,
-       *    nothing drawn; here checked for every triangle before anything is drawn ([gradient2] measures a
-       *    degenerate one next to a good one). */
+       *    nothing drawn.
+       *  [gradient2] (round 5): a mode other than the three: FALSE, last error unchanged - also as a child's first
+       *    call, so the first-call side effect comes after that check; a rectangle with a vertex index not below
+       *    nvert (nvert above 0): FALSE, last error unchanged, nothing drawn - when it is the second of two, the
+       *    first is drawn and the last error is 0; triangles are drawn in turn, one with an index out of range is
+       *    passed over, a degenerate one is not drawn, and the answer is that of the last triangle looked at
+       *    (a good one, then a degenerate one: FALSE; a degenerate one, then a good one: TRUE; only one with an
+       *    index out of range: TRUE). RECT_V is taken as RECT_H (reasoned; RECT_H measured, [gradient2]'s RECT_V cases
+       *    measure it). */
+      if ( mode != GRADIENT_FILL_RECT_H && mode != GRADIENT_FILL_RECT_V && mode != GRADIENT_FILL_TRIANGLE )
+        return FALSE;
       first_call();
       if ( !hdc )
         return FALSE;
       if ( !vert_array || !grad_array )
         return TRUE;
-      if ( mode == GRADIENT_FILL_TRIANGLE )
-        for (i = 0; i < ngrad; i++)
-          {
-            GRADIENT_TRIANGLE *tri = ((GRADIENT_TRIANGLE *)grad_array) + i;
-            TRIVERTEX *v1, *v2, *v3;
-            if ( tri->Vertex1 >= nvert || tri->Vertex2 >= nvert || tri->Vertex3 >= nvert )
-              continue;
-            v1 = vert_array + tri->Vertex1;
-            v2 = vert_array + tri->Vertex2;
-            v3 = vert_array + tri->Vertex3;
-            if ( (LONGLONG) (v2->x - v1->x) * (v3->y - v1->y) == (LONGLONG) (v3->x - v1->x) * (v2->y - v1->y) )
-              return FALSE;
-          }
     }
   else if ( !hdc || !vert_array || ! grad_array )
     {
@@ -330,7 +348,14 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
           TRIVERTEX *v1, *v2;
           int y1, y2, x, dx;
           if ( w95 && (rect->UpperLeft >= nvert || rect->LowerRight >= nvert) )
-            continue;                     /* win95 port: 98 draws nothing for it (above) */
+            {
+              /* win95 port: 98 draws nothing for it; with nvert above 0 it stops there (above) */
+              if ( !nvert )
+                continue;
+              if ( i )
+                SetLastError(0);
+              return FALSE;
+            }
           v1 = vert_array + rect->UpperLeft;
           v2 = vert_array + rect->LowerRight;
           y1 = v1->y < v2->y ? v1->y : v2->y;
@@ -368,7 +393,14 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
           TRIVERTEX *v1, *v2;
           int x1, x2, y, dy;
           if ( w95 && (rect->UpperLeft >= nvert || rect->LowerRight >= nvert) )
-            continue;                     /* win95 port: 98 draws nothing for it (above) */
+            {
+              /* win95 port: 98 draws nothing for it; with nvert above 0 it stops there (above) */
+              if ( !nvert )
+                continue;
+              if ( i )
+                SetLastError(0);
+              return FALSE;
+            }
           v1 = vert_array + rect->UpperLeft;
           v2 = vert_array + rect->LowerRight;
           x1 = v1->x < v2->x ? v1->x : v2->x;
@@ -410,6 +442,14 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
           v1 = vert_array + tri->Vertex1;
           v2 = vert_array + tri->Vertex2;
           v3 = vert_array + tri->Vertex3;
+          if ( w95 )
+            {
+              /* win95 port: a degenerate triangle is not drawn; the last one looked at gives the answer (above) */
+              tri_answer = ((LONGLONG) v2->x - v1->x) * ((LONGLONG) v3->y - v1->y)
+                != ((LONGLONG) v3->x - v1->x) * ((LONGLONG) v2->y - v1->y);
+              if ( !tri_answer )
+                continue;
+            }
           
           if (v1->y > v2->y)
             { TRIVERTEX *t = v1; v1 = v2; v2 = t; }
@@ -465,7 +505,7 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
       return FALSE;
   }
 
-  return TRUE;
+  return mode == GRADIENT_FILL_TRIANGLE ? tri_answer : TRUE;
 }
 
 /******************************************************************************
@@ -492,8 +532,9 @@ BOOL WINAPI TransparentBlt_NEW( HDC hdcDest, int xDest, int yDest, int widthDest
 		/* win95 port: Windows 98 SE's own MSIMG32 answers (verify/k98img.c [transparent], two runs, the same
 		 * answers): a NULL destination DC FALSE, ERROR_INVALID_HANDLE; a NULL source DC FALSE, last error unchanged;
 		 * a zero destination height FALSE, last error unchanged; a source rectangle past the right edge of the
-		 * source bitmap FALSE, last error unchanged. Zero widths, a source past the bottom or with a negative
-		 * origin are not measured yet ([transparent2]): as before. */
+		 * source bitmap FALSE, last error unchanged. [transparent2] (round 5): a zero destination or source
+		 * width, a source rectangle past the bottom of the source bitmap and a negative source origin: FALSE, last
+		 * error unchanged, nothing drawn. */
 		BITMAP bm;
 		first_call();
 		if ( !hdcDest )
@@ -501,9 +542,10 @@ BOOL WINAPI TransparentBlt_NEW( HDC hdcDest, int xDest, int yDest, int widthDest
 			SetLastError(ERROR_INVALID_HANDLE);
 			return FALSE;
 		}
-		if ( !hdcSrc || !heightDest )
+		if ( !hdcSrc || !heightDest || !widthDest || !widthSrc )
 			return FALSE;
-		if ( dc_bitmap(hdcSrc, &bm) && xSrc >= 0 && widthSrc >= 0 && xSrc + widthSrc > bm.bmWidth )
+		if ( dc_bitmap(hdcSrc, &bm) && widthSrc >= 0 && heightSrc >= 0
+			&& (xSrc < 0 || ySrc < 0 || xSrc + widthSrc > bm.bmWidth || ySrc + heightSrc > bm.bmHeight) )
 			return FALSE;
 	}
 	if ( !hdcDest || !hdcSrc )
@@ -551,9 +593,15 @@ BOOL WINAPI TransparentBlt_NEW( HDC hdcDest, int xDest, int yDest, int widthDest
 	 * stretched, shrunk, under MM_ANISOTROPIC, any transparent colour; into 32-, 24-, 16- and 8-bit DIB sections),
 	 * and leaves it unchanged after one from an 8-bit or a monochrome DIB section (measured, [transparent]). The
 	 * shrink into a 16-bit DIB section faults inside 98's MSIMG32 (reading past a buffer): not copied, it is drawn
-	 * and answered as the other shrinks (TRUE, 87). 24- and 16-bit sources are not measured yet ([transparent2]). */
-	if ( w95 && dc_dib_bpp(hdcSrc) == 32 )
-		SetLastError(ERROR_INVALID_PARAMETER);
+	 * and answered as the other shrinks (TRUE, 87). [transparent2] (round 5): 24- and 16-bit sources leave 87 as
+	 * well (same size), and so does an 8-bit source stretched x2; an 8-bit or monochrome one of the same size
+	 * leaves it unchanged (a stretched monochrome one is not measured: unchanged). */
+	if ( w95 )
+	{
+		int sbpp = dc_dib_bpp(hdcSrc);
+		if ( sbpp >= 16 || (sbpp == 8 && (widthDest != widthSrc || heightDest != heightSrc)) )
+			SetLastError(ERROR_INVALID_PARAMETER);
+	}
 error:
 	SetStretchBltMode(hdcSrc, oldStretchMode);
 	SetBkColor(hdcDest, oldBackground);
