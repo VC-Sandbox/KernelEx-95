@@ -14,8 +14,8 @@
  *    IPHLPAPI GetAdapterIndex (each adapter name, an unknown one, NULL), GetRTTAndHopCount (loopback, the
  *      gateway, an unreachable address)
  *  "k98auxp args" also measures the argument bytes of POWRPROF DllInitialize/GetAlarmRunPrograms/
- *  SetAlarmRunPrograms and USP10 UspDllControl by calling them with 16 zero arguments (Windows 98 SE only: the
- *  measured counts let KernelEx export them; SetAlarmRunPrograms may change that setting).
+ *  SetAlarmRunPrograms and USP10 UspDllControl by calling them with 16 zero arguments (on 98 SE SetAlarmRunPrograms
+ *  may change that setting; on 95 it checks KernelEx's stubs: 12, 16, 8 and 12, the counts tools/k95dll.py uses).
  *  Log k98auxp.log beside the EXE.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98auxp.exe k98auxp.c
  */
