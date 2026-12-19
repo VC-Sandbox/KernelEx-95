@@ -53,7 +53,7 @@ MEASURED = {
                  'pSetupDirectoryIdToPath': 5, 'pSetupGetOsLoaderDriveAndPath': 4, 'pSetupGetVersionDatum': 2,
                  'pSetupSetSystemSourcePath': 1,
                  'SetupDiGetClassDevsExW': 6},          # 6 on 98 SE (the import library's 7 came with Windows 2000)
-    # USP10 (98 SE CD 1.0175 and the 1.0325.2180.1 of the parity reference): `k98auxp args` under wine with 98 SE's
+    # USP10 (98 SE CD's 1.0175 and a 1.0325.2180.1, the parity reference's version): `k98auxp args` under wine with 98 SE's
     # USP10.DLL as a black box measured 12 bytes for both
     'USP10': {'UspDllControl': 3},
     # POWRPROF 5.00.0910.1900: its DllMain fails outside Windows 98, so it cannot be called under wine; the counts are
