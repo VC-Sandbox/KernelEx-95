@@ -156,7 +156,12 @@ static k95_dn_proc* dn_proc(BOOL create)
 /* kexbases' DLL_PROCESS_ATTACH on Windows 95: the DIRNUL lines that are there already are not this program's */
 extern "C" void k95_dirnul_attach(void)
 {
-	k95_dn_proc* p = dn_proc(TRUE);
+	k95_dn_proc* p;
+	/* MPREXE loads kexbases itself (kexInit, core/main.cpp) but is not a KernelEx program: no record is ever made
+	 * there, else a detach in MPREXE would take every 95 program's DIRNUL line of the session as KernelEx's */
+	if (GetModuleHandleA("MPREXE.EXE"))
+		return;
+	p = dn_proc(TRUE);
 	if (p)
 		p->lines = read_dirnul(&p->size);
 }
@@ -184,12 +189,14 @@ extern "C" void k95_dirnul_detach(void)
 	HKEY kex, k;
 	DWORD size;
 	char *now, *s;
+	if (!p)
+		return;   /* no snapshot from the start (MPREXE, or out of memory): the lines cannot be told apart */
 	now = read_dirnul(&size);
 	if (now)
 	{
 		for (s = now ; *s ; s += lstrlenA(s) + 1)
 		{
-			if (listed(p ? p->lines : NULL, s) || is_kernelex_folder(s))
+			if (listed(p->lines, s) || is_kernelex_folder(s))
 				continue;
 			if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\KernelEx", 0, KEY_ALL_ACCESS, &kex))
 				break;   /* KernelEx is being removed: nothing to record */

@@ -1198,7 +1198,8 @@ Two Windows 95 limits the setup works around or lives with (both measured):
   HKLM\Software\KernelEx\Dirnul95 with their order), and at the next start KernelEx.dll, in MPREXE before the shell
   starts, removes those folders after WININIT has deleted their files (`core/dirnul95.cpp`, RemoveDirectoryA: empty
   folders only - reasoned) and deletes the records. Lines written by programs KernelEx does not run stay as 95
-  leaves them. Not covered: KernelEx's own uninstaller (KernelEx is gone at the next start, so an empty
+  leaves them; MPREXE, which loads kexbases itself for KernelEx's start, never records (it is not a KernelEx
+  program, and its detach would otherwise take the whole session's lines). Not covered: KernelEx's own uninstaller (KernelEx is gone at the next start, so an empty
   `C:\WINDOWS\KernelEx` still remains on 95 after uninstalling - no record is made once HKLM\Software\KernelEx is
   gone), a program ended with TerminateProcess, and a line a 95 program writes while a KernelEx program runs (taken
   as the KernelEx program's). Not measured yet: `verify/k98dirn.c` (setup, restart, report) shows what 98's WININIT
