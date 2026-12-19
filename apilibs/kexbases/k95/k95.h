@@ -52,6 +52,8 @@ typedef struct
 	HANDLE block_thread;                                                      /* BlockInput: the hook thread */
 	DWORD block_tid, block_caller, block_next;
 	struct { DWORD tid; HHOOK get, call; HMENU menu; UINT id; } nbp[8];            /* MNS_NOTIFYBYPOS hooks */
+	DWORD* ecp_list;                                                          /* EnumSystemCodePagesA: the */
+	int ecp_n;                                                                /* system's list being collected */
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */

@@ -903,9 +903,21 @@ K95API("KERNEL32", BOOL, CancelDeviceWakeupRequest, 4, (HANDLE hDevice))
  * DefaultChar "?", no lead bytes; a NULL CPINFO fails with 87 as for other code pages. ---- */
 #include "k95utf.h"
 
+#include "k95cp.h"
+
+/* Windows 98 SE's 20 default single-byte code pages are converted by KernelEx (k95cp.c), so for KernelEx programs
+ * they are valid, have a CPINFO (MaxCharSize 1, DefaultChar "?", no lead bytes - 98's for all 20) and are listed
+ * by EnumSystemCodePagesA. CP_ACP and the other special values are not code pages for IsValidCodePage. */
+static BOOL k95_cp_ours(UINT cp)
+{
+	return cp > 3 && cp != CP_MACCP && k95cp_known(cp);
+}
+
 K95API("KERNEL32", BOOL, IsValidCodePage, 4, (UINT CodePage))
 {
 	if (k95utf_supported(CodePage))
+		return TRUE;
+	if (k95_cp_ours(CodePage))
 		return TRUE;
 	if (IsValidCodePage(CodePage))
 		return TRUE;
@@ -917,11 +929,118 @@ K95API("KERNEL32", BOOL, IsValidCodePage, 4, (UINT CodePage))
 
 K95API("KERNEL32", BOOL, GetCPInfo, 8, (UINT CodePage, LPCPINFO lpCPInfo))
 {
+	if (lpCPInfo && k95_cp_ours(CodePage))
+	{
+		/* a code page the system has answers as before (the same values); one it lacks gets 98's */
+		DWORD le = GetLastError();
+		if (GetCPInfo(CodePage, lpCPInfo))
+			return TRUE;
+		SetLastError(le);
+		memset(lpCPInfo, 0, sizeof(*lpCPInfo));
+		lpCPInfo->MaxCharSize = 1;
+		lpCPInfo->DefaultChar[0] = '?';
+		return TRUE;
+	}
 	if (!k95utf_supported(CodePage) || !lpCPInfo)
 		return GetCPInfo(CodePage, lpCPInfo);
 	k95utf_cpinfo(CodePage, (unsigned*) &lpCPInfo->MaxCharSize, lpCPInfo->DefaultChar, lpCPInfo->LeadByte);
 	return TRUE;
 }
+
+/* GetCPInfoExA for a code page KernelEx adds (one the system lacks): 98's checks in 98's order (NULL 87, flags 1004),
+ * the CPINFO above, UnicodeDefaultChar '?', 98's name (k95_cp_name, common/k95imp.c). Everything else: k95imp.c. */
+extern "C" void k95_cp_name(char* out, UINT cp);
+extern "C" BOOL WINAPI k95imp_GetCPInfoExA(UINT, DWORD, LPCPINFOEXA) __asm__("_GetCPInfoExA@12");
+
+K95API("KERNEL32", BOOL, GetCPInfoExA, 12, (UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx))
+{
+	UINT cp = CodePage == CP_ACP ? GetACP() : CodePage == CP_OEMCP ? GetOEMCP() : CodePage;
+	if (k95_cp_ours(cp) && !IsValidCodePage(cp))
+	{
+		if (!lpCPInfoEx)
+		{
+			SetLastError(ERROR_INVALID_PARAMETER);
+			return FALSE;
+		}
+		if (dwFlags)
+		{
+			SetLastError(ERROR_INVALID_FLAGS);
+			return FALSE;
+		}
+		lpCPInfoEx->MaxCharSize = 1;
+		memset(lpCPInfoEx->DefaultChar, 0, sizeof(lpCPInfoEx->DefaultChar));
+		lpCPInfoEx->DefaultChar[0] = '?';
+		memset(lpCPInfoEx->LeadByte, 0, sizeof(lpCPInfoEx->LeadByte));
+		lpCPInfoEx->UnicodeDefaultChar = L'?';
+		lpCPInfoEx->CodePage = cp;
+		k95_cp_name(lpCPInfoEx->CodePageName, cp);
+		return TRUE;
+	}
+	return k95imp_GetCPInfoExA(CodePage, dwFlags, lpCPInfoEx);
+}
+
+/* EnumSystemCodePagesA: what Windows 95 lists (from HKLM\System\CurrentControlSet\Control\Nls\CodePage), then
+ * those of KernelEx's code pages it did not list - they are installed for KernelEx programs. The system's list is
+ * collected first (under the process lock, no program code runs then), then the program's callback gets each entry
+ * in the system's order and the added ones in KernelEx's table order (reasoned; verify/k98cpn.c prints 98's list).
+ * Flag errors are the system's. */
+#define K95_ECP_MAX 256
+
+static BOOL CALLBACK k95_ecp_collect(LPSTR s)
+{
+	k95_proc* p = k95_peek_proc();
+	UINT cp = 0;
+	if (!p || !p->ecp_list || p->ecp_n >= K95_ECP_MAX)
+		return TRUE;
+	for ( ; *s >= '0' && *s <= '9' ; s++)
+		cp = cp * 10 + (*s - '0');
+	p->ecp_list[p->ecp_n++] = cp;
+	return TRUE;
+}
+
+K95API("KERNEL32", BOOL, EnumSystemCodePagesA, 8, (CODEPAGE_ENUMPROCA lpCodePageEnumProc, DWORD dwFlags))
+{
+	k95_proc* p = k95_get_proc();
+	DWORD* list;
+	int n, i, j;
+	BOOL ok;
+	char buf[12];
+	if (!p || !lpCodePageEnumProc)
+		return EnumSystemCodePagesA(lpCodePageEnumProc, dwFlags);
+	list = (DWORD*) HeapAlloc(GetProcessHeap(), 0, (K95_ECP_MAX + K95CP_MAX) * sizeof(DWORD));
+	if (!list)
+		return EnumSystemCodePagesA(lpCodePageEnumProc, dwFlags);
+	EnterCriticalSection(&p->cs);
+	p->ecp_list = list;
+	p->ecp_n = 0;
+	ok = EnumSystemCodePagesA(k95_ecp_collect, dwFlags);
+	n = p->ecp_n;
+	p->ecp_list = NULL;
+	LeaveCriticalSection(&p->cs);
+	if (!ok)
+	{
+		HeapFree(GetProcessHeap(), 0, list);
+		return FALSE;
+	}
+	for (i = 0 ; i < k95cp_count() ; i++)
+	{
+		UINT cp = k95cp_id(i);
+		for (j = 0 ; j < n ; j++)
+			if (list[j] == cp)
+				break;
+		if (j == n)
+			list[n++] = cp;
+	}
+	for (i = 0 ; i < n ; i++)
+	{
+		wsprintfA(buf, "%u", (unsigned) list[i]);
+		if (!lpCodePageEnumProc(buf))
+			break;
+	}
+	HeapFree(GetProcessHeap(), 0, list);
+	return TRUE;
+}
+
 
 /* ---- lstrcpyW / lstrcatW: 95 exports them as "not implemented" stubs, 98 implements them (Unicode NSIS installers
  * such as Firefox 8's build strings with them). The implementation is in common/k95imp.c (also used for KernelEx's
