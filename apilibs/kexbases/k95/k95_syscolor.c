@@ -6,14 +6,16 @@
  *  bars, menus, combo boxes, painted inside 16-bit USER) stays as it is, for every program.
  *
  *  Colours. Windows 98 added COLOR_HOTLIGHT (26), COLOR_GRADIENTACTIVECAPTION (27) and
- *  COLOR_GRADIENTINACTIVECAPTION (28); Windows 95's table ends at COLOR_INFOBK (24, 25 is unused). GetSysColor,
- *  GetSysColorBrush and SetSysColors answer them here:
+ *  COLOR_GRADIENTINACTIVECAPTION (28); Windows 95's table ends at COLOR_INFOBK (24). Index 25 (no name in the SDK)
+ *  is 0 without a brush on 95, while 98 SE answers it with RGB(180,180,180) and a brush of that colour (measured,
+ *  verify/k98capt.c); GetSysColor and GetSysColorBrush give 98's answer (SetSysColors of 25 stays 95's). GetSysColor,
+ *  GetSysColorBrush and SetSysColors answer 26-28 here:
  *    - SetSysColors of 26-28 sets them until the next restart, as 98 does (SetSysColors is not saved there either);
  *      the value is shared by all KernelEx programs (kexbases' data is shared by every process);
  *    - otherwise HKCU\Control Panel\Colors "HotTrackingColor", "GradientActiveTitle", "GradientInactiveTitle"
  *      ("R G B", the names 98's DESK.CPL writes - see its string table), read once per process;
- *    - otherwise the colours of 98's "Windows Standard" scheme: 0,0,128 / 16,132,208 / 181,181,181 (reasoned:
- *      98 SE's default scheme; verify/k98capt.c prints 98's answers).
+ *    - otherwise 98 SE's answers without those values (measured, verify/k98capt.c): 0,0,255 / 16,132,208 /
+ *      181,181,181.
  *  GetSysColorBrush(26..28) gives one solid brush per colour and process, made again when the program deleted it
  *  or the colour changed. Every other index is Windows 95's own answer.
  *
@@ -23,20 +25,25 @@
  *  active window tracking timeout); Windows 95 fails them. They are answered here from
  *  HKCU\Control Panel\Desktop "UserPreferencemask" (the effect bits, documented order: 1 tracking, 2 menu
  *  animation, 4 combo box animation, 8 smooth list boxes, 10 gradient captions, 40 tracking z-order, 80 hot
- *  tracking) and "ForegroundLockTimeout" / "ActiveWndTrkTimeout" (REG_DWORD), else 98's defaults (reasoned:
- *  effects 9E, all on but tracking; 200000 ms and 0 ms). A SET changes the value for all KernelEx programs until the
- *  next restart, with SPIF_UPDATEINIFILE also in the registry, with SPIF_SENDCHANGE WM_SETTINGCHANGE is broadcast.
+ *  tracking, 20 menu underlines) and "ForegroundLockTimeout" / "ActiveWndTrkTimeout" / "ForegroundFlashCount"
+ *  (REG_DWORD), else 98 SE's answers (measured, verify/k98capt.c, parity run 1: 98 SE's setup writes
+ *  UserPreferencemask BE 00 00 00, so the effect default is BE; without the DWORD values 98 answers 15000 ms, 0 ms
+ *  and 3 flashes). A SET changes the value for all KernelEx programs until the next restart, with
+ *  SPIF_UPDATEINIFILE also in the registry, with SPIF_SENDCHANGE WM_SETTINGCHANGE is broadcast.
+ *  Measured on 98 SE too: 0x100A/0x100B (menu underlines) are the effect bit 20; a GET of 0x1010-0x101E fails
+ *  (FALSE, last error kept) but writes 0 to pvParam; a GET with a NULL pvParam succeeds without writing (0x1008,
+ *  0x2000 measured; the effect bits and 0x2000-0x2004 answer so here); 0x2004 (SPI_GETFOREGROUNDFLASHCOUNT) is 3.
+ *  0x2005 (its SET) is reasoned like 0x2001/0x2003.
  *  The answers only: 95 itself does not animate menus or draw gradient captions, and does not lock the foreground.
- *  0x100A/0x100B (menu underlines / keyboard cues) are left to 95: whether 98 SE knows them is not known (the probe
- *  prints 98's answer).
  */
 
 #include "k95.h"
 #include "kexcoresdk.h"
 
-#define K95_COLOR_FIRST 26
+#define K95_COLOR_FIRST 25            /* 25: GetSysColor/GetSysColorBrush only */
 #define K95_COLOR_LAST  28
-#define K95_NCOLORS     3
+#define K95_NCOLORS     4
+#define K95_COLOR_FIRST_SET 26        /* SetSysColors: 26-28 */
 
 #define K95_SPI_FIRST_EFFECT 0x1000
 #define K95_SPI_LAST_EFFECT  0x100F
@@ -44,16 +51,21 @@
 #define K95_SPI_SETFGLOCK    0x2001
 #define K95_SPI_GETTRKTIME   0x2002
 #define K95_SPI_SETTRKTIME   0x2003
+#define K95_SPI_GETFLASHCNT  0x2004
+#define K95_SPI_SETFLASHCNT  0x2005
+#define K95_SPI_FIRST_NOFX   0x1010    /* 0x1010-0x101F: no effect bit on 98 SE (GET writes 0 and fails) */
+#define K95_SPI_LAST_NOFX    0x101F
 
-static const char* const color_name[K95_NCOLORS] = { "HotTrackingColor", "GradientActiveTitle", "GradientInactiveTitle" };
-static const COLORREF color_default[K95_NCOLORS] = { RGB(0, 0, 128), RGB(16, 132, 208), RGB(181, 181, 181) };
+static const char* const color_name[K95_NCOLORS] = { NULL, "HotTrackingColor", "GradientActiveTitle", "GradientInactiveTitle" };
+static const COLORREF color_default[K95_NCOLORS] = { RGB(180, 180, 180), RGB(0, 0, 255), RGB(16, 132, 208),
+	RGB(181, 181, 181) };
 
 /* shared by every KernelEx process (kexbases' sections are shared): what SetSysColors / SPI_SET* set this boot */
 static COLORREF color_set[K95_NCOLORS];
 static LONG color_set_mask;               /* bit i: color_set[i] is valid */
 static DWORD fx_mask, fx_known;           /* effect bits set this boot, and which bits are in fx_mask */
-static DWORD fg_lock, trk_time;
-static LONG fg_lock_set, trk_time_set;
+static DWORD fg_lock, trk_time, flash_cnt;
+static LONG fg_lock_set, trk_time_set, flash_cnt_set;
 
 /* per process: the colours read from the registry and the brushes handed out */
 typedef struct
@@ -125,7 +137,7 @@ static void load_registry(k95_sc_proc* p)
 		{
 			char buf[32];
 			DWORD type, size = sizeof(buf) - 1;
-			if (!RegQueryValueExA(k, color_name[i], NULL, &type, (BYTE*) buf, &size) && type == REG_SZ)
+			if (color_name[i] && !RegQueryValueExA(k, color_name[i], NULL, &type, (BYTE*) buf, &size) && type == REG_SZ)
 			{
 				buf[size] = 0;
 				if (parse_rgb(buf, &p->reg[i]))
@@ -194,14 +206,14 @@ K95API("USER32", BOOL, SetSysColors, 12, (int cElements, CONST INT* lpaElements,
 			|| IsBadReadPtr(lpaElements, cElements * sizeof(INT)) || IsBadReadPtr(lpaRgbValues, cElements * sizeof(COLORREF)))
 		return SetSysColors(cElements, lpaElements, lpaRgbValues);   /* 95's own answer for bad arguments */
 	for (i = 0 ; i < cElements ; i++)
-		if (lpaElements[i] >= K95_COLOR_FIRST && lpaElements[i] <= K95_COLOR_LAST)
+		if (lpaElements[i] >= K95_COLOR_FIRST_SET && lpaElements[i] <= K95_COLOR_LAST)
 			extra++;
 	if (!extra)
 		return SetSysColors(cElements, lpaElements, lpaRgbValues);
 	for (i = 0 ; i < cElements ; i++)
 	{
 		int e = lpaElements[i];
-		if (e >= K95_COLOR_FIRST && e <= K95_COLOR_LAST)
+		if (e >= K95_COLOR_FIRST_SET && e <= K95_COLOR_LAST)
 		{
 			color_set[e - K95_COLOR_FIRST] = lpaRgbValues[i] & 0xFFFFFF;
 			InterlockedExchange(&color_set_mask, color_set_mask | (1 << (e - K95_COLOR_FIRST)));
@@ -225,7 +237,8 @@ K95API("USER32", BOOL, SetSysColors, 12, (int cElements, CONST INT* lpaElements,
 
 /******************************** SystemParametersInfo ********************************/
 
-#define FX_DEFAULT 0x9E   /* reasoned: 98 SE's defaults - every effect on, active window tracking and its z-order off */
+#define FX_DEFAULT 0xBE   /* 98 SE's UserPreferencemask as its setup writes it (measured): every effect on, active window
+                            * tracking and its z-order off */
 
 static DWORD fx_registry(void)
 {
@@ -281,9 +294,12 @@ static void settings_changed(UINT action, UINT fWinIni)
 	}
 }
 
+/* 98 SE answers a GET with a NULL pvParam with TRUE and writes nothing (measured) */
 static BOOL put_dword(PVOID pv, DWORD v)
 {
-	if (!pv || IsBadWritePtr(pv, sizeof(DWORD)))
+	if (!pv)
+		return TRUE;
+	if (IsBadWritePtr(pv, sizeof(DWORD)))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -295,7 +311,15 @@ static BOOL put_dword(PVOID pv, DWORD v)
 /* TRUE when the action is one Windows 98 added and this answered it (*ret is the result); FALSE: 95's own */
 extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni, BOOL* ret)
 {
-	if (uiAction >= K95_SPI_FIRST_EFFECT && uiAction <= K95_SPI_LAST_EFFECT && uiAction != 0x100A && uiAction != 0x100B)
+	if (uiAction >= K95_SPI_FIRST_NOFX && uiAction <= K95_SPI_LAST_NOFX && !(uiAction & 1))
+	{
+		/* 98 SE: FALSE, last error kept, 0 written */
+		if (pvParam && !IsBadWritePtr(pvParam, sizeof(DWORD)))
+			*(DWORD*) pvParam = 0;
+		*ret = FALSE;
+		return TRUE;
+	}
+	if (uiAction >= K95_SPI_FIRST_EFFECT && uiAction <= K95_SPI_LAST_EFFECT)
 	{
 		DWORD bit = 1 << ((uiAction - K95_SPI_FIRST_EFFECT) / 2);
 		if (!(uiAction & 1))
@@ -324,21 +348,28 @@ extern "C" BOOL k95_spi(UINT uiAction, UINT uiParam, PVOID pvParam, UINT fWinIni
 	switch (uiAction)
 	{
 	case K95_SPI_GETFGLOCK:
-		*ret = put_dword(pvParam, fg_lock_set ? fg_lock : dword_registry("ForegroundLockTimeout", 200000));
+		*ret = put_dword(pvParam, fg_lock_set ? fg_lock : dword_registry("ForegroundLockTimeout", 15000));
+		return TRUE;
+	case K95_SPI_GETFLASHCNT:
+		*ret = put_dword(pvParam, flash_cnt_set ? flash_cnt : dword_registry("ForegroundFlashCount", 3));
 		return TRUE;
 	case K95_SPI_GETTRKTIME:
 		*ret = put_dword(pvParam, trk_time_set ? trk_time : dword_registry("ActiveWndTrkTimeout", 0));
 		return TRUE;
 	case K95_SPI_SETFGLOCK:
 	case K95_SPI_SETTRKTIME:
+	case K95_SPI_SETFLASHCNT:
 	{
 		DWORD v = (DWORD) pvParam;
+		const char* name;
 		if (uiAction == K95_SPI_SETFGLOCK)
-			fg_lock = v, fg_lock_set = 1;
+			fg_lock = v, fg_lock_set = 1, name = "ForegroundLockTimeout";
+		else if (uiAction == K95_SPI_SETTRKTIME)
+			trk_time = v, trk_time_set = 1, name = "ActiveWndTrkTimeout";
 		else
-			trk_time = v, trk_time_set = 1;
+			flash_cnt = v, flash_cnt_set = 1, name = "ForegroundFlashCount";
 		if (fWinIni & SPIF_UPDATEINIFILE)
-			save_registry(uiAction == K95_SPI_SETFGLOCK ? "ForegroundLockTimeout" : "ActiveWndTrkTimeout", REG_DWORD, &v, 4);
+			save_registry(name, REG_DWORD, &v, 4);
 		settings_changed(uiAction, fWinIni);
 		*ret = TRUE;
 		return TRUE;
