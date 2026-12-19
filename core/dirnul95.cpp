@@ -9,8 +9,9 @@
  *  parity logs s98x/u95x):
  *    - with everything in it: 98 removed a folder holding a file no line deleted (F, and F\f.txt with it) and a
  *      parent listed before its subfolder (R, then R\SUB); here the files are deleted with DeleteFileA and the
- *      subfolders the same way, depth first - a file DeleteFileA cannot delete (read-only) keeps its folders (98's
- *      answer for read-only, hidden and system files inside is not measured);
+ *      subfolders the same way, depth first; 98 also removed a read-only file (H\h.txt), a hidden system file
+ *      (S\s.txt) and a file three folders deep (T\A\B\t.txt) with their folders, so a read-only file loses the
+ *      attribute and is deleted; a file that still cannot be deleted (in use) keeps its folders;
  *    - only by a DOS path: 98's WININIT runs in real mode without long names, and kept "Long Folder" written by its
  *      long name while it removed "Long Folder2" written by its short name and "lc" written in lower case; here a
  *      line that is not "X:\" followed by 8.3 names (DOS characters, no blank) is not removed;
@@ -187,7 +188,19 @@ static bool remove_tree(const char* f, int depth)
 					all = false;
 			}
 			else if (!DeleteFile(pat))
-				all = false;
+			{
+				/* 98's WININIT removed a folder holding a read-only file and the file with it (k98dirn H, logs
+				 * s98f); Windows 95's DeleteFileA refuses a read-only file, so the attribute is cleared and the
+				 * delete repeated - and put back when the file still cannot be deleted */
+				DWORD fa = fd.dwFileAttributes;
+				if (!(fa & FILE_ATTRIBUTE_READONLY) || !SetFileAttributes(pat, fa & ~FILE_ATTRIBUTE_READONLY))
+					all = false;
+				else if (!DeleteFile(pat))
+				{
+					SetFileAttributes(pat, fa);
+					all = false;
+				}
+			}
 		} while (FindNextFile(h, &fd));
 		FindClose(h);
 	}

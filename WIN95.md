@@ -1991,8 +1991,10 @@ Two Windows 95 limits the setup works around or lives with (both measured):
   As measured on 98 SE (`verify/k98dirn.c`, parity logs s98x/u95x): a folder goes with everything in it (a file no
   line deleted, a subfolder listed after its parent), a line naming a folder by a long name (not 8.3, e.g. with a
   blank) is not done (98's WININIT runs in real mode without long names), short names and lower case work, an
-  empty read-only folder goes. Not measured on 98: read-only, hidden or system files inside (here a read-only file
-  keeps its folders; `k98dirn` has cases H, S, T and LongFolderX for this now). Never removed here: a drive root,
+  empty read-only folder goes, and so do a read-only file, a hidden system file and a file three folders deep with
+  their folders (`k98dirn` cases H, S, T; logs s98f): Windows 95's DeleteFileA refuses a read-only file, so here its
+  attribute is cleared first (put back if it still cannot be deleted, e.g. in use); a long-named folder (LongFolderX)
+  stays as on 98. Never removed here: a drive root,
   the Windows and system folders and the folders holding them. Lines written by programs KernelEx does not run stay as 95
   leaves them; MPREXE, which loads kexbases itself for KernelEx's start, never records (it is not a KernelEx
   program, and its detach would otherwise take the whole session's lines). Not covered: KernelEx's own uninstaller (KernelEx is gone at the next start, so an empty
