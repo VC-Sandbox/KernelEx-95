@@ -32,8 +32,22 @@ import sys, os, re, struct, subprocess
 
 LLVM = os.environ.get('LLVM', '/home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64')
 DLLS = ['KERNEL32', 'USER32', 'GDI32', 'ADVAPI32', 'SHELL32', 'COMCTL32', 'COMDLG32', 'IMM32', 'RASAPI32', 'SHLWAPI', 'NTDLL', 'WININET',
-        'SETUPAPI', 'CFGMGR32']
+        'SETUPAPI', 'CFGMGR32', 'DESK.CPL']
 OPTIONAL = {'SETUPAPI', 'CFGMGR32'}
+# modules that are not DLLs (named with their extension). The reference folders hold Windows 98 SE's DESK.CPL as
+# DESKW95.CPL (the CD's name, same exports) and no Windows 95 DESK.CPL: 95's exports (DESK.CPL 4.00.950, read from
+# an installed Windows 95 OSR2) are listed here.
+ALIASES98 = {'DESK.CPL': ['DESK.CPL', 'DESKW95.CPL']}
+EXPORTS95 = {'DESK.CPL': ['CPlApplet', 'InstallScreenSaver']}
+
+def module_file(dll):
+    return dll if '.' in dll else dll + '.DLL'
+
+def modident(dll):
+    return re.sub(r'\W', '_', dll.lower())
+
+def fprefix(dll):
+    return re.sub(r'\W', '_', dll)
 
 def pe_exports(path):
     d = open(path, 'rb').read(); o = struct.unpack_from('<I', d, 60)[0]; opt = o + 24
@@ -81,9 +95,10 @@ def kind(e95, nm):
     return 's' if not fwd and (stub_cl(code) is not None or stub_zero(code) is not None) else 'o'
 
 def find_dll(d, name):
-    for f in os.listdir(d):
-        if f.upper() in (name.upper(), 'SYS_' + name.upper()):
-            return os.path.join(d, f)
+    for alias in ALIASES98.get(name.upper(), [name]):
+        for f in os.listdir(d):
+            if f.upper() in (alias.upper(), 'SYS_' + alias.upper()):
+                return os.path.join(d, f)
     raise SystemExit('%s not found in %s' % (name, d))
 
 def k95api_names(folder):
@@ -93,7 +108,7 @@ def k95api_names(folder):
             txt = open(os.path.join(folder, f)).read()
             found = 0
             # the DLL may be a list ("SHELL32|COMCTL32"): one function serving the same name in several DLLs
-            for m in re.finditer(r'K95API\("([\w|]+)",\s*[\w*]+,\s*(\w+),\s*(\d+),', txt):
+            for m in re.finditer(r'K95API\("([\w|.]+)",\s*[\w*]+,\s*(\w+),\s*(\d+),', txt):
                 out[m.group(2)] = (m.group(1).upper(), int(m.group(3)))
                 found += 1
             # every K95API must be written out: one built by a macro (name##A) would silently stay a failing stub
@@ -105,6 +120,8 @@ def k95api_names(folder):
 
 def stdcall_sizes(dll):
     lib = os.path.join(LLVM, 'i686-w64-mingw32', 'lib', 'lib%s.a' % dll.lower())
+    if not os.path.exists(lib):
+        return {}
     out = subprocess.run([os.path.join(LLVM, 'bin', 'llvm-nm'), lib], capture_output=True, text=True).stdout
     return {m.group(1): int(m.group(2)) for m in re.finditer(r' T _(\w+)@(\d+)$', out, re.M)}
 
@@ -142,8 +159,11 @@ def main():
              '#include "common.h"', '#include "kexcoresdk.h"', '']
     tables = []; report = []; total = 0
     for dll in DLLS:
-        e98 = pe_exports(find_dll(dir98, dll + '.DLL'))
-        e95 = {} if dll in OPTIONAL else pe_exports(find_dll(dir95, dll + '.DLL'))
+        e98 = pe_exports(find_dll(dir98, module_file(dll)))
+        if dll in EXPORTS95:
+            e95 = {nm: (0, None, True) for nm in EXPORTS95[dll]}   # names only (no code: never a stub)
+        else:
+            e95 = {} if dll in OPTIONAL else pe_exports(find_dll(dir95, module_file(dll)))
         sizes = stdcall_sizes(dll); entries = []
         auxdef, auxstub = aux95_stubs(here, dll) if dll in OPTIONAL else ({}, {})
         own = {nm for nm, (d, n) in api.items() if dll in d.split('|')}
@@ -169,8 +189,8 @@ def main():
                 tgt = auxdef.get(nm)
                 if tgt in auxstub:
                     params, body = auxstub[tgt]
-                    lines.append('extern "C" DWORD WINAPI %s_%s(%s) %s /* as aux95 */' % (dll, nm, params, body))
-                    entries.append((nm, '%s_%s' % (dll, nm))); continue
+                    lines.append('extern "C" DWORD WINAPI %s_%s(%s) %s /* as aux95 */' % (fprefix(dll), nm, params, body))
+                    entries.append((nm, '%s_%s' % (fprefix(dll), nm))); continue
                 report.append('%s.%s: left out (%s)' % (dll, nm, 'aux95 implements it' if tgt else 'not in aux95'))
                 continue
             va, code, fwd = e98[nm]
@@ -179,16 +199,16 @@ def main():
                 entries.append((nm, 'k95sym_%s' % nm)); report.append('%s.%s: k95imp.c' % (dll, nm)); continue
             cl = None if fwd else stub_cl(code)
             if cl is not None:
-                lines.append('UNIMPL_FUNC(%s_%s, 0x%02x); /* as on Windows 98 */' % (dll, nm, cl))
-                entries.append((nm, '%s_%s_stub' % (dll, nm))); continue
+                lines.append('UNIMPL_FUNC(%s_%s, 0x%02x); /* as on Windows 98 */' % (fprefix(dll), nm, cl))
+                entries.append((nm, '%s_%s_stub' % (fprefix(dll), nm))); continue
             nz = None if fwd else stub_zero(code)
             if nz is not None:
                 lines.append('extern "C" DWORD WINAPI %s_%s(%s) { return 0; } /* as on Windows 98: 0, last error kept */'
-                             % (dll, nm, ', '.join('DWORD a%d' % i for i in range(nz)) or 'void'))
-                entries.append((nm, '%s_%s' % (dll, nm))); continue
+                             % (fprefix(dll), nm, ', '.join('DWORD a%d' % i for i in range(nz)) or 'void'))
+                entries.append((nm, '%s_%s' % (fprefix(dll), nm))); continue
             if nm in sizes and sizes[nm] % 4 == 0 and sizes[nm] // 4 < 16:
-                lines.append('UNIMPL_FUNC(%s_%s, %d); /* real on Windows 98 - not implemented on 95 */' % (dll, nm, sizes[nm] // 4))
-                entries.append((nm, '%s_%s_stub' % (dll, nm))); report.append('%s.%s: not implemented on 95' % (dll, nm)); continue
+                lines.append('UNIMPL_FUNC(%s_%s, %d); /* real on Windows 98 - not implemented on 95 */' % (fprefix(dll), nm, sizes[nm] // 4))
+                entries.append((nm, '%s_%s_stub' % (fprefix(dll), nm))); report.append('%s.%s: not implemented on 95' % (dll, nm)); continue
             report.append('%s.%s: left out (no argument count)' % (dll, nm))
         # names Windows 95 exports only as a "not implemented" stub while Windows 98's are real: no table entry is
         # generated for them (95 has the name), so a K95API must replace them; list the ones still without one
@@ -199,14 +219,14 @@ def main():
                 report.append('%s.%s: real on Windows 98 - Windows 95 has only a stub' % (dll, nm))
         if entries:
             lines.append('')
-            lines.append('static const apilib_named_api k95_%s_named_apis[] =' % dll.lower())
+            lines.append('static const apilib_named_api k95_%s_named_apis[] =' % modident(dll))
             lines.append('{')
             for nm, fn in sorted(entries):
                 lines.append('\tDECL_API("%s", %s),' % (nm, fn))
             lines.append('};')
             lines.append('/* per entry: o = override (95 has it too), s = replaces 95\'s "not implemented" stub (dropped once the installed')
             lines.append(' * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */')
-            lines.append('static const char k95_%s_kinds[] = "%s";' % (dll.lower(), ''.join(kind(e95, nm) for nm, fn in sorted(entries))))
+            lines.append('static const char k95_%s_kinds[] = "%s";' % (modident(dll), ''.join(kind(e95, nm) for nm, fn in sorted(entries))))
             lines.append('')
             tables.append(dll); total += len(entries)
     lines.append('static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };')
@@ -215,8 +235,8 @@ def main():
     lines.append('extern "C" const apilib_api_table k95_api_tables[] =')
     lines.append('{')
     for dll in tables:
-        lines.append('\t{ "%s.DLL", k95_%s_named_apis, sizeof(k95_%s_named_apis) / sizeof(apilib_named_api), '
-                     'k95_no_ordinal_apis, 0 },' % (dll, dll.lower(), dll.lower()))
+        lines.append('\t{ "%s", k95_%s_named_apis, sizeof(k95_%s_named_apis) / sizeof(apilib_named_api), '
+                     'k95_no_ordinal_apis, 0 },' % (module_file(dll), modident(dll), modident(dll)))
     lines.append('\t{ NULL, NULL, 0, NULL, 0 }')
     lines.append('};')
     lines.append('')
@@ -224,7 +244,7 @@ def main():
     lines.append('extern "C" const char* const k95_api_kinds[] =')
     lines.append('{')
     for dll in tables:
-        lines.append('\tk95_%s_kinds,' % dll.lower())
+        lines.append('\tk95_%s_kinds,' % modident(dll))
     lines.append('\tNULL')
     lines.append('};')
     lines.append('')
