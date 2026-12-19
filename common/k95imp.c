@@ -15,7 +15,7 @@
  *    GetLongPathNameA      FindFirstFileA per path component                implemented
  *    GetAncestor           GetParent / GetWindowLong(GWL_STYLE) walk         implemented
  *    RealGetWindowClass    GetClassNameA                                    implemented
- *    MsgWaitForMultipleObjectsEx  MsgWaitForMultipleObjects (not alertable) implemented
+ *    MsgWaitForMultipleObjectsEx  MsgWaitForMultipleObjects; alertable in slices  implemented
  *    K32_RtlNtStatusToDosError    common NTSTATUS codes, else 317           implemented
  *    IsDebuggerPresent     PDB+54h debuggee context, as Windows 98 reads it  implemented
  *    InterlockedCompareExchange, InterlockedExchangeAdd  lock cmpxchg / xadd implemented
@@ -977,11 +977,11 @@ K95IMP("USER32", BOOL, UnhookWinEvent, 4, (HWINEVENTHOOK hWinEventHook), (hWinEv
 	return FALSE;
 }
 
+#include "k95mwmo.h"
+
 K95IMP("USER32", DWORD, MsgWaitForMultipleObjectsEx, 20,
 		(DWORD nCount, const HANDLE* pHandles, DWORD dwMilliseconds, DWORD dwWakeMask, DWORD dwFlags),
 		(nCount, pHandles, dwMilliseconds, dwWakeMask, dwFlags))
 {
-	/* no alertable wait and no MWMO_INPUTAVAILABLE on 95 */
-	return MsgWaitForMultipleObjects(nCount, (HANDLE*) pHandles, (dwFlags & MWMO_WAITALL) != 0, dwMilliseconds,
-			dwWakeMask);
+	return k95_msgwait_ex(nCount, pHandles, dwMilliseconds, dwWakeMask, dwFlags);
 }
