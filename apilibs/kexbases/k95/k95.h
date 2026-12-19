@@ -70,7 +70,10 @@ typedef struct
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
 k95_proc* k95_peek_proc(void);  /* NULL when this process has none yet (never creates it) */
-extern "C" void k95_ww_detach(void);   /* kexbases' DLL_PROCESS_DETACH: write-watch locks back (k95_kernel32.c) */
+extern "C" void k95_ww_detach(void);
+/* the W text to draw for an A string in a TrueType ANSI font, as 98 SE's code page 1252 gives it (k95_eurotext.c;
+ * NULL: draw the A string); a result other than buf is HeapFree'd by the caller */
+extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn);   /* kexbases' DLL_PROCESS_DETACH: write-watch locks back (k95_kernel32.c) */
 
 /* WININIT.INI DIRNUL lines written by KernelEx programs (k95_dirnul.c): kexbases' process attach / detach */
 extern "C" void k95_dirnul_attach(void);

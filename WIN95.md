@@ -485,6 +485,20 @@ euro conversions, which fonts draw a euro glyph, and year-2000 dates. 28593/2859
 refusal. The euro glyph itself is a font matter: Windows 95's 1996 ARIAL.TTF (65,412 bytes) has none (98's, 273,020
 bytes, has it); Microsoft's euro update for Windows 95 brings the fonts, and KernelEx's setup lists it when it is
 missing.
+**The euro in A text** (`k95/k95_eurotext.c`). 98 SE's GDI draws byte 80h of an A string in a TrueType ANSI font
+as the euro (`verify/k98euro.c`, parity run 1: "A 80h =euro" for Arial, Times New Roman, Courier New, Tahoma,
+Verdana); 95's GDI converts with 95's 1252 and draws the missing-glyph box, even with euro-enabled fonts installed
+("=unassigned" on the 95 machine with Microsoft's updates). For KernelEx programs on 95, TextOutA and ExtTextOutA
+(not with ETO_GLYPH_INDEX) now draw a string that holds a byte KernelEx's 1252 maps differently from 95's (80h, 8Eh,
+9Eh, found at run time) through 95's own TextOutW/ExtTextOutW, converted with KernelEx's 1252 table, when the DC's
+font is TrueType and ANSI_CHARSET; everything else goes to 95's A function unchanged. A raster font (MS Sans Serif)
+draws its own glyph 80h on both systems; whether that is a euro depends on the font file (95's SSERIFE.FON has none:
+machine state, as is the "Microsoft Sans Serif" substitution, Tahoma on 98 and Arial on 95, from FontSubstitutes).
+Not covered: DrawTextA - 95's USER32 exports DrawTextW and DrawTextExW only as "not implemented" stubs (their
+export addresses 1038h/1041h sit among the 9-byte stubs) and MSLU's DrawTextW goes through the ANSI code page again,
+so the euro there would need a DrawText of KernelEx's own (layout, prefixes, tabs, ellipses) or a patch of 95's USER
+(not done: a decision for the maintainer); TabbedTextOutA, PolyTextOutA and the A measuring functions
+(GetTextExtentPoint32A, GetCharWidthA) keep 95's answers, which 98 SE's are not measured against.
 
 **CT_CTYPE3** (`apilibs/kexbases/Kernel32/locale_ctype3.h`). In the NT modes KernelEx's GetStringTypeW and
 GetStringTypeExW answer CT_CTYPE3 with SHLWAPI 5.0's GetStringType3ExW (ordinal 35), as on 98 SE; Windows 95 without
