@@ -713,6 +713,22 @@ static void hash_in(HCRYPTHASH h, const BYTE* data, DWORD n)
 		record(h, OP_DATA, 0, 0, data, n);
 }
 
+/* a record wants the data of this CryptEncrypt/CryptDecrypt (the key's or the hash's) */
+static BOOL wants_data(k95_proc* p, HCRYPTKEY k, HCRYPTHASH h)
+{
+	k95_klog* kl;
+	k95_hlog* hl;
+	BOOL r;
+	if (!p)
+		return FALSE;
+	EnterCriticalSection(&p->cs);
+	kl = kfind(p, k);
+	hl = h ? find(p, h) : NULL;
+	r = (kl && !kl->broken) || (hl && !hl->broken);
+	LeaveCriticalSection(&p->cs);
+	return r;
+}
+
 K95API("ADVAPI32", BOOL, CryptEncrypt, 28, (HCRYPTKEY hKey, HCRYPTHASH hHash, BOOL Final, DWORD dwFlags, BYTE* pbData,
 	DWORD* pdwDataLen, DWORD dwBufLen))
 {
@@ -720,8 +736,9 @@ K95API("ADVAPI32", BOOL, CryptEncrypt, 28, (HCRYPTKEY hKey, HCRYPTHASH hHash, BO
 	DWORD n = 0;
 	BOOL r;
 	k95_proc* p = k95_peek_proc();
+	BOOL want = wants_data(p, hKey, hHash);
 	/* the plaintext, before the provider encrypts it in place (only when a record wants it) */
-	if (p && pbData && pdwDataLen && !IsBadReadPtr(pdwDataLen, 4) && (n = *pdwDataLen) != 0 && n <= K95_HLOG_MAX &&
+	if (want && pbData && pdwDataLen && !IsBadReadPtr(pdwDataLen, 4) && (n = *pdwDataLen) != 0 && n <= K95_HLOG_MAX &&
 			!IsBadReadPtr(pbData, n))
 	{
 		DWORD e = GetLastError();
@@ -731,7 +748,7 @@ K95API("ADVAPI32", BOOL, CryptEncrypt, 28, (HCRYPTKEY hKey, HCRYPTHASH hHash, BO
 		SetLastError(e);
 	}
 	r = CryptEncrypt(hKey, hHash, Final, dwFlags, pbData, pdwDataLen, dwBufLen);
-	if (r && pbData)
+	if (r && pbData && want)
 	{
 		DWORD e = GetLastError();
 		if (n && !in)
@@ -759,7 +776,8 @@ K95API("ADVAPI32", BOOL, CryptDecrypt, 24, (HCRYPTKEY hKey, HCRYPTHASH hHash, BO
 	DWORD n = 0;
 	BOOL r;
 	k95_proc* p = k95_peek_proc();
-	if (p && pbData && pdwDataLen && !IsBadReadPtr(pdwDataLen, 4) && (n = *pdwDataLen) != 0 && n <= K95_HLOG_MAX &&
+	BOOL want = wants_data(p, hKey, hHash);
+	if (want && pbData && pdwDataLen && !IsBadReadPtr(pdwDataLen, 4) && (n = *pdwDataLen) != 0 && n <= K95_HLOG_MAX &&
 			!IsBadReadPtr(pbData, n))
 	{
 		DWORD e = GetLastError();
@@ -769,7 +787,7 @@ K95API("ADVAPI32", BOOL, CryptDecrypt, 24, (HCRYPTKEY hKey, HCRYPTHASH hHash, BO
 		SetLastError(e);
 	}
 	r = CryptDecrypt(hKey, hHash, Final, dwFlags, pbData, pdwDataLen);
-	if (r && pbData)
+	if (r && pbData && want)
 	{
 		DWORD e = GetLastError();
 		krecord(hKey, KOP_DECRYPT, Final, dwFlags, 0, in, in ? n : 0, n && !in);

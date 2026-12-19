@@ -268,7 +268,7 @@ typedef struct
 	k95_timer* list;
 	k95_timer_name* names;     /* named timer handles of this process */
 	int nnames, capnames;
-	LONG* events;              /* bit (handle / 4): an event handle the program got from CreateEventA/OpenEventA */
+	LONG* events;              /* bit (handle value): an event handle the program got from CreateEventA/OpenEventA */
 	HANDLE lock;               /* the mutex that guards k95wt_names (all processes) */
 } k95_timers;
 
@@ -287,7 +287,7 @@ typedef struct
 #define K95WT_PREFIX "KEX95WT_"
 #define K95WT_PLEN 8
 #define K95WT_NAMES 64
-#define K95WT_EVBITS 16384         /* handle values below 10000h are tracked */
+#define K95WT_EVBITS 65536         /* handle values below 10000h are tracked (whatever their spacing) */
 typedef struct { volatile LONG gen; char name[MAX_PATH]; } k95wt_name;
 static k95wt_name k95wt_names[K95WT_NAMES];
 
@@ -583,10 +583,10 @@ static LONG* k95wt_events(k95_timers* ts, BOOL add)
  * from CreateEventA/OpenEventA (SetWaitableTimer and CancelWaitableTimer refuse it), or no longer one */
 extern "C" void k95_wt_event(HANDLE h, BOOL is_event)
 {
-	DWORD v = (DWORD) h >> 2, e = GetLastError();
+	DWORD v = (DWORD) h, e = GetLastError();
 	k95_timers* ts;
 	LONG* b;
-	if ((DWORD) h & 3 || v >= K95WT_EVBITS || (ts = k95_get_timers(is_event)) == NULL ||
+	if (v >= K95WT_EVBITS || (ts = k95_get_timers(is_event)) == NULL ||
 			(b = k95wt_events(ts, is_event)) == NULL)
 	{
 		SetLastError(e);
@@ -601,9 +601,9 @@ extern "C" void k95_wt_event(HANDLE h, BOOL is_event)
 
 static BOOL k95wt_is_event(HANDLE h)
 {
-	DWORD v = (DWORD) h >> 2;
+	DWORD v = (DWORD) h;
 	k95_timers* ts;
-	if ((DWORD) h & 3 || v >= K95WT_EVBITS || (ts = k95_get_timers(FALSE)) == NULL || !ts->events)
+	if (v >= K95WT_EVBITS || (ts = k95_get_timers(FALSE)) == NULL || !ts->events)
 		return FALSE;
 	return (ts->events[v / 32] >> (v % 32)) & 1;
 }

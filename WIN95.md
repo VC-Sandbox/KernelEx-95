@@ -496,8 +496,9 @@ as the euro (`verify/k98euro.c`, parity run 1: "A 80h =euro" for Arial, Times Ne
 Verdana); 95's GDI converts with 95's 1252 and draws the missing-glyph box, even with euro-enabled fonts installed
 ("=unassigned" on the 95 machine with Microsoft's updates). For KernelEx programs on 95, TextOutA and ExtTextOutA
 (not with ETO_GLYPH_INDEX) now draw a string that holds a byte KernelEx's 1252 maps differently from 95's (80h, 8Eh,
-9Eh, found at run time) through 95's own TextOutW/ExtTextOutW, converted with KernelEx's 1252 table, when the DC's
-font is TrueType and ANSI_CHARSET; everything else goes to 95's A function unchanged. A raster font (MS Sans Serif)
+9Eh, found at run time) through 95's own TextOutW/ExtTextOutW, converted with KernelEx's 1252 table, when the DC draws
+on the display or a compatible bitmap (DT_RASDISPLAY, as measured; printers are not) and its font is TrueType and
+ANSI_CHARSET; everything else goes to 95's A function unchanged. A raster font (MS Sans Serif)
 draws its own glyph 80h on both systems; whether that is a euro depends on the font file (95's SSERIFE.FON has none:
 machine state, as is the "Microsoft Sans Serif" substitution, Tahoma on 98 and Arial on 95, from FontSubstitutes).
 Not covered: DrawTextA - 95's USER32 exports DrawTextW and DrawTextExW only as "not implemented" stubs (their

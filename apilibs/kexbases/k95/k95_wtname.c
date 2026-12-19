@@ -38,6 +38,7 @@ static HANDLE as_event(HANDLE h)
 	if (h)
 	{
 		DWORD e = GetLastError();
+		k95_timer_closed(h);        /* nothing of a timer that had this value before stays with it */
 		k95_wt_event(h, TRUE);
 		SetLastError(e);
 	}
@@ -116,15 +117,15 @@ K95API("KERNEL32", BOOL, DuplicateHandle, 28, (HANDLE hSourceProcessHandle, HAND
 	{
 		DWORD e = GetLastError();
 		BOOL close_src = (dwOptions & DUPLICATE_CLOSE_SOURCE) != 0;
-		if (hTargetProcessHandle == self && lpTargetHandle)
+		if (hSourceProcessHandle == self && hTargetProcessHandle == self && lpTargetHandle)
+			k95_wt_duplicated(hSourceHandle, *lpTargetHandle, close_src);
+		else
 		{
-			if (hSourceProcessHandle == self)
-				k95_wt_duplicated(hSourceHandle, *lpTargetHandle, close_src);
-			else
-				k95_wt_event(*lpTargetHandle, FALSE);   /* not known here: no event, as before */
+			if (hTargetProcessHandle == self && lpTargetHandle)
+				k95_timer_closed(*lpTargetHandle);      /* not known here: no event, no timer, as before */
+			if (hSourceProcessHandle == self && close_src)
+				k95_timer_closed(hSourceHandle);        /* this process's handle is gone, as with CloseHandle */
 		}
-		else if (hSourceProcessHandle == self && close_src)
-			k95_timer_closed(hSourceHandle);            /* this process's handle is gone, as with CloseHandle */
 		SetLastError(e);
 	}
 	return r;

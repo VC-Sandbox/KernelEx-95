@@ -7,8 +7,10 @@
  *  (80h = U+0080): the font's missing-glyph box ("A 80h =unassigned"). For programs KernelEx runs on Windows 95
  *  (95 tables only), TextOutA and ExtTextOutA (kexbases Gdi32/TextOut.c) draw such a string through 95's own
  *  TextOutW/ExtTextOutW after converting it with KernelEx's code page 1252 (98's table, k95/k95cp.c), when:
- *  - the DC's font is TrueType (a raster font such as MS Sans Serif draws byte 80h as its own glyph 80h on 95
- *    as on 98; that is the font file's, nothing is converted there) and of ANSI_CHARSET (98 converts it with 1252),
+ *  - the DC draws on the display or a bitmap compatible with it (DT_RASDISPLAY, as the probe's memory DC; 95's
+ *    W text output to a printer driver is not measured), and its font is TrueType (a raster font such as MS Sans
+ *    Serif draws byte 80h as its own glyph 80h on 95 as on 98; that is the font file's, nothing is converted there)
+ *    and of ANSI_CHARSET (98 converts it with 1252),
  *  - and the string has a byte that KernelEx's 1252 table maps differently from 95's own (80h, 8Eh, 9Eh - found at
  *    run time by comparing the two tables); any other string goes to 95's A function unchanged.
  *  ExtTextOutA with ETO_GLYPH_INDEX (glyph numbers, no text) is never converted.
@@ -70,7 +72,8 @@ extern "C" LPWSTR k95_euro_text(HDC hdc, LPCSTR s, int n, LPWSTR buf, int bufn)
 	if (i == n)
 		return NULL;
 	e = GetLastError();
-	if (GetTextCharset(hdc) != ANSI_CHARSET || !GetTextMetricsA(hdc, &tm) || !(tm.tmPitchAndFamily & TMPF_TRUETYPE))
+	if (GetDeviceCaps(hdc, TECHNOLOGY) != DT_RASDISPLAY || GetTextCharset(hdc) != ANSI_CHARSET ||
+			!GetTextMetricsA(hdc, &tm) || !(tm.tmPitchAndFamily & TMPF_TRUETYPE))
 	{
 		SetLastError(e);
 		return NULL;
