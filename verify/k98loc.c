@@ -6,6 +6,8 @@
  *  stock 98 SE and on 95 (with and without KernelEx) and diff k98loc.log.
  *  1. IsValidLocale(LCID_SUPPORTED / LCID_INSTALLED) for every LCID with language 01h-7Fh and sublanguage 00h-1Fh
  *     (only LCIDs where either is TRUE are printed), and EnumSystemLocalesA's two lists.
+ *     Each locale below is dumped by a child process of its own ("k98loc child LCID"); LOCALE_FONTSIGNATURE
+ *     is printed in hex.
  *  2. For every such LCID and for LCID 0439, 0441 (Swahili), 043E (Malay), 042F (Macedonian), 0456 (Galician)...
  *     (the probable 98-only ones): GetLocaleInfoA and GetLocaleInfoW with LOCALE_NOUSEROVERRIDE for every
  *     LCTYPE 1-1100h that answers (value in quotes / hex for W), then GetDateFormatA (short, long), GetTimeFormatA,
@@ -16,6 +18,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 static FILE* g;
 
@@ -45,7 +48,13 @@ static void dump(LCID lc)
 	for (t = 1; t <= 0x1100; t++) {
 		a[0] = 0;
 		r = GetLocaleInfoA(lc, t | LOCALE_NOUSEROVERRIDE, a, sizeof(a));
-		if (r > 0)
+		if (r > 0 && t == LOCALE_FONTSIGNATURE) {
+			/* binary: every byte in hex (a string would stop at the first zero byte) */
+			fprintf(g, " %04lx %03lx A %d hex", lc, t, r);
+			for (i = 0; i < r && i < (int) sizeof(a); i++)
+				fprintf(g, " %02x", (unsigned char) a[i]);
+			fprintf(g, "\n");
+		} else if (r > 0)
 			fprintf(g, " %04lx %03lx A %d '%s'\n", lc, t, r, a);
 		w[0] = 0;
 		r = GetLocaleInfoW(lc, t | LOCALE_NOUSEROVERRIDE, w, 512);
@@ -69,16 +78,50 @@ static void dump(LCID lc)
 	fflush(g);
 }
 
-int main(void)
+/* each locale is dumped by a child process of its own: on 95 and 98 SE alike GetLocaleInfoA stopped answering for
+ * every locale not dumped yet after some 40 of them in one process (parity run 1), which made later locales look
+ * empty */
+static void dump_in_child(const char* exe, const char* log, LCID lc)
+{
+	char cmd[MAX_PATH + 40];
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	sprintf(cmd, "\"%s\" child %04lx", exe, lc);
+	if (CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+		WaitForSingleObject(pi.hProcess, 600000);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	} else {
+		g = fopen(log, "a");
+		if (g) {
+			fprintf(g, "locale %04lx: child not started, error %lu\n", lc, GetLastError());
+			fclose(g);
+		}
+	}
+}
+
+int main(int argc, char** argv)
 {
 	static const LCID extra[] = { 0x0439, 0x0441, 0x043e, 0x083e, 0x042f, 0x0456, 0x0457, 0x0443, 0x0843, 0x0444,
 		0x042b, 0x0437, 0x0447, 0x0449, 0x044a, 0x044b, 0x044e, 0x0446, 0x0440, 0x0450, 0x045a, 0x0465 };
 	static BYTE seen[0x8000];
 	char log[MAX_PATH], *s;
 	unsigned lang, sub, i;
-	GetModuleFileNameA(0, log, MAX_PATH);
+	char exe[MAX_PATH];
+	GetModuleFileNameA(0, exe, MAX_PATH);
+	strcpy(log, exe);
 	s = strrchr(log, '\\');
 	strcpy(s + 1, "k98loc.log");
+	if (argc == 3 && !strcmp(argv[1], "child")) {
+		g = fopen(log, "a");
+		if (!g)
+			return 1;
+		dump(strtoul(argv[2], NULL, 16));
+		fclose(g);
+		return 0;
+	}
 	g = fopen(log, "w");
 	if (!g)
 		return 1;
@@ -100,9 +143,13 @@ int main(void)
 		}
 	for (i = 0; i < sizeof(extra) / sizeof(extra[0]); i++)
 		seen[extra[i]] = 1;
+	fclose(g);
 	for (i = 0; i < 0x8000; i++)
 		if (seen[i])
-			dump(i);
+			dump_in_child(exe, log, i);
+	g = fopen(log, "a");
+	if (!g)
+		return 1;
 	fprintf(g, "done\n");
 	fclose(g);
 	return 0;
