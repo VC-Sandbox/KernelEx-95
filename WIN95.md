@@ -52,7 +52,9 @@ ERROR_CALL_NOT_IMPLEMENTED.
 Waitable timers on 95 are events signalled by a per-process timer thread (`common/k95imp.c`). Since this round a
 timer stops when its handle is closed (kexbases' CloseHandle for programs on 95 tells the timer code), so a handle
 value used again for another object is no longer signalled by the old timer and no completion routine of a closed
-timer runs; SetWaitableTimer on a value that is no handle fails with ERROR_INVALID_HANDLE (was
+timer runs. KernelEx's own timer-queue timers (kexbasen ThreadPool.c: CreateTimerQueueTimer, RegisterWaitForSingleObject
+timeouts) stop the same way when DeleteTimerQueueTimer or the wait's end closes them - a periodic one went on
+signalling its old handle value before. SetWaitableTimer on a value that is no handle fails with ERROR_INVALID_HANDLE (was
 ERROR_INVALID_PARAMETER) and CancelWaitableTimer on one fails too (it returned TRUE). Still different from 98
 (`verify/k98wt.c`; under Wine, `tools/wttest.c` shows exactly these against NT's answers): a timer's name is shared
 with events (CreateEventA/OpenEventA on a timer name succeed, CreateWaitableTimerA/OpenWaitableTimerA on an event

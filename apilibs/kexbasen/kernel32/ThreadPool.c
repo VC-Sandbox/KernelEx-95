@@ -149,6 +149,12 @@ BOOL init_threadpool()
 	return TRUE;
 }
 
+/* win95 port (WTIMER): on Windows 95 the waitable timers used here are common/k95imp.c's (an event signalled by a
+ * per-process timer thread); a timer closed without being cancelled - DeleteTimerQueueTimer of a periodic timer - would
+ * go on signalling its old handle value, which the next CreateEvent/CreateFile may get. k95_timer_closed stops it
+ * (a no-op on 98/ME, where the fallback timers are never created). */
+extern "C" void k95_timer_closed(HANDLE h);
+
 static VOID ActivateTimer(PWAIT_WORK_ITEM workItem)
 {
 	if (workItem->Milliseconds != INFINITE)
@@ -162,6 +168,7 @@ static VOID ActivateTimer(PWAIT_WORK_ITEM workItem)
 static VOID DestroyWaitItem(PWAIT_WORK_ITEM workItem)
 {
 	CloseHandle(workItem->CallbackEvent);
+	k95_timer_closed(workItem->TimerObject);
 	CloseHandle(workItem->TimerObject);
 	HeapFree(GetProcessHeap(),0,workItem);
 }
@@ -521,6 +528,7 @@ static PTIMER_QUEUE defaultTimerQueue = NULL;
 static VOID DestroyTimerItem(PTIMER_ITEM timer)
 {
 	CloseHandle(timer->CallbackEvent);
+	k95_timer_closed(timer->TimerObject);
 	CloseHandle(timer->TimerObject);
 	HeapFree(GetProcessHeap(),0,timer);
 }
