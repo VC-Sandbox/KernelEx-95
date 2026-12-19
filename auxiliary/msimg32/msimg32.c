@@ -201,8 +201,11 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 				{
 					if ( CombineRgn(rest, rest, clip, RGN_DIFF) > NULLREGION )
 					{
-						clipped_answer = dc_dib_bpp(hdcDest) >= 16 ? nHeightDest : 1;
-						clipped_stretch = nWidthDest != nWidthSrc || nHeightDest != nHeightSrc;
+						/* only DIB sections are measured: another destination (a DDB, the screen) keeps TRUE and
+						 * the last error as before */
+						int dbpp = dc_dib_bpp(hdcDest);
+						clipped_answer = dbpp >= 16 ? nHeightDest : 1;
+						clipped_stretch = dbpp && (nWidthDest != nWidthSrc || nHeightDest != nHeightSrc);
 					}
 					DeleteObject(rest);
 				}
@@ -320,7 +323,8 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
        *    first is drawn and the last error is 0; triangles are drawn in turn, one with an index out of range is
        *    passed over, a degenerate one is not drawn, and the answer is that of the last triangle looked at
        *    (a good one, then a degenerate one: FALSE; a degenerate one, then a good one: TRUE; only one with an
-       *    index out of range: TRUE). RECT_V is taken as RECT_H (reasoned; RECT_H measured). */
+       *    index out of range: TRUE). RECT_V is taken as RECT_H (reasoned; RECT_H measured, [gradient2]'s RECT_V cases
+       *    measure it). */
       if ( mode != GRADIENT_FILL_RECT_H && mode != GRADIENT_FILL_RECT_V && mode != GRADIENT_FILL_TRIANGLE )
         return FALSE;
       first_call();
@@ -441,7 +445,8 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
           if ( w95 )
             {
               /* win95 port: a degenerate triangle is not drawn; the last one looked at gives the answer (above) */
-              tri_answer = (LONGLONG) (v2->x - v1->x) * (v3->y - v1->y) != (LONGLONG) (v3->x - v1->x) * (v2->y - v1->y);
+              tri_answer = ((LONGLONG) v2->x - v1->x) * ((LONGLONG) v3->y - v1->y)
+                != ((LONGLONG) v3->x - v1->x) * ((LONGLONG) v2->y - v1->y);
               if ( !tri_answer )
                 continue;
             }

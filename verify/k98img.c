@@ -437,7 +437,9 @@ static void trans2_case(unsigned t, unsigned c)
 /* GradientFill: vertex indices out of range, a degenerate triangle after a good one */
 static const char* const g_grad2_cases[] = { "first call: mode 3", "RECT_H one index out of range",
 	"two RECT_H, the second out of range", "two TRIANGLEs, the second degenerate",
-	"two TRIANGLEs, the first degenerate", "TRIANGLE one index out of range" };
+	"two TRIANGLEs, the first degenerate", "TRIANGLE one index out of range",
+	/* round 5 review: RECT_V (95 takes it as RECT_H) */
+	"RECT_V one index out of range", "two RECT_V, the second out of range" };
 
 static void grad2_case(unsigned t, unsigned c)
 {
@@ -479,6 +481,8 @@ static void grad2_case(unsigned t, unsigned c)
 		}
 		break;
 	case 5: mode = GRADIENT_FILL_TRIANGLE; mesh = gt; nv = 3; gt[0].Vertex3 = 6; break;
+	case 6: mode = GRADIENT_FILL_RECT_V; gr[0].LowerRight = 7; break;
+	case 7: mode = GRADIENT_FILL_RECT_V; nm = 2; gr[1].LowerRight = 9; break;
 	}
 	PRE();
 	r = GradientFill(d.dc, v, nv, mesh, nm, mode);
