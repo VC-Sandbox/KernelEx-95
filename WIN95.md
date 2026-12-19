@@ -729,9 +729,9 @@ Not possible on 95:
 
 **Monitors, metrics, wheel, power and input** (`common/k95imp.c`, `apilibs/kexbases/k95/k95_user32.c`,
 `k95_kernel32.c`, `User32/SystemParametersInfo_fix.c`; 2026-12-18). All of this reaches only programs KernelEx
-resolves (its API tables); KernelEx's own DLLs, DOS programs and 16-bit programs never see it. Nothing here is
-measured on 98 SE or 95 yet - each point is marked reasoned and has a probe that decides it (`verify/k98mon.c`,
-`k98u32n.c`, `k98stes.c`, `k98win2.c`; the probes ran under Wine only, as a smoke test):
+resolves (its API tables); KernelEx's own DLLs, DOS programs and 16-bit programs never see it. Each point has a
+probe that decides it (`verify/k98mon.c`, `k98u32n.c`, `k98stes.c`, `k98win2.c`); the parity run of 2026-12-19
+measured them on stock 98 SE and on 95 - what it showed is marked below, the rest is still reasoned:
 - GetSystemMetrics 75-81 (replaced for programs on 95 - the one Windows 95 function changed here, and only for the
   indices where 95's own answer is 0): SM_XVIRTUALSCREEN/SM_YVIRTUALSCREEN 0, SM_CXVIRTUALSCREEN/SM_CYVIRTUALSCREEN
   the screen size, SM_CMONITORS 1, SM_SAMEDISPLAYFORMAT TRUE (multimon.h's values for one display; before, a
@@ -741,24 +741,50 @@ measured on 98 SE or 95 yet - each point is marked reasoned and has a probe that
   HKCU\Control Panel\Desktop\WheelScrollLines, else IntelliPoint's MSH_SCROLL_LINES_MSG answer, else 3; a set
   writes that value with SPIF_UPDATEINIFILE. ANSI only (SystemParametersInfoW goes through KernelEx's Unicode layer;
   the probe shows whether it arrives).
-- GetMonitorInfoA's szDevice is `\\.\DISPLAY1`, the name EnumDisplayDevicesA gives (was "DISPLAY");
-  EnumDisplayDevicesA's DeviceString is the adapter's DriverDesc (Display class key 0000); EnumDisplaySettingsExA and
-  ChangeDisplaySettingsExA take NULL or `\\.\DISPLAY1` and refuse other names (ChangeDisplaySettingsExA also a
-  non-NULL hwnd, DISP_CHANGE_BADPARAM); ENUM_CURRENT/REGISTRY_SETTINGS that 95's own refuses come from the screen DC.
-  Still open (waiting for the 98 log): DeviceID/DeviceKey (empty) and a monitor entry below `\\.\DISPLAY1`.
-- SetThreadExecutionState (was: always ES_CONTINUOUS, no effect): a state per thread, the previous one returned,
-  undefined bits refused (0); while a live thread holds ES_DISPLAY_REQUIRED or ES_SYSTEM_REQUIRED continuously, a
+- GetMonitorInfoA's szDevice is `\\.\Display1`, the name EnumDisplayDevicesA gives (was "DISPLAY");
+  EnumDisplaySettingsExA and ChangeDisplaySettingsExA take NULL or `\\.\Display1` (any case) and refuse other names
+  (ChangeDisplaySettingsExA also a non-NULL hwnd, DISP_CHANGE_BADPARAM).
+  Parity run 2026-12-19 (`k98mon` on stock 98 SE and on 95 with Microsoft's updates; fixed to 98's answers):
+  MonitorFromWindow of a handle that is not a window gives NULL with every flag; GetMonitorInfoA's failures leave
+  the last error alone (was 87); EnumDisplayDevicesA gives the adapter and, below `\\.\DISPLAY1`, its monitor
+  (`<name>\Monitor1`) as the configuration manager has them - the present device of class Display / Monitor
+  (HKEY_DYN_DATA\Config Manager\Enum), DeviceID its Enum key, DeviceKey `System\CurrentControlSet\Services\Class\`
+  + its Driver, DeviceString its FriendlyName else its driver's DriverDesc, StateFlags 15h (VGA compatible too); with
+  cb 420 DeviceID/DeviceKey are left out and the call succeeds, as on 98. ENUM_CURRENT_SETTINGS /
+  ENUM_REGISTRY_SETTINGS never reach 95's EnumDisplaySettingsA, which answered them TRUE with garbage
+  ("0x15829x16248"): the mode in use with fields 001C0020h (001E0020h for the registry settings), no frequency, as
+  98; listed modes carry DM_POSITION too; EnumDisplaySettingsA itself now takes `\\.\Display1` (95's refuses any
+  name). SPI_GETWHEELSCROLLLINES with a NULL buffer is TRUE (98) instead of error 87. GetSysColor 25 is 180,180,180
+  with a brush (95: 0, no brush) and 26's default 0,0,255 (98 SE without a Colors key; was 0,0,128).
+  Differences that stay: GetVersion (VERDEF, a decision for the user), SM_MOUSEPRESENT 75 on 98 against 1 (one 98
+  value, its meaning unknown), SM_MOUSEWHEELPRESENT 1 on 98 (98's mouse driver reads QEMU's wheel; 95's does not, so
+  0 is right there), the device IDs (95 enumerates the adapter as ROOT\*PNP0905, 98 on PCI), SystemParametersInfoW
+  (stub on stock 98; KernelEx's Unicode layer answers it on 98 too).
+- SetThreadExecutionState (was: always ES_CONTINUOUS, no effect): a state per thread, as measured on 98 SE
+  (`k98stes seq`): only calls with ES_CONTINUOUS change it, keeping their ES_SYSTEM_REQUIRED / ES_DISPLAY_REQUIRED
+  bits (ES_USER_PRESENT and unknown bits dropped, nothing refused); every call returns ES_CONTINUOUS | the kept
+  bits (was: the last flags, and 0 for unknown bits); while a live thread holds ES_DISPLAY_REQUIRED or ES_SYSTEM_REQUIRED continuously, a
   helper thread re-sets the screen saver's own "active" value every 20 s (no ini write, no broadcast), which should
   restart USER's screen-saver countdown - `k98stes hold 150` on 95 decides it. Not done: APM idle suspend and monitor
   power-down timers (95's VPOWERD offers programs no busy request).
 - GetMouseMovePoints and the four OnNow thunks of 98's USER32 (HasSystemSleepStarted, UserIsSystemResumeAutomatic,
   UserSetDeviceHoldState, UserTickleTimer; argument counts from 98's export entries) are now in the tables: 95's
   USER keeps no mouse history, so GetMouseMovePoints (and KernelEx's GetMouseMovePointsEx, which calls it) answers
-  -1 with ERROR_POINT_NOT_FOUND after the documented argument checks (ERROR_INVALID_PARAMETER); the thunks answer 0.
+  -1, as 98 SE does for a point not in its history; a wrong cbSize or any resolution but GMMP_USE_DISPLAY_POINTS
+  returns 87 as the value; the last error is never changed (measured, `k98u32n`). The thunks answer 0 (98:
+  UserSetDeviceHoldState and UserTickleTimer return leftover 16-bit register values that move between calls - not
+  copied).
 - RealChildWindowFromPoint passes over children whose WM_NCHITTEST is HTTRANSPARENT (group boxes) except static
-  controls, as documented (was ChildWindowFromPointEx); GetWindowInfo's WS_ACTIVECAPTION follows the foreground
-  window (GetActiveWindow also names a background thread's window); SendInput with a count of 0 fails with
-  ERROR_INVALID_PARAMETER.
+  controls, as documented (was ChildWindowFromPointEx), and with nothing below gives the group box itself (98 SE,
+  `k98win2`; was the parent); GetWindowInfo's WS_ACTIVECAPTION follows the foreground window (GetActiveWindow also
+  names a background thread's window), cbSize 0 and bad handles fail without an error code (98). Measured on 98 SE
+  and now the same: SendInput's argument failures (count 0, NULL, wrong cbSize) and an unknown input type return 0
+  without an error code; TrackMouseEvent fails a wrong cbSize, leaves the caller's structure alone (COMCTL32's
+  emulation wrote 400 over HOVER_DEFAULT) and never leaves COMCTL32's error 127 behind; GetWindowModuleFileNameA
+  finds another process's module with ToolHelp (the taskbar gives EXPLORER.EXE, was the caller's own EXE), counts the
+  terminating zero as 98 does, gives the desktop `<system>\user.exe`, and fails a bad handle without an error code.
+  Still different, cursor-dependent: TME_QUERY after TME_LEAVE (98 still reported the leave tracking; COMCTL32 ends
+  it at once when the cursor is outside the window) - `k98win2` now puts the cursor into the window first.
 - Not changed, and why: WM_MOUSEWHEEL is not produced (95's mouse driver does not read the wheel; with IntelliPoint
   95 programs get MSH_MOUSEWHEEL, and turning it into WM_MOUSEWHEEL needs a message hook in every GUI thread of a
   KernelEx program; 95's own controls would still not scroll). GetAltTabInfo still fails (95's Alt+Tab window is
@@ -1376,10 +1402,10 @@ with this build:
 | `verify/k98aux.c` (the DLLs 95 lacks) | all load | all load (KernelEx's aux95 DLLs) |
 | `verify/k98iph.c` (IPHLPAPI) | reference | the same tables and parameters; interface numbers are each stack's own |
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
-| `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | not yet run | not yet run (2026-12-18; Wine smoke test only) |
-| `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | not yet run | not yet run |
-| `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | not yet run | not yet run |
-| `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | not yet run | not yet run |
+| `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | reference (parity run 2026-12-19) | 33 lines differed; fixed to 98's answers except GetVersion, SM_MOUSEPRESENT/SM_MOUSEWHEELPRESENT and the machine's device IDs (see Monitors above); not rerun yet |
+| `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | reference (2026-12-19) | GetMouseMovePoints fixed to 98's answers; Ex is KernelEx's on both; the thunks' leftover values not copied; not rerun yet |
+| `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | reference (`seq`, 2026-12-19) | `seq` fixed to 98's sequence; not rerun yet; `hold`/`sys`/`none` not run |
+| `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | reference (2026-12-19) | fixed to 98's answers except the cursor-dependent TME_QUERY line; the probe now places the cursor and prints GetWindowInfo cbSize 59/61; not rerun yet |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
 | `verify/k98auxp.c` (parity round: CFGMGR32 mark functions, POWRPROF schemes and PowerCfg keys, USP10 allocators, HID, STI, IPHLPAPI GetAdapterIndex/GetRTTAndHopCount; `k98auxp args` on 98 SE only) | not run yet | not run yet (under Wine with the aux95 DLLs: CFGMGR32 mark functions 8/12 argument bytes, HID/STI as described above; IPHLPAPI cannot run under Wine - aux95's WsControl path overflows Wine's stack, also before this round) |

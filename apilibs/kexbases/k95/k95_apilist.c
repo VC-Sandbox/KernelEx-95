@@ -153,6 +153,7 @@ extern "C" void k95sym_EndMenu(void) __asm__("_k95_EndMenu@0");
 extern "C" void k95sym_EnumChildWindows(void) __asm__("_k95_EnumChildWindows@12");
 extern "C" void k95sym_EnumDisplayDevicesA(void) __asm__("_EnumDisplayDevicesA@16");
 extern "C" void k95sym_EnumDisplayMonitors(void) __asm__("_EnumDisplayMonitors@16");
+extern "C" void k95sym_EnumDisplaySettingsA(void) __asm__("_k95_EnumDisplaySettingsA@12");
 extern "C" void k95sym_EnumDisplaySettingsExA(void) __asm__("_EnumDisplaySettingsExA@16");
 extern "C" void k95sym_EnumThreadWindows(void) __asm__("_k95_EnumThreadWindows@12");
 extern "C" void k95sym_EnumWindows(void) __asm__("_k95_EnumWindows@8");
@@ -229,6 +230,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("EnumChildWindows", k95sym_EnumChildWindows),
 	DECL_API("EnumDisplayDevicesA", k95sym_EnumDisplayDevicesA),
 	DECL_API("EnumDisplayMonitors", k95sym_EnumDisplayMonitors),
+	DECL_API("EnumDisplaySettingsA", k95sym_EnumDisplaySettingsA),
 	DECL_API("EnumDisplaySettingsExA", k95sym_EnumDisplaySettingsExA),
 	DECL_API("EnumThreadWindows", k95sym_EnumThreadWindows),
 	DECL_API("EnumWindows", k95sym_EnumWindows),
@@ -293,7 +295,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffooffofffoooooffffffffffffoffooofffffffffffffffffffffffffofffffffffff";
+static const char k95_user32_kinds[] = "fffffooffoffofoooooffffffffffffoffooofffffffffffffffffffffffffofffffffffff";
 
 extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 extern "C" void k95sym_CreateBrushIndirect(void) __asm__("_k95_CreateBrushIndirect@4");
@@ -2020,9 +2022,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[926];
-apilib_named_api k95_kept_apis[926];
-extern "C" const int k95_kept_apis_size = 926;
+extern "C" apilib_named_api k95_kept_apis[927];
+apilib_named_api k95_kept_apis[927];
+extern "C" const int k95_kept_apis_size = 927;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2090,6 +2092,7 @@ extern "C" const int k95_kept_apis_size = 926;
  *   USER32.EnumChildWindows: k95/*.c
  *   USER32.EnumDisplayDevicesA: k95imp.c
  *   USER32.EnumDisplayMonitors: k95imp.c
+ *   USER32.EnumDisplaySettingsA: k95/*.c
  *   USER32.EnumDisplaySettingsExA: k95imp.c
  *   USER32.EnumThreadWindows: k95/*.c
  *   USER32.EnumWindows: k95/*.c

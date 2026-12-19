@@ -37,6 +37,7 @@ BOOL WINAPI SystemParametersInfoA_fix(
 )
 {
 	BOOL ret;
+	DWORD le = GetLastError();
 	
 	if ((kexGetVersion() & 0x8000ffff) == 0x80000004 && k95_spi(uiAction, uiParam, pvParam, fWinIni, &ret))
 		return ret;   /* win95 port: an action Windows 98 added (95 fails it) */
@@ -50,10 +51,10 @@ BOOL WINAPI SystemParametersInfoA_fix(
 	{
 		if (uiAction == SPI_GETWHEELSCROLLLINES)
 		{
-			if (!pvParam)
+			if (!pvParam)          /* 98 SE: TRUE, nothing written, last error unchanged (verify/k98mon.c) */
 			{
-				SetLastError(ERROR_INVALID_PARAMETER);
-				return FALSE;
+				SetLastError(le);
+				return TRUE;
 			}
 			*(UINT*) pvParam = k95_wheel_scroll_lines();
 			return TRUE;

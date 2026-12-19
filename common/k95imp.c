@@ -723,9 +723,12 @@ K95STR(lstrcpyW)
 K95STR(lstrcatW)
 
 /********************************* USER32 *********************************/
-/* ---- monitors: Windows 95 has one display; the same answers multimon.h gives programs on such a system ---- */
+/* ---- monitors: Windows 95 has one display; for programs, the answers Windows 98 SE gives on such a system ----
+ * Measured on 98 SE (verify/k98mon.c, parity run 2026-12-19): failures leave the last error alone; a window handle
+ * that is not a window gives NULL whatever the flags (NULL itself is "no window" and takes the default); the adapter
+ * is "\\.\Display1", the monitor below it "<adapter name as given>\Monitor1". */
 #define K95_PRIMARY_MONITOR ((HMONITOR) 0x12340042)
-#define K95_DISPLAY1 "\\\\.\\DISPLAY1"
+#define K95_DISPLAY1 "\\\\.\\Display1"
 
 static BOOL k95_on_screen(LONG x, LONG y)
 {
@@ -751,22 +754,22 @@ K95IMP("USER32", HMONITOR, MonitorFromRect, 8, (LPCRECT lprc, DWORD dwFlags), (l
 K95IMP("USER32", HMONITOR, MonitorFromWindow, 8, (HWND hwnd, DWORD dwFlags), (hwnd, dwFlags))
 {
 	RECT rc;
+	if (hwnd && !IsWindow(hwnd))      /* 98 SE: NULL with every flag, last error unchanged */
+		return NULL;
 	if ((dwFlags & (MONITOR_DEFAULTTOPRIMARY | MONITOR_DEFAULTTONEAREST)) ||
-			(IsWindow(hwnd) && !IsIconic(hwnd) && GetWindowRect(hwnd, &rc) &&
+			(hwnd && !IsIconic(hwnd) && GetWindowRect(hwnd, &rc) &&
 			 rc.right > 0 && rc.bottom > 0 && rc.left < GetSystemMetrics(SM_CXSCREEN) &&
-			 rc.top < GetSystemMetrics(SM_CYSCREEN)) || (IsWindow(hwnd) && IsIconic(hwnd)))
+			 rc.top < GetSystemMetrics(SM_CYSCREEN)) || (hwnd && IsIconic(hwnd)))
 		return K95_PRIMARY_MONITOR;
 	return NULL;
 }
 
+/* 98 SE: a bad handle, cbSize 0 or 41 fail without touching the last error */
 K95IMP("USER32", BOOL, GetMonitorInfoA, 8, (HMONITOR hMonitor, LPMONITORINFO lpmi), (hMonitor, lpmi))
 {
 	if (hMonitor != K95_PRIMARY_MONITOR || !lpmi ||
 			(lpmi->cbSize != sizeof(MONITORINFO) && lpmi->cbSize != sizeof(MONITORINFOEXA)))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	SetRect(&lpmi->rcMonitor, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
 	if (!SystemParametersInfoA(SPI_GETWORKAREA, 0, &lpmi->rcWork, 0))
 		lpmi->rcWork = lpmi->rcMonitor;
@@ -793,63 +796,155 @@ K95IMP("USER32", BOOL, EnumDisplayMonitors, 16, (HDC hdc, LPCRECT lprcClip, MONI
 	return lpfnEnum ? lpfnEnum(K95_PRIMARY_MONITOR, hdc, &rc, dwData) : FALSE;
 }
 
-/* the display adapter's description: DriverDesc of the Display class key 0000, as the Device Manager shows it
- * (98 SE's DeviceString is the adapter's driver description - PARITY_INVENTORY MONITOR; verify/k98mon.c) */
-static void k95_display_desc(char* out, DWORD size)
+/* The display adapter and its monitor as the configuration manager has them. 98 SE (verify/k98mon.c, with its
+ * registry): DeviceID is the device's HKLM\Enum key ("PCI\VEN_1234&DEV_1111&...\BUS_00&DEV_02&FUNC_00",
+ * "MONITOR\RHT1234\..."), DeviceKey "System\CurrentControlSet\Services\Class\" + its Driver value ("Display\0002"),
+ * DeviceString the device's FriendlyName ("QEMU Monitor"), else its driver's DriverDesc (the adapter has no
+ * FriendlyName and 98 gave "QEMU STD VGA PCI Adapter", its DriverDesc, not its DeviceDesc). Present devices are the
+ * ones under HKEY_DYN_DATA\Config Manager\Enum (HardWareKey); the first of the class is taken (one display). */
+#define K95_DEV_CLASS_KEY "System\\CurrentControlSet\\Services\\Class\\"
+typedef struct { char id[128], key[128], desc[128]; } k95_devinfo;
+
+static BOOL k95_reg_str(HKEY k, const char* sub, const char* name, char* out, DWORD size)
 {
-	HKEY k;
+	HKEY s = k;
 	DWORD type, n = size;
-	lstrcpyA(out, "Display");
-	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Services\\Class\\Display\\0000", 0,
-			KEY_READ, &k) == ERROR_SUCCESS)
-	{
-		if (RegQueryValueExA(k, "DriverDesc", NULL, &type, (BYTE*) out, &n) != ERROR_SUCCESS || type != REG_SZ || !out[0])
-			lstrcpyA(out, "Display");
-		out[size - 1] = 0;
-		RegCloseKey(k);
-	}
+	BOOL ok;
+	if (sub && RegOpenKeyExA(k, sub, 0, KEY_READ, &s) != ERROR_SUCCESS)
+		return FALSE;
+	ok = RegQueryValueExA(s, name, NULL, &type, (BYTE*) out, &n) == ERROR_SUCCESS && type == REG_SZ && n && out[0];
+	out[size - 1] = 0;
+	if (sub)
+		RegCloseKey(s);
+	if (!ok)
+		out[0] = 0;
+	return ok;
 }
 
-/* NULL or the one adapter's name: TRUE */
+static BOOL k95_find_device(const char* cls, k95_devinfo* di)
+{
+	HKEY cm, dev;
+	DWORD i;
+	char sub[16], hw[128], c[32], drv[64];
+	BOOL found = FALSE;
+	memset(di, 0, sizeof(*di));
+	if (RegOpenKeyExA(HKEY_DYN_DATA, "Config Manager\\Enum", 0, KEY_READ, &cm) != ERROR_SUCCESS)
+		return FALSE;
+	for (i = 0 ; !found && RegEnumKeyA(cm, i, sub, sizeof(sub)) == ERROR_SUCCESS ; i++)
+	{
+		char path[160];
+		if (!k95_reg_str(cm, sub, "HardWareKey", hw, sizeof(hw)) || lstrlenA(hw) > 120)
+			continue;
+		lstrcpyA(path, "Enum\\");
+		lstrcatA(path, hw);
+		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &dev) != ERROR_SUCCESS)
+			continue;
+		if (k95_reg_str(dev, NULL, "Class", c, sizeof(c)) && !lstrcmpiA(c, cls))
+		{
+			found = TRUE;
+			lstrcpyA(di->id, hw);
+			if (k95_reg_str(dev, NULL, "Driver", drv, sizeof(drv)))
+			{
+				lstrcpyA(di->key, K95_DEV_CLASS_KEY);
+				lstrcatA(di->key, drv);
+			}
+			if (!k95_reg_str(dev, NULL, "FriendlyName", di->desc, sizeof(di->desc)) && di->key[0])
+				k95_reg_str(HKEY_LOCAL_MACHINE, di->key, "DriverDesc", di->desc, sizeof(di->desc));
+			if (!di->desc[0])
+				k95_reg_str(dev, NULL, "DeviceDesc", di->desc, sizeof(di->desc));
+		}
+		RegCloseKey(dev);
+	}
+	RegCloseKey(cm);
+	return found;
+}
+
+/* NULL or the one adapter's name (any case): TRUE */
 static BOOL k95_is_display1(LPCSTR name)
 {
 	return !name || !lstrcmpiA(name, K95_DISPLAY1);
 }
 
+/* 98 SE: adapter 0 of NULL and monitor 0 of "\\.\DISPLAY1", StateFlags 15h for both (attached, primary, VGA
+ * compatible); cb 420 still succeeds with DeviceID and DeviceKey left out, cb 424 and 428 give everything; other
+ * names and indexes fail; no failure touches the last error. Below the StateFlags field (cb < 168) it fails
+ * (not measured). */
+#define K95_DD_BASE ((DWORD) (size_t) &((DISPLAY_DEVICEA*) 0)->DeviceID)
 K95IMP("USER32", BOOL, EnumDisplayDevicesA, 16, (LPCSTR lpDevice, DWORD iDevNum, PDISPLAY_DEVICEA lpDisplayDevice,
 		DWORD dwFlags), (lpDevice, iDevNum, lpDisplayDevice, dwFlags))
 {
-	if (lpDevice || iDevNum != 0 || !lpDisplayDevice || lpDisplayDevice->cb < sizeof(DISPLAY_DEVICEA))
+	k95_devinfo di;
+	DWORD le = GetLastError();
+	BOOL monitor = lpDevice != NULL;
+	if ((lpDevice && (lstrlenA(lpDevice) > 23 || !k95_is_display1(lpDevice))) || iDevNum != 0 || !lpDisplayDevice ||
+			lpDisplayDevice->cb < K95_DD_BASE)
 		return FALSE;
-	memset((BYTE*) lpDisplayDevice + sizeof(DWORD), 0, sizeof(DISPLAY_DEVICEA) - sizeof(DWORD));
-	lstrcpyA(lpDisplayDevice->DeviceName, K95_DISPLAY1);
-	k95_display_desc(lpDisplayDevice->DeviceString, sizeof(lpDisplayDevice->DeviceString));
-	lpDisplayDevice->StateFlags = DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE;
+	if (!k95_find_device(monitor ? "Monitor" : "Display", &di))
+	{
+		if (monitor)
+		{
+			SetLastError(le);
+			return FALSE;
+		}
+		k95_reg_str(HKEY_LOCAL_MACHINE, K95_DEV_CLASS_KEY "Display\\0000", "DriverDesc", di.desc, sizeof(di.desc));
+		if (!di.desc[0])
+			lstrcpyA(di.desc, "Display");
+	}
+	SetLastError(le);
+	memset((BYTE*) lpDisplayDevice + sizeof(DWORD), 0, K95_DD_BASE - sizeof(DWORD));
+	if (monitor)
+	{
+		lstrcpyA(lpDisplayDevice->DeviceName, lpDevice);
+		lstrcatA(lpDisplayDevice->DeviceName, "\\Monitor1");
+	}
+	else
+		lstrcpyA(lpDisplayDevice->DeviceName, K95_DISPLAY1);
+	lstrcpynA(lpDisplayDevice->DeviceString, di.desc, sizeof(lpDisplayDevice->DeviceString));
+	lpDisplayDevice->StateFlags = DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE |
+			DISPLAY_DEVICE_VGA_COMPATIBLE;
+	if (lpDisplayDevice->cb >= sizeof(DISPLAY_DEVICEA))
+	{
+		lstrcpynA(lpDisplayDevice->DeviceID, di.id, sizeof(lpDisplayDevice->DeviceID));
+		lstrcpynA(lpDisplayDevice->DeviceKey, di.key, sizeof(lpDisplayDevice->DeviceKey));
+	}
 	return TRUE;
 }
 
-/* 95's EnumDisplaySettingsA takes no device name; the one adapter's name means the display, another name fails.
- * ENUM_CURRENT_SETTINGS / ENUM_REGISTRY_SETTINGS, when 95's own refuses them: the mode in use, from the screen DC
- * (reasoned; verify/k98mon.c compares the fields with 98 SE's). EDS_RAWMODE changes nothing: 95 lists every mode
- * its driver has. */
+/* The mode in use, as 98 SE reports ENUM_CURRENT_SETTINGS / ENUM_REGISTRY_SETTINGS (verify/k98mon.c): fields
+ * BITSPERPEL | PELSWIDTH | PELSHEIGHT | POSITION (001C0020h; the registry settings also DISPLAYFLAGS, 001E0020h),
+ * no frequency, position 0,0. Windows 95's own EnumDisplaySettingsA does not refuse these two numbers: it returns
+ * TRUE with whatever lies there (measured: "0x15829x16248"), so they never reach it. Not measured: whether 98 reads
+ * the registry settings from elsewhere than the mode in use (equal on the measured machine). */
+static BOOL k95_current_mode(LPDEVMODEA dm, BOOL registry)
+{
+	HDC dc;
+	if (!dm || !(dc = GetDC(NULL)))
+		return FALSE;
+	dm->dmBitsPerPel = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
+	dm->dmPelsWidth = GetDeviceCaps(dc, HORZRES);
+	dm->dmPelsHeight = GetDeviceCaps(dc, VERTRES);
+	ReleaseDC(NULL, dc);
+	dm->dmPosition.x = dm->dmPosition.y = 0;
+	dm->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION | (registry ? DM_DISPLAYFLAGS : 0);
+	dm->dmDisplayFlags = 0;
+	return TRUE;
+}
+
+/* 95's EnumDisplaySettingsA takes no device name; the one adapter's name (any case) means the display, another
+ * name fails. A listed mode carries DM_POSITION too, as on 98 SE (001C0020h for mode 0, measured). EDS_RAWMODE
+ * changes nothing: 95 lists every mode its driver has. Also kexbases' EnumDisplaySettingsA for programs on 95
+ * (k95_user32.c). */
 K95IMP("USER32", BOOL, EnumDisplaySettingsExA, 16, (LPCSTR lpszDeviceName, DWORD iModeNum, LPDEVMODEA lpDevMode,
 		DWORD dwFlags), (lpszDeviceName, iModeNum, lpDevMode, dwFlags))
 {
-	HDC dc;
 	if (!k95_is_display1(lpszDeviceName))
 		return FALSE;
-	if (EnumDisplaySettingsA(NULL, iModeNum, lpDevMode))
-		return TRUE;
-	if ((iModeNum != ENUM_CURRENT_SETTINGS && iModeNum != ENUM_REGISTRY_SETTINGS) || !lpDevMode)
+	if (iModeNum == ENUM_CURRENT_SETTINGS || iModeNum == ENUM_REGISTRY_SETTINGS)
+		return k95_current_mode(lpDevMode, iModeNum == ENUM_REGISTRY_SETTINGS);
+	if (!EnumDisplaySettingsA(NULL, iModeNum, lpDevMode))
 		return FALSE;
-	if (!(dc = GetDC(NULL)))
-		return FALSE;
-	lpDevMode->dmBitsPerPel = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
-	lpDevMode->dmPelsWidth = GetDeviceCaps(dc, HORZRES);
-	lpDevMode->dmPelsHeight = GetDeviceCaps(dc, VERTRES);
-	lpDevMode->dmDisplayFrequency = GetDeviceCaps(dc, VREFRESH);
-	lpDevMode->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
-	ReleaseDC(NULL, dc);
+	lpDevMode->dmFields |= DM_POSITION;
+	lpDevMode->dmPosition.x = lpDevMode->dmPosition.y = 0;
 	return TRUE;
 }
 
@@ -863,16 +958,18 @@ K95IMP("USER32", LONG, ChangeDisplaySettingsExA, 20, (LPCSTR lpszDeviceName, LPD
 }
 
 /* ---- input ---- */
+/* 98 SE (verify/k98win2.c): count 0, a NULL array, cbSize other than sizeof(INPUT) give 0 and leave the last error
+ * alone; INPUT_HARDWARE is accepted (and does nothing here); an unknown type gives 0 when it is the first input -
+ * here the inputs before it are sent and counted (only the first position was measured). */
 K95IMP("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize), (cInputs, pInputs, cbSize))
 {
 	UINT i;
-	if (cbSize != sizeof(INPUT) || !pInputs || !cInputs)  /* count 0 too: reasoned, verify/k98win2.c */
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
+	if (cbSize != sizeof(INPUT) || !pInputs || !cInputs)
 		return 0;
-	}
 	for (i = 0 ; i < cInputs ; i++)
 	{
+		if (pInputs[i].type > INPUT_HARDWARE)
+			return i;
 		if (pInputs[i].type == INPUT_KEYBOARD)
 			keybd_event((BYTE) pInputs[i].ki.wVk, (BYTE) pInputs[i].ki.wScan,
 					pInputs[i].ki.dwFlags & (KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP), pInputs[i].ki.dwExtraInfo);
@@ -883,20 +980,38 @@ K95IMP("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize
 	return cInputs;
 }
 
-/* COMCTL32 4.70 and later (Internet Explorer 3+) offer the same function to Windows 95 */
+/* COMCTL32 4.70 and later (Internet Explorer 3+) offer the same function to Windows 95. 98 SE (verify/k98win2.c)
+ * never changes the last error here (COMCTL32's first call leaves 127 from its own GetProcAddress of USER32's
+ * TrackMouseEvent), fails a wrong cbSize (COMCTL32 accepts it) and leaves the caller's structure as it was
+ * (COMCTL32 writes 400 over HOVER_DEFAULT) - except for TME_QUERY, which fills it. */
 K95IMP("USER32", BOOL, TrackMouseEvent, 4, (LPTRACKMOUSEEVENT lpEventTrack), (lpEventTrack))
 {
 	typedef BOOL (WINAPI *tme_t)(LPTRACKMOUSEEVENT);
 	static tme_t tme;
+	DWORD le = GetLastError();
+	TRACKMOUSEEVENT copy;
+	BOOL r;
+	if (!lpEventTrack || lpEventTrack->cbSize != sizeof(TRACKMOUSEEVENT))
+		return FALSE;
 	if (!tme)
 	{
 		HMODULE h = LoadLibraryA("COMCTL32.DLL");
 		tme = h ? (tme_t) GetProcAddress(h, "_TrackMouseEvent") : NULL;
 	}
-	if (tme)
-		return tme(lpEventTrack);
-	not_implemented();
-	return FALSE;
+	if (!tme)
+	{
+		not_implemented();
+		return FALSE;
+	}
+	if (lpEventTrack->dwFlags & TME_QUERY)
+		r = tme(lpEventTrack);
+	else
+	{
+		copy = *lpEventTrack;
+		r = tme(&copy);
+	}
+	SetLastError(le);
+	return r;
 }
 
 K95IMP("USER32", BOOL, GetCursorInfo, 4, (PCURSORINFO pci), (pci))
@@ -912,13 +1027,12 @@ K95IMP("USER32", BOOL, GetCursorInfo, 4, (PCURSORINFO pci), (pci))
 }
 
 /* ---- windows ---- */
+/* 98 SE (verify/k98win2.c): a bad handle and cbSize 0 fail without touching the last error; other wrong sizes are
+ * refused the same way here (not measured yet - the probe prints 59 and 61) */
 K95IMP("USER32", BOOL, GetWindowInfo, 8, (HWND hwnd, PWINDOWINFO pwi), (hwnd, pwi))
 {
-	if (!pwi || !IsWindow(hwnd))
-	{
-		SetLastError(ERROR_INVALID_WINDOW_HANDLE);
+	if (!pwi || pwi->cbSize != sizeof(WINDOWINFO) || !IsWindow(hwnd))
 		return FALSE;
-	}
 	GetWindowRect(hwnd, &pwi->rcWindow);
 	GetClientRect(hwnd, &pwi->rcClient);
 	MapWindowPoints(hwnd, NULL, (LPPOINT) &pwi->rcClient, 2);
@@ -980,7 +1094,8 @@ K95IMP("USER32", HWND, RealChildWindowFromPoint, 12, (HWND hwndParent, POINT ptP
 {
 	/* as documented for 98: like ChildWindowFromPoint, but a visible child whose WM_NCHITTEST answers HTTRANSPARENT
 	 * at the point (a group box) is passed over for the next child below it there; static controls are returned
-	 * even when transparent. With nothing else below, the parent (reasoned; verify/k98win2.c). */
+	 * even when transparent. With nothing else below, the topmost visible child there - the group box itself, inside
+	 * it and on its frame (measured on 98 SE, verify/k98win2.c). */
 	HWND hit = ChildWindowFromPointEx(hwndParent, ptParentClientCoords, CWP_SKIPINVISIBLE), child;
 	POINT scr = ptParentClientCoords;
 	if (!hit || hit == hwndParent)
@@ -999,18 +1114,72 @@ K95IMP("USER32", HWND, RealChildWindowFromPoint, 12, (HWND hwndParent, POINT ptP
 		if (GetClassNameA(child, cls, sizeof(cls)) && !lstrcmpiA(cls, "Static"))
 			return child;
 	}
-	return hwndParent;
+	return hit;
+}
+
+/* 98 SE (verify/k98win2.c): the path of the module whose instance handle the window has, in whatever process the
+ * window belongs to (the taskbar gives Explorer's EXE); the count includes the terminating zero ("C:\PAR1\K98WIN2.EXE"
+ * 20, "C:\WINDOWS\EXPLORER.EXE" 24); the desktop window gives 16-bit USER's file, "<system>\user.exe", counted
+ * without the zero (26); a buffer of 0 or 1 characters gives 0 and ""; a bad handle 0; no case touches the last
+ * error. Another process's module is found with ToolHelp (95 KERNEL32 has it). A window with a 16-bit instance other
+ * than the desktop: 0 (not measured). */
+#include <tlhelp32.h>
+static UINT k95_module_path(DWORD pid, HMODULE mod, LPSTR out, UINT cch)
+{
+	UINT n = 0;
+	if (pid == GetCurrentProcessId())
+		n = GetModuleFileNameA(mod, out, cch);
+	else
+	{
+		MODULEENTRY32 me;
+		HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+		if (snap == INVALID_HANDLE_VALUE)
+			return 0;
+		me.dwSize = sizeof(me);
+		if (Module32First(snap, &me))
+			do
+			{
+				if (me.hModule == mod)
+				{
+					lstrcpynA(out, me.szExePath, cch);
+					n = lstrlenA(out);
+					break;
+				}
+			} while (Module32Next(snap, &me));
+		CloseHandle(snap);
+	}
+	return n;
 }
 
 K95IMP("USER32", UINT, GetWindowModuleFileNameA, 12, (HWND hwnd, LPSTR pszFileName, UINT cchFileNameMax),
 		(hwnd, pszFileName, cchFileNameMax))
 {
-	if (!IsWindow(hwnd))
+	DWORD le = GetLastError(), pid = 0;
+	HMODULE mod;
+	UINT n = 0;
+	if (IsWindow(hwnd) && pszFileName && cchFileNameMax > 1)
 	{
-		SetLastError(ERROR_INVALID_WINDOW_HANDLE);
-		return 0;
+		if (hwnd == GetDesktopWindow())
+		{
+			char sys[MAX_PATH];
+			UINT k = GetSystemDirectoryA(sys, MAX_PATH - 10);
+			if (k && k < MAX_PATH - 10)
+			{
+				lstrcatA(sys, "\\user.exe");
+				lstrcpynA(pszFileName, sys, cchFileNameMax);
+				n = lstrlenA(pszFileName);
+			}
+		}
+		else if ((mod = (HMODULE) GetWindowLongA(hwnd, GWL_HINSTANCE)) != NULL && HIWORD((DWORD) mod) &&
+				GetWindowThreadProcessId(hwnd, &pid))
+		{
+			n = k95_module_path(pid, mod, pszFileName, cchFileNameMax);
+			if (n && n + 1 <= cchFileNameMax)
+				n++;
+		}
 	}
-	return GetModuleFileNameA((HMODULE) GetWindowLongA(hwnd, GWL_HINSTANCE), pszFileName, cchFileNameMax);
+	SetLastError(le);
+	return n;
 }
 
 K95IMP("USER32", void, NotifyWinEvent, 16, (DWORD event, HWND hwnd, LONG idObject, LONG idChild),

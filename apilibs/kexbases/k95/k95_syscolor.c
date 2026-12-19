@@ -1,7 +1,7 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  Windows 98's system colours 26-28 and its user interface effect settings, for programs KernelEx runs on
+ *  Windows 98's system colours 25-28 and its user interface effect settings, for programs KernelEx runs on
  *  Windows 95 (inventory item GRADCAP). Only the answers programs get are changed: Windows 95's own drawing (title
  *  bars, menus, combo boxes, painted inside 16-bit USER) stays as it is, for every program.
  *

@@ -194,6 +194,8 @@ int main(void)
 	wininfo(other, "other thread's active window, background", sizeof(WINDOWINFO));
 	wininfo(btn_under, "child", sizeof(WINDOWINFO));
 	wininfo(top, "foreground window", 0);
+	wininfo(top, "foreground window", sizeof(WINDOWINFO) - 1);
+	wininfo(top, "foreground window", sizeof(WINDOWINFO) + 1);
 	wininfo((HWND) 0x1234, "bad handle", sizeof(WINDOWINFO));
 	wininfo(GetDesktopWindow(), "desktop", sizeof(WINDOWINFO));
 
@@ -208,6 +210,15 @@ int main(void)
 	gwmfn(FindWindowA("Shell_TrayWnd", NULL), "taskbar", MAX_PATH);
 	gwmfn((HWND) 0x1234, "bad handle", MAX_PATH);
 
+	{
+		/* the cursor over the window's empty client area, so TME_LEAVE does not end at once on either system */
+		POINT pt = { 200, 150 };
+		ClientToScreen(top, &pt);
+		SetCursorPos(pt.x, pt.y);
+		Sleep(100);
+		pump();
+		P("cursor over %s", name(WindowFromPoint(pt)));
+	}
 	tme(TME_QUERY, NULL, sizeof(TRACKMOUSEEVENT), "query, nothing tracked");
 	tme(TME_LEAVE, top, sizeof(TRACKMOUSEEVENT), "leave own window");
 	tme(TME_QUERY, NULL, sizeof(TRACKMOUSEEVENT), "query");
