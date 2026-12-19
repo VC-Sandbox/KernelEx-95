@@ -932,10 +932,36 @@ then cannot register ffdshow.ax (RegSvr32 exit code 3) and stops in silent mode;
 it installs in its Windows XP mode as on 98, and its Codec Tweak Tool and Media Player Classic HC open. Real Alternative
 2.0.1's setup stopped at a typed default registry value, which is now emulated (above; not yet retested with that
 setup).
-Two more differences come from files Windows 98 SE ships and Windows 95 does not, and KernelEx does not add them:
-the Tahoma font (ArtWeaver 0.5 warns that it is missing; Microsoft's font) and nothing else of note for CD writing -
-ASPI is the same: Windows 95's own WNASPI32.DLL (1996) has the same three exports as 98 SE's and finds the same CD
-drives (a probe of GetASPI32SupportInfo and SC_GET_DEV_TYPE gave identical answers on both).
+The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2 against Windows 98 SE, 123 runs:
+82 identical) leaves these differences besides the ones above, each traced to its cause:
+- Windows Installer, which plain 95 lacks: Acrobat Reader 7.0.9 (its package carries only the NT installer
+  redistributable; its MSI also needs Internet Explorer 5.01, which stops it on 98 SE too), Graphviz 2.28 (its MSI;
+  its dot.exe also needs the Visual C++ 2008 runtime, which the MSI does not ship), Java 1.5.0_22 (its setup runs
+  Microsoft's 9x installer redistributable, which ends at a restart prompt), Wings3D 1.0 (its bundled Visual C++ 2005
+  runtime is an MSI).
+- other Microsoft components plain 95 lacks: Flash Player 11.2 (its setup imports mscms.dll, ICM 2.0, and CRYPT32),
+  FileZilla 2.2.22 (MFC 7.1's toolbar code always uses the Internet Explorer 4 size of REBARBANDINFO, which 95's
+  COMCTL32 4.70 refuses, so the main window is never created: needs COMCTL32 5.x), Windows Media Player 7.1 (its
+  package requires SHDOCVW.DLL 4.71, Internet Explorer 4), SMPlayer's first-run web page (ShellExecute of an http URL
+  answers 2 on plain 95 with or without KernelEx: opening web links needs Internet Explorer 4 or later; the player
+  itself works), SyncBack 3.2's setup (Inno Setup asks for Verdana and Tahoma, which 95 lacks: the welcome text is laid
+  out a few pixels differently), the Tahoma font in general (ArtWeaver 0.5 warns).
+- the ASPI layer each Windows ships: Windows 95's WNASPI32.DLL (1996, 16 KB) leaves HA_Unique in SC_HA_INQUIRY at 0,
+  and InfraRecorder 0.50 takes byte 3 of it as the number of targets to scan, so it finds no drive ("unable to find
+  any disc devices"); Windows 98 SE ships another build (1999, 36 KB), and the 98 test machine had Adaptec's 2002 ASPI,
+  which answers 8. Both find the same drives with SC_GET_DEV_TYPE. Not a KernelEx matter: a newer ASPI layer helps.
+- installers that refuse Windows 95 on purpose: Internet Explorer 6 SP1 (its wizard accepts only Windows 98 or later;
+  Internet Explorer 5.5 SP2 is the last for 95), XP Codec Pack 2.5.0 (its NSIS script reads the registry value
+  HKLM\Software\Microsoft\Windows\CurrentVersion\VersionNumber, 4.00.1111 on 95, which KernelEx's Windows 98 mode
+  does not change, and stops with "Windows 98 or newer needed!").
+- not 95-only: MSN Fireplace 2011 needs NETAPI32's NetWkstaGetInfo and NetApiBufferFree (its REALbasic plugin
+  MBSSystemInformationPlugin imports them); 95's and 98 SE's NETAPI32 export only Netbios and KernelEx 4.5.2 adds
+  neither, so it shows a runtime error on 98 SE as well (on 95 its unpacking had not finished when the test looked).
+- test artifacts: VLC 2.0.5 shows its first-run privacy dialog on 95 because the 98 test image already held a VLC
+  profile; the Acrobat Reader "unexpected error" box comes from the test starting the NT installer redistributable.
+- still open: TopOCR 2.4 (Armadillo-protected; on 95 the protector's own child process ends with exit code
+  FFFFFFFF before the parent can attach, so it shows "Error while unpacking program, code 2"; on 98 SE it starts. The
+  protector's code is encrypted, so the trigger is not found yet).
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
