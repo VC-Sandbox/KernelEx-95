@@ -14,7 +14,8 @@
  *    [icm2]     SetICMMode(ICM_ON) as the first ICM call of a new process (a child process each): screen DC first,
  *               memory DC first, MSCMS.DLL loaded first - 98 SE's first SetICMMode of [ccpal] (the screen) leaves
  *               last error 126, its second (the memory DC) 0; which call, and whether a module not yet loaded
- *               is the cause; "info:" lines name the ICM modules loaded afterwards (installed components)
+ *               is the cause; "info:" lines name the ICM modules loaded afterwards (installed components);
+ *               added later (after the first three children): ICM_OFF first, ICM_ON with a NULL DC first
  *  The last error is set to 57005 (0xDEAD) before every call and logged after it. "info:" lines are machine state
  *  (installed profiles and modules), not answers to compare.
  *  Usage: k98gdi [log]      (default C:\K98GDI.LOG)
@@ -423,7 +424,8 @@ static void sec_dclayout(void)
 
 /********************************* [icm2] *********************************/
 
-static const char* const g_icm_vars[] = { "screen first", "memDC first", "MSCMS.DLL loaded first" };
+static const char* const g_icm_vars[] = { "screen first", "memDC first", "MSCMS.DLL loaded first", "ICM_OFF first",
+	"NULL DC first" };
 
 /* one SetICMMode(ICM_ON) and its answer; ICM switched off again afterwards */
 static void icm_on(const char* var, const char* nm, HDC dc)
@@ -465,6 +467,20 @@ static void icm_child(unsigned v)
 		PRE();
 		h = LoadLibraryA("MSCMS.DLL");
 		LOG("  %s: LoadLibraryA(MSCMS.DLL) -> %s (%lu)\n", var, h ? "loaded" : "NULL", LE());
+	}
+	if (v == 3 || v == 4)
+	{
+		/* added later: is it the first ICM_ON call, or the first SetICMMode call, or the first one that succeeds? */
+		typedef int (WINAPI* sim_t)(HDC, int);
+		sim_t sim = (sim_t) fn("SetICMMode");
+		int r;
+		if (sim)
+		{
+			PRE();
+			r = sim(v == 3 ? scr : NULL, v == 3 ? ICM_OFF : ICM_ON);
+			LOG("  %s: %s -> %d (%lu)\n", var, v == 3 ? "screen SetICMMode(ICM_OFF)" : "NULL DC SetICMMode(ICM_ON)", r,
+				LE());
+		}
 	}
 	if (v == 1)
 		icm_on(var, "memDC", mem);

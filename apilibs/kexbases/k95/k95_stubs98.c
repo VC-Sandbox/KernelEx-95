@@ -203,6 +203,26 @@ K95API("GDI32", BOOL, ColorCorrectPalette, 16, (HDC hdc, HPALETTE hpal, DWORD de
 	return TRUE;
 }
 
+/* SetICMMode: the first SetICMMode(ICM_ON) of a process leaves last error 126 (ERROR_MOD_NOT_FOUND) on 98 SE, every
+ * later one 0 - measured with verify/k98gdi.c on 98 SE (its own GDI32): [ccpal]'s first call (the screen DC) gives
+ * 126 and the memory DC's after it 0 in three runs; in the three [icm2] children (screen DC first, memory DC first,
+ * MSCMS.DLL loaded before it) the first call gives 126 and the three after it 0. 95's own SetICMMode gives the same
+ * answers (2) with last error 0 for every one of them. So for a program on 95 the first ICM_ON call that 95 answers
+ * with nonzero and last error 0 leaves 126; everything else is 95's own call. Not measured: a first call with
+ * another mode, a failing first call (both left to 95). */
+#ifndef ICM_ON
+#define ICM_ON 2
+#endif
+K95API("GDI32", int, SetICMMode, 8, (HDC hdc, int mode))
+{
+	k95_proc* p;
+	int r = SetICMMode(hdc, mode);
+	if (mode == ICM_ON && r && GetLastError() == 0 && (p = k95_get_proc()) != NULL
+			&& !InterlockedExchange(&p->icm_on_seen, 1))
+		SetLastError(ERROR_MOD_NOT_FOUND);
+	return r;
+}
+
 /********************************* COMDLG32 *********************************/
 
 /* COLORREF 00BBGGRR -> RGBQUAD as a DWORD 00RRGGBB */

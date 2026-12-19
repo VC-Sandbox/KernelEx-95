@@ -67,6 +67,7 @@ typedef struct
 	int ecp_n;                                                                /* system's list being collected */
 	DWORD* esl_list;                                                          /* EnumSystemLocalesA: the same */
 	int esl_n;
+	LONG icm_on_seen;                                                         /* SetICMMode(ICM_ON) called */
 } k95_proc;
 
 k95_proc* k95_get_proc(void);   /* NULL only when out of memory */
