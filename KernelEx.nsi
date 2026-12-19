@@ -593,6 +593,7 @@ Section "Install"
     !insertmacro AUX95_INSTALL ctl3d32.dll CTL3D32
     !insertmacro AUX95_INSTALL ksuser.dll KSUSER
     !insertmacro AUX95_INSTALL twain_32.dll TWAIN_32
+    !insertmacro AUX95_INSTALL mscms.dll MSCMS
     ;SSE95.VXD: the file always, the VxD key only when chosen (default configuration page)
     GetTempFileName $0 "$INSTDIR"
     File /oname=$0 "sse95\SSE95.vxd"
@@ -706,6 +707,7 @@ Section "Uninstall"
   !insertmacro AUX95_UNINSTALL ctl3d32.dll CTL3D32
   !insertmacro AUX95_UNINSTALL ksuser.dll KSUSER
   !insertmacro AUX95_UNINSTALL twain_32.dll TWAIN_32
+  !insertmacro AUX95_UNINSTALL mscms.dll MSCMS
   Delete /REBOOTOK "$INSTDIR\SSE95.vxd"
   Delete "$INSTDIR\UPDATES95.TXT"
   DeleteRegKey HKLM "System\CurrentControlSet\Services\VxD\SSE95"

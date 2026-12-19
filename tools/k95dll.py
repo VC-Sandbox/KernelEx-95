@@ -32,6 +32,7 @@ FAIL = {
     'CTL3D32':  ('0', None),                           # all 25 exports are implemented
     'KSUSER':   ('1', None),                           # ERROR_INVALID_FUNCTION; all four exports are implemented
     'TWAIN_32': ('1', None),                           # TWRC_FAILURE; all five exports are implemented
+    'MSCMS':    ('0', 'ERROR_CALL_NOT_IMPLEMENTED'),   # all 58 exports are implemented
 }
 # argument counts the import libraries lack (or have wrong), measured by calling Windows 98 SE's DLL (16 zero arguments pushed,
 # the stack pointer compared before and after the call; SETUPAPI 5.00.1671.1)
@@ -59,6 +60,9 @@ MEASURED = {
     # POWRPROF 5.00.0910.1900: its DllMain fails outside Windows 98, so it cannot be called under wine; the counts are
     # the "ret N" of each export (as for DESK.CPL's InstallGraphicsDriver). DllInitialize is 98's entry point.
     'POWRPROF': {'DllInitialize': 3, 'GetAlarmRunPrograms': 4, 'SetAlarmRunPrograms': 2},
+    # MSCMS 5.00.1977.1: the "ret N" of each export (the import library has no EnumerateMonitors and the Windows XP
+    # counts, 24, for the two Internal functions; 98 SE's take 20 bytes)
+    'MSCMS': {'EnumerateMonitors': 3, 'InternalGetDeviceConfig': 5, 'InternalSetDeviceConfig': 5},
 }
 OVERRIDE = {
     'HID': [(r'^HidP_', '0xC0110020', None)],          # HIDP_STATUS_NOT_IMPLEMENTED
