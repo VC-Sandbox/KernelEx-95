@@ -419,13 +419,16 @@ under wine with tools/k95brushtest.c they run through):
 What to change for metafiles, printers and paths is decided by those lines; nothing is changed before they exist.
 Parity round 4 (user decision: fix both cases for KernelEx programs): **static controls** - KernelEx-95 subclasses
 the top-level parent of a static control and, when the parent's procedure answers WM_CTLCOLORSTATIC with one of its
-large pattern brushes for an SS_LEFT control on a display or memory DC, fills the control's client area with the
+large pattern brushes for an SS_LEFT control on a DC that maps the control's client area (USER's paint DC of the
+control; a DC a program sends WM_CTLCOLORSTATIC with itself gets the answer unchanged - review), fills the control's
+client area with the
 whole pattern tiled from the parent's client origin (98: offset 20,20 for the control at 20,20) and gives USER the
 NULL brush, so USER only draws the text (k95_brush.c, "static controls"; parents found at CreateWindowExA/W or by a
 per-thread WH_CALLWNDPROC hook installed with the brush, only while such a brush exists). **Metafiles** - the real
-brush of a 32-bit DIB section and of a colour DDB is a full-size 32-bit packed copy where 95 makes one (at most
-0xFFFF bytes: [pklimit] 127x127 made, 128x128 refused), so 95 records the whole pattern as 98 does; larger ones
-keep the 8x8 corner. New sections [mfbrush] and [window3] measure what this round left to 95.
+brush of a 32-bit DIB section and of a 32-bit DDB is a full-size 32-bit packed copy where 95 makes one (at most
+0xFFFF bytes, checked before the copy is made: [pklimit] 127x127 made, 128x128 refused), so 95 records the whole
+pattern as 98 does; larger ones keep the 8x8 corner. 16- and 24-bit DDBs (screens of those depths) keep 95's own
+brush: 98 measured only the 32-bit DDB of its 32-bit test screen (review). New sections [mfbrush] and [window3] measure what this round left to 95.
 
 **UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
 KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the

@@ -597,14 +597,14 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 		r.sheet = sheet_from_ddb(bm, &ds.dsBm, r.sw, r.sh);
 		if (!r.sheet)
 			return h;                             /* no copy: 95's brush as it is */
-		if (!r.mono && ds.dsBm.bmBitsPixel * ds.dsBm.bmPlanes > 8
+		if (!r.mono && ds.dsBm.bmBitsPixel * ds.dsBm.bmPlanes == 32
 				&& sizeof(BITMAPINFOHEADER) + 4 * (DWORD) r.w * r.ht <= PB_PACKED_MAX)
 		{
-			/* a colour DDB of more than 8 bits (98's EMF record of a 64x64 32-bit one: the whole bitmap as a 32-bit
-			 * DIB, measured; 95's own brush of it records its 8x8 corner): the real brush becomes a full-size 32-bit
+			/* a 32-bit DDB (98's EMF record of a 64x64 32-bit one, 32-bit screen: the whole bitmap as a 32-bit DIB,
+			 * measured; 95's own brush of it records its 8x8 corner): the real brush becomes a full-size 32-bit
 			 * packed copy when 95 makes it; GetObject still answers BS_PATTERN, colour 0, the program's bitmap.
-			 * Monochrome and palette DDBs keep 95's own brush (98's records of them are not measured: mono16's EMF
-			 * record is a monochrome brush there) */
+			 * Monochrome, palette, 16- and 24-bit DDBs keep 95's own brush (98's records of them are not measured:
+			 * mono16's EMF record is a monochrome brush there; [mfbrush] uses DDBs of the 32-bit test screen) */
 			BITMAPINFO* pk = packed_from_ddb(bm, r.w, r.ht);
 			HBRUSH f = full_packed_brush(pk, r.w, r.ht);
 			if (f)
@@ -649,7 +649,8 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	 * checksums on dib8, while 95's brushes of an 8x8 32-bit DDB or DIB-section copy give other colours). Only when
 	 * 95 will not make that brush: a DDB copy (the colours of 95's DDB brushes) */
 	fits8 = (r.w <= 8 && r.ht <= 8) || thin;
-	if (r.sheet && !fits8 && ds.dsBmih.biBitCount == 32)
+	if (r.sheet && !fits8 && ds.dsBmih.biBitCount == 32
+			&& sizeof(BITMAPINFOHEADER) + 4 * (DWORD) r.w * r.ht <= PB_PACKED_MAX)
 	{
 		/* a 32-bit DIB section: the whole pattern, where 95 makes that brush (full_packed_brush); other depths keep
 		 * the 8x8 corner below (98's records of them are not measured yet: k98brush [mfbrush]) */
@@ -1344,7 +1345,8 @@ extern "C" BOOL k95_erase_bkgnd(HWND hwnd, HDC dc)
  * client origin as well). For programs on 95 KernelEx now does that fill itself, without touching USER:
  *  - a parent window that sends - through the static control - WM_CTLCOLORSTATIC is subclassed (once, its own
  *    procedure chained; removed at WM_NCDESTROY). When its procedure answers with one of the pattern brushes here,
- *    for a "Static" control of style SS_LEFT and a display or memory DC, the control's client rectangle is filled
+ *    for a "Static" control of style SS_LEFT and a display DC that maps the control's client area (the control's
+ *    paint DC; not a DC a program sends the message with itself), the control's client rectangle is filled
  *    with the whole pattern as FillRect fills it (the parent's client origin as the brush origin), and USER gets the
  *    stock NULL_BRUSH instead, so its own fill draws nothing; the text is drawn by USER afterwards as before (with
  *    the DC's background mode and colours the procedure set). Any other answer, control or style: unchanged.
@@ -1372,9 +1374,19 @@ static BOOL ctl_fill(HWND parent, HWND ctl, HDC dc, HBRUSH hbr)
 	k95_pbrush* b;
 	RECT rc;
 	POINT pc = { 0, 0 }, dco, old;
+	POINT p[2], q[2];
 	BOOL ok;
 	if (!pb_any() || (ULONG_PTR) hbr < 0x100 || !GetClientRect(ctl, &rc) || rc.right <= rc.left || rc.bottom <= rc.top
-			|| !ClientToScreen(parent, &pc) || !GetDCOrgEx(dc, &dco) || (b = dc_brush(dc, hbr)) == NULL)
+			|| !ClientToScreen(parent, &pc) || !GetDCOrgEx(dc, &dco))
+		return FALSE;
+	/* only a DC whose logical units are the control's client coordinates (USER's paint DC of the control, measured
+	 * case): a program may send WM_CTLCOLORSTATIC itself with another DC (its own window's, a memory DC) to get the
+	 * brush - then nothing is filled here and its answer goes back unchanged */
+	p[0].x = rc.left; p[0].y = rc.top; p[1].x = rc.right; p[1].y = rc.bottom;
+	q[0] = p[0]; q[1] = p[1];
+	if (!LPtoDP(dc, p, 2) || !ClientToScreen(ctl, &q[0]) || !ClientToScreen(ctl, &q[1])
+			|| p[0].x + dco.x != q[0].x || p[0].y + dco.y != q[0].y || p[1].x + dco.x != q[1].x || p[1].y + dco.y != q[1].y
+			|| (b = dc_brush(dc, hbr)) == NULL)
 		return FALSE;
 	if (!SetBrushOrgEx(dc, pc.x - dco.x, pc.y - dco.y, &old))
 	{
