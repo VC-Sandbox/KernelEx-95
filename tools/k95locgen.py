@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
 """
-k95locgen.py S98.log W95.log OUT.h - generates apilibs/kexbases/k95/k95loctab.h, Windows 98 SE's locale answers that
-Windows 95's differ from, for KernelEx's locale functions on Windows 95 (apilibs/kexbases/k95/k95_locale.c).
+k95locgen.py S98.log[,S98b.log...] W95.log OUT.h - generates apilibs/kexbases/k95/k95loctab.h, Windows 98 SE's locale
+answers that Windows 95's differ from, for KernelEx's locale functions on Windows 95 (apilibs/kexbases/k95/k95_locale.c).
 
-Inputs are two logs of verify/k98loc.c: S98.log from stock Windows 98 SE, W95.log from Windows 95 with KernelEx
-disabled for the probe (95's own answers). Only these measured answers are used - no Microsoft file is read.
-Written out:
-  - every GetLocaleInfoA(LCID, LCTYPE | LOCALE_NOUSEROVERRIDE) string 98 SE gives where 95 gives another one or none
+Inputs are logs of verify/k98loc.c: one or more (comma-separated) from stock Windows 98 SE, W95.log from Windows 95
+with KernelEx disabled for the probe (95's own answers). Only these measured answers are used - no Microsoft file is
+read. Written out:
+  - every GetLocaleInfoA(LCID, LCTYPE | LOCALE_NOUSEROVERRIDE) answer 98 SE gives where 95 gives another one or none
     (the bytes are in the locale's own ANSI code page on both systems, so they do not depend on the system's);
-    left out: LOCALE_FONTSIGNATURE (binary, the log holds it only up to its first zero byte) and strings the log
+    LOCALE_FONTSIGNATURE only where both logs hold it whole (the probe prints it in hex); left out: strings the log
     cannot hold exactly (length mismatch; LOCALE_SCOUNTRY and 1013h return the length plus 2 on 98 SE and 95 alike,
     which is kept);
   - the LCIDs IsValidLocale(LCID_SUPPORTED) accepts on one system only;
   - the order of 98 SE's EnumSystemLocalesA(LCID_SUPPORTED) list, and the LCIDs it has and 95's lacks.
-Answers 95 gives and 98 SE does not are not copied: in the 98 SE log every locale of a primary language from 0Dh up
-answers nothing at all (Italian, Hebrew, Russian, ...), which this generator reports and leaves to 95.
+With several 98 SE logs: a value is taken when the logs that hold it agree; an LCID whose IsValidLocale(LCID_SUPPORTED)
+answer differs between the 98 SE logs is left to 95 entirely (validity and values): French Monaco 180C was valid in
+one parity-1 run of stock 98 SE and not in another, and EnumSystemLocalesA listed it in neither.
+Answers 95 gives and 98 SE does not are not copied: in the 98 SE logs every locale of a primary language from 11h up
+answers nothing at all (Japanese, Russian, ...), even dumped by a child process of its own; this generator reports
+them and leaves them to 95.
 
-  python3 -I tools/k95locgen.py logs/s98/k98loc.log logs/u95/k98loc_off.log apilibs/kexbases/k95/k95loctab.h
+  python3 -I tools/k95locgen.py logs/s98/k98loc.log,logs/s98r/k98loc.log logs/u95b/k98loc_off.log \
+      apilibs/kexbases/k95/k95loctab.h
 """
 import re, sys
 
@@ -28,10 +33,15 @@ def parse(path):
     vals, valid, enum = {}, {}, {}
     for raw in data.split(b'\n'):
         s = raw.decode('latin-1')
+        m = re.match(r" ([0-9a-f]{4}) ([0-9a-f]{3,4}) A (\d+) hex((?: [0-9a-f]{2})*)$", s)
+        if m:
+            b = bytes(int(x, 16) for x in m.group(4).split())
+            vals[(int(m.group(1), 16), int(m.group(2), 16))] = (int(m.group(3)), b, True)
+            continue
         m = re.match(r" ([0-9a-f]{4}) ([0-9a-f]{3,4}) A (\d+) '(.*)'$", s)
         if m:
             b = m.group(4).encode('latin-1')
-            vals[(int(m.group(1), 16), int(m.group(2), 16))] = (int(m.group(3)), b)
+            vals[(int(m.group(1), 16), int(m.group(2), 16))] = (int(m.group(3)), b, False)
             continue
         m = re.match(r"valid ([0-9a-f]{4}) sup (\d) inst (\d)", s)
         if m:
@@ -54,31 +64,55 @@ def cstr(b):
 
 
 def main():
-    s98, w95, outp = sys.argv[1:4]
-    sv, svalid, senum = parse(s98)
+    s98s, w95, outp = sys.argv[1:4]
+    logs = [parse(x) for x in s98s.split(',')]
     wv, wvalid, wenum = parse(w95)
+    # LCIDs IsValidLocale(LCID_SUPPORTED) answers differently in the 98 SE logs: left to 95
+    unstable = sorted({lc for v in logs for lc in v[1]
+                       if len({l[1].get(lc, (0, 0))[0] for l in logs}) > 1})
+    svalid = logs[0][1]
+    senum = logs[0][2]
+    for l in logs[1:]:
+        if l[2] != senum:
+            sys.exit('the 98 SE logs list different EnumSystemLocalesA entries')
+    sv, conflicts = {}, []
+    for k in sorted({k for l in logs for k in l[0]}):
+        got = {l[0][k] for l in logs if k in l[0] and (k[1] != FONTSIG or l[0][k][2])}
+        if len(got) > 1:
+            conflicts.append(k)
+        elif got:
+            sv[k] = got.pop()
     rows, skipped = [], []
-    for (lc, t), (n, b) in sorted(sv.items()):
+    for (lc, t), (n, b, hexed) in sorted(sv.items()):
+        if lc in unstable:
+            continue
+        w = wv.get((lc, t))
         if t == FONTSIG:
+            # binary: only when both logs hold it whole (hex), copied as n bytes
+            if not hexed or n != len(b) or (w and not w[2]):
+                continue
+            if w and w[1] == b and w[0] == n:
+                continue
+            rows.append((lc, t, n, b))
             continue
         if n not in (len(b) + 1, len(b) + 2):   # LOCALE_SCOUNTRY and 1013h count one more on both systems
             skipped.append((lc, t))
             continue
-        w = wv.get((lc, t))
         if w and w[1] == b and w[0] == n:
             continue
         rows.append((lc, t, n, b))
     silent = sorted({lc for lc in wvalid if wvalid[lc][0] and not any(k[0] == lc for k in sv)
                      and any(k[0] == lc for k in wv)})
-    added = sorted(lc for lc in svalid if svalid[lc][0] and not (wvalid.get(lc, (0, 0))[0]))
-    removed = sorted(lc for lc in wvalid if wvalid[lc][0] and not (svalid.get(lc, (0, 0))[0]))
+    added = sorted(lc for lc in svalid if svalid[lc][0] and not (wvalid.get(lc, (0, 0))[0]) and lc not in unstable)
+    removed = sorted(lc for lc in wvalid if wvalid[lc][0] and not (svalid.get(lc, (0, 0))[0]) and lc not in unstable)
     master = senum['supported']
     enum_added = [lc for lc in master if lc not in wenum['supported']]
     lines = ['/* GENERATED by tools/k95locgen.py from verify/k98loc.c logs (Windows 98 SE, and Windows 95 with',
              ' * KernelEx off) - do not edit. Windows 95 port (GPL v2). Measured answers only, no Microsoft file. */',
              '/* GetLocaleInfoA(LCID, LCTYPE | LOCALE_NOUSEROVERRIDE) strings of 98 SE that 95 lacks or answers',
              ' * differently, sorted by LCID and LCTYPE; bytes in the locale\'s ANSI code page; n is the length the',
-             ' * function returns (the string, its zero and, for LOCALE_SCOUNTRY and 1013h, one zero more - as 95) */',
+             ' * function returns (the string, its zero and, for LOCALE_SCOUNTRY and 1013h, one zero more - as 95;',
+             ' * for LOCALE_FONTSIGNATURE 58h the n bytes of the binary value) */',
              'typedef struct { unsigned short lcid, type, n; const char* s; } k95loc_val;',
              '#define K95LOC_NVALS %d' % len(rows),
              'static const k95loc_val k95loc_vals[K95LOC_NVALS] = {']
@@ -105,6 +139,8 @@ def main():
         len(rows), len(skipped), ['%04x' % x for x in added], ['%04x' % x for x in removed],
         ['%04x' % x for x in enum_added]))
     print('LCIDs 95 answers and 98 SE does not (left to 95):', ' '.join('%04x' % x for x in silent))
+    print('LCIDs whose validity differs between the 98 SE logs (left to 95):', ' '.join('%04x' % x for x in unstable))
+    print('values the 98 SE logs disagree on (left out):', ' '.join('%04x/%x' % k for k in conflicts))
 
 
 main()

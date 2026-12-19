@@ -13,8 +13,9 @@
  *  - GetLocaleInfoA answers those LCID/LCTYPE pairs with 98's string (for the locale's defaults and for a user
  *    locale whose value the user did not change - 95 answers a changed one from the registry, as 98 does); any
  *    other pair is 95's. LOCALE_RETURN_NUMBER and LOCALE_USE_CP_ACP work on these values as on 95's. A locale only
- *    98 has answers only what 98 answered (LOCALE_FONTSIGNATURE, which the log cannot hold whole, from the locale
- *    of the same language 95 has: 1404 -> 0404, 3009/3409 -> 0409). KernelEx's GetLocaleInfoW converts these.
+ *    98 has answers only what 98 answered. LOCALE_FONTSIGNATURE (binary, 32 bytes) is 98's where the probe logged
+ *    it whole in hex (parity-1 rerun s98r: Arabic xx01, Hebrew 040D, Chinese Hong Kong 0C04 differ from 95's), else 95's
+ *    (for a locale only 98 has: the locale of the same language 95 has). KernelEx's GetLocaleInfoW converts these.
  *  - IsValidLocale accepts the five locales 98 added (LCID_INSTALLED as for that same-language locale, 042F/0C1A
  *    as Russian 0419: the same code page) and refuses Serbian Latin 081A, which 98 SE does not know.
  *  - EnumSystemLocalesA lists in 98 SE's order: 98's supported list (with 400A-500A, 042F, 0C1A, which 95's list
@@ -27,10 +28,13 @@
  *  Measured: the k98loc log of 98 SE for every one of these values and the formatted lines (a model of the number
  *  and currency composition gives 98's 96 lines exactly). Reasoned: the buffer-too-small answer (0,
  *  ERROR_INSUFFICIENT_BUFFER, nothing written), the user-override test, the installed rule for the new locales.
- *  Not covered: locales the 98 SE run could not dump (its GetLocaleInfoA answered nothing for any locale after
- *  Spanish 040C in the probe's order, nor 95's after Italian 0410 - the probe now dumps each locale in a child
- *  process); LOCALE_FONTSIGNATURE differences (Chinese Hong Kong 0C04); the W functions MSLU serves (date, time,
- *  number, currency, EnumSystemLocalesW) keep 95's data.
+ *  Not covered: locales the 98 SE runs could not dump. In the first run (one process) 98's GetLocaleInfoA answered
+ *  nothing after Spanish 040C in the probe's order; in the rerun (s98r, each locale dumped by a child process of its
+ *  own) it answered every locale of a primary language up to 10h (Italian) and nothing for any of 11h and up
+ *  (Japanese, Dutch, Russian, ... - also their 08xx/0Cxx variants), so the limit is not per process. Those locales
+ *  keep 95's answers. French Monaco 180C is left to 95 too: IsValidLocale accepted it in the rerun only, and
+ *  EnumSystemLocalesA listed it in neither run. The W functions MSLU serves (date, time, number, currency,
+ *  EnumSystemLocalesW) keep 95's data.
  *  Windows 98/ME: none of this (Windows 95 tables only).
  */
 
@@ -150,9 +154,11 @@ K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR l
 	int i, n, len;
 	if (!id)
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
-	if (is_added(id) && type == K95LOC_FONTSIG)
-		return GetLocaleInfoA(donor(id), LCType, lpLCData, cchData);
+	if (type == K95LOC_FONTSIG && (LCType & LOCALE_RETURN_NUMBER))
+		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);   /* binary: not a number, 95 answers */
 	i = val_find(id, type);
+	if (i < 0 && is_added(id) && type == K95LOC_FONTSIG)
+		return GetLocaleInfoA(donor(id), LCType, lpLCData, cchData);
 	if (i < 0 || (!(LCType & LOCALE_NOUSEROVERRIDE) && user_changed(id, type)))
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
 	v = &k95loc_vals[i];
@@ -186,9 +192,9 @@ K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR l
 		return r;
 	}
 	s = v->s;
-	len = lstrlenA(s);
 	n = v->n;
-	if ((LCType & LOCALE_USE_CP_ACP) && *s)
+	len = type == K95LOC_FONTSIG ? n : lstrlenA(s);    /* LOCALE_FONTSIGNATURE: n binary bytes, zeros included */
+	if ((LCType & LOCALE_USE_CP_ACP) && type != K95LOC_FONTSIG && *s)
 	{
 		UINT cp = ansi_cp(id);
 		WCHAR w[256];

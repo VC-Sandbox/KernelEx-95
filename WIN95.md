@@ -530,7 +530,7 @@ watch for an empty subkey's deletion (under wine, `tools/k95rntest.c`; 98 does n
 valid too), LCTYPEs 95 lacks (59h/5Ah ISO names, 1006h SYEARMONTH, 1007h/1008h currency names, 100Ah/1011h/1012h code
 pages, 1013h) and newer values (Latin American Spanish formats, "a.m."/"p.m.", AM/PM for English UK/Australia,
 currency symbols and ISO codes, ...). `verify/k98loc.c` measured every LCID x LCTYPE on stock 98 SE and on 95 (parity
-run 1); `tools/k95locgen.py` keeps 98's 892 answers that 95 lacks or gives differently (`k95/k95loctab.h`, measured
+run 1); `tools/k95locgen.py` keeps 98's answers that 95 lacks or gives differently (`k95/k95loctab.h`, measured
 answers only), and `k95/k95_locale.c` gives them to KernelEx programs on 95: GetLocaleInfoA (a value the user changed
 stays 95's registry answer; LOCALE_RETURN_NUMBER/USE_CP_ACP work on them), KernelEx's GetLocaleInfoW, IsValidLocale
 (98's new locales; LCID_INSTALLED as the same-language locale; Serbian Latin 081A refused, as 98 SE does),
@@ -539,10 +539,20 @@ EnumSystemLocalesA (98 SE's order; 400A-500A, 042F, 0C1A added, 081A gone; 1404/
 currency composed with 98's patterns, dates and times with 98's format strings and designators). A host test over
 95's logged answers gives 98 SE's values, its supported list and its number/currency lines exactly. Machine-dependent
 and left alone: LCID_INSTALLED and the installed list (98's test machine had the Multilanguage Support, 95u not).
-Not covered: in that run GetLocaleInfoA stopped answering after some 40 locales in one process, on 98 SE (from Hebrew
-040D on) and on 95 (from Dutch 0413 on) alike, so 98's data for those languages is not known yet - the probe now
-dumps each locale in a child process; LOCALE_FONTSIGNATURE (the log cut it at its first zero byte; now printed in
-hex; Chinese Hong Kong 0C04 differs); the W format functions and EnumSystemLocalesW, which MSLU serves from 95's data.
+The rerun of the child-process probe (logs s98r, Windows 95 u95b with KernelEx off) added 98's answers for
+Hungarian 040E, Icelandic 040F, Italian 0410/0810, French Luxembourg 140C and Hebrew 040D (1013h) and
+LOCALE_FONTSIGNATURE, now logged whole in hex (Arabic xx01, Hebrew 040D, Chinese Hong Kong 0C04 differ from 95's; the
+locales only 98 has get their measured value): 962 answers in all (`tools/k95locgen.py` takes several 98 SE logs and
+uses a value only where they agree). A host test of `k95_locale.c` over 95's logged answers gives every value line of
+the s98r log for each locale both systems answer, the FONTSIGNATURE bytes included.
+Not covered: 98 SE answered nothing for any locale of a primary language from 11h up (Japanese, Dutch, Russian,
+Slovak, ... and their 08xx/0Cxx variants) in the rerun too, although each locale ran in a child process of its own -
+so the limit is not per process (in the first run, one process, 98 stopped after Spanish 040C); those locales keep
+95's answers, and 95's own Japanese 0411 and Russian 0419 answers stay. French Monaco 180C stays 95's (not valid):
+98 SE's IsValidLocale accepted it in the rerun only and EnumSystemLocalesA listed it in neither run. The W format
+functions and EnumSystemLocalesW are served by MSLU from 95's data. The k98loc log of 95 with KernelEx has 12706 lines
+against 98's 6839 because KernelEx's GetLocaleInfoW answers on 95 (5924 W lines, one per A line), while stock 98 SE
+has no GetLocaleInfoW (0 W lines); the A lines differ only as described here.
 
 **ExpandEnvironmentStringsA with no buffer.** Windows 98 answers a NULL buffer with the size the result needs
 (whatever nSize says); Windows 95 fails with ERROR_INVALID_PARAMETER, so MSLU's ExpandEnvironmentStringsW failed too
