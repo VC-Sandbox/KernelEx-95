@@ -857,7 +857,7 @@ static void t_std(void)
 	char b[MAX_PATH], save[MAX_PATH];
 	WCHAR w[MAX_PATH];
 	DWORD n, i;
-	BOOL r, saved;
+	BOOL r, saved, had_value;
 	P("[std]");
 	for (i = 0 ; i < sizeof(ids) / sizeof(ids[0]) ; i++)
 	{
@@ -884,9 +884,18 @@ static void t_std(void)
 	n = 0;
 	CALL(r, pGetStandardColorSpaceProfileW(NULL, LCS_sRGB, NULL, &n));
 	P("GetStandardColorSpaceProfileW(sRGB, NULL buffer) -> %s size %lu", R(r), n);
-	/* set: remember sRGB's, set another, read it back, restore */
+	/* set: remember sRGB's (and whether the registry had a value for it), set another, read it back, restore */
 	n = sizeof(save);
 	CALL(saved, pGetStandardColorSpaceProfileA(NULL, LCS_sRGB, save, &n));
+	had_value = FALSE;
+	{
+		HKEY k;
+		if (!RegOpenKeyA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\ICM\\RegisteredProfiles", &k))
+		{
+			had_value = RegQueryValueExA(k, "sRGB", NULL, NULL, NULL, NULL) == ERROR_SUCCESS;
+			RegCloseKey(k);
+		}
+	}
 	sprintf(b, "%s\\k98icm std.icm", color_dir);
 	CALL(r, pSetStandardColorSpaceProfileA(NULL, LCS_sRGB, b));
 	P("SetStandardColorSpaceProfileA(sRGB, <COLOR>\\k98icm std.icm (no file)) -> %s", R(r));
@@ -926,6 +935,8 @@ static void t_std(void)
 			e = RegQueryValueExA(k, "K98T", NULL, &type, (BYTE*) b, &dn);
 			P("  K98T: %s type %lu \"%s\"", e ? "no value" : "value", e ? 0 : type, e ? "" : rel(b));
 			RegDeleteValueA(k, "K98T");
+			if (!had_value)
+				RegDeleteValueA(k, "sRGB");      /* the system had none: leave none */
 			RegCloseKey(k);
 		}
 	}
@@ -956,8 +967,6 @@ static void t_open(void)
 	/* file */
 	for (i = 0 ; i < sizeof(m) / sizeof(m[0]) ; i++)
 	{
-		CALL(h, pOpenColorProfileA(&p, 0, 0, 0)); /* reset nothing */
-		close_prof(h);
 		h = open_file(mnb_path, m[i].access, m[i].share, m[i].create);
 		P("OpenColorProfileA(file, access %lu share %lu creation %lu) -> %s", m[i].access, m[i].share, m[i].create, RH(h));
 		close_prof(h);
@@ -975,7 +984,6 @@ static void t_open(void)
 	h = open_file("", PROFILE_READ, FILE_SHARE_READ, OPEN_EXISTING);
 	P("OpenColorProfileA(empty name) -> %s", RH(h));
 	close_prof(h);
-	sprintf(path, "%s\\k98icm.c", exe_dir);
 	sprintf(path, "%s\\k98icm text.icm", exe_dir);
 	write_file(path, "this is not a profile, just some text that is longer than the 128 bytes of an ICC header ..."
 	           "this is not a profile, just some text that is longer than the 128 bytes of an ICC header ...", 186);

@@ -1323,8 +1323,8 @@ X95 BOOL WINAPI x95_CreateDeviceLinkProfile(PHPROFILE list, DWORD n, PDWORD inte
 
 /******************************** named colour profiles ********************************/
 
-/* named colour profiles ('nmcl' with an ncl2 tag): Windows 98 SE answers ERROR_INVALID_TRANSFORM... measured
- * for profiles of other classes: 2302; a named profile's colours are read from its ncl2 tag (ICC.1 6.5.12) */
+/* named colour profiles ('nmcl' with an ncl2 tag, ICC.1 6.5.12): the colours are read from the tag; a profile of
+ * another class gets Windows 98 SE's answer, error 2302 (measured) */
 static const BYTE* ncl2(HPROFILE h, DWORD* count, DWORD* stride, DWORD* nd)
 {
 	K95PROF* p = k95_prof_from_handle(h);
