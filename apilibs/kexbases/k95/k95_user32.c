@@ -755,13 +755,22 @@ K95API("USER32", int, GetSystemMetrics, 4, (int nIndex))
 	}
 }
 
+/* EnumDisplaySettingsA: Windows 95's takes no device name and answers ENUM_CURRENT_SETTINGS / ENUM_REGISTRY_SETTINGS
+ * with TRUE and garbage (measured, verify/k98mon.c: "0x15829x16248"); 98 SE takes "\\.\Display1" in any case and
+ * gives the mode in use. Programs get the same answers as from EnumDisplaySettingsExA (common/k95imp.c). */
+K95API("USER32", BOOL, EnumDisplaySettingsA, 12, (LPCSTR lpszDeviceName, DWORD iModeNum, LPDEVMODEA lpDevMode))
+{
+	return EnumDisplaySettingsExA(lpszDeviceName, iModeNum, lpDevMode, 0);
+}
+
 /******************************** mouse points ********************************/
 
 /* GetMouseMovePoints: 98's USER32 exports it (5 arguments; KernelEx's GetMouseMovePointsEx calls it on 98). 98 keeps
  * a history of the last 64 mouse positions; 95's USER keeps none and gives a program no way to see the mouse
- * moves of other windows, so no history can be built. With valid arguments the point is not found
- * (ERROR_POINT_NOT_FOUND, -1), the documented answer for a point that is not in the history - programs then use
- * the point they have. Invalid size or resolution: -1, ERROR_INVALID_PARAMETER. Reasoned; verify/k98u32n.c. */
+ * moves of other windows, so no history can be built. Measured on 98 SE (verify/k98u32n.c), whose history held no
+ * point the probe asked for: a point that is not in the history gives -1, any buffer count (0, 64, 65, -1); a cbSize
+ * other than sizeof(MOUSEMOVEPOINT) and any resolution other than GMMP_USE_DISPLAY_POINTS (high resolution too)
+ * give 87 as the return value; the last error is never changed. Here every valid call is "not in the history". */
 #ifndef GMMP_USE_DISPLAY_POINTS
 #define GMMP_USE_DISPLAY_POINTS 1
 #define GMMP_USE_HIGH_RESOLUTION_POINTS 2
@@ -772,13 +781,8 @@ K95API("USER32", int, GetSystemMetrics, 4, (int nIndex))
 K95API("USER32", int, GetMouseMovePoints, 20, (UINT cbSize, LPMOUSEMOVEPOINT lppt, LPMOUSEMOVEPOINT lpptBuf,
 		int nBufPoints, DWORD resolution))
 {
-	if (cbSize != sizeof(MOUSEMOVEPOINT) || !lppt || nBufPoints < 0 || nBufPoints > 64 ||
-			(resolution != GMMP_USE_DISPLAY_POINTS && resolution != GMMP_USE_HIGH_RESOLUTION_POINTS))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return -1;
-	}
-	SetLastError(ERROR_POINT_NOT_FOUND);
+	if (cbSize != sizeof(MOUSEMOVEPOINT) || resolution != GMMP_USE_DISPLAY_POINTS)
+		return ERROR_INVALID_PARAMETER;
 	return -1;
 }
 
@@ -786,7 +790,10 @@ K95API("USER32", int, GetMouseMovePoints, 20, (UINT cbSize, LPMOUSEMOVEPOINT lpp
 
 /* 98's USER32 exports four thunks into 16-bit USER's OnNow power code (argument counts from their export entries:
  * 0, 0, 2 and 1). Windows 95 has no OnNow power management: no sleep has started, no resume was automatic, and
- * there is no device hold state or idle timer to touch - 0 for each (reasoned; verify/k98u32n.c prints 98's). */
+ * there is no device hold state or idle timer to touch - 0 for each. Measured on 98 SE (verify/k98u32n.c):
+ * HasSystemSleepStarted and UserIsSystemResumeAutomatic 0, as here; UserSetDeviceHoldState 5863 and UserTickleTimer
+ * 16120, 16124, 0, 0 for 0..3 - what the 16-bit power code leaves in a register (the value moves from call to call),
+ * no answer a program can use; not copied. None of them changes the last error. */
 K95API("USER32", BOOL, HasSystemSleepStarted, 0, (void))
 {
 	return FALSE;

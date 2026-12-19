@@ -174,6 +174,9 @@ int main(void)
 	for (i = 0 ; i < 3 ; i++)
 		dev("\\\\.\\DISPLAY1", i, sizeof(DISPLAY_DEVICEA));
 	dev("DISPLAY", 0, sizeof(DISPLAY_DEVICEA));
+	/* the monitor of the adapter by the name EnumDisplayDevicesA gave it (98 SE: "\\.\Display1"): is the
+	 * monitor's name built from the name passed in? */
+	dev("\\\\.\\Display1", 0, sizeof(DISPLAY_DEVICEA));
 
 	for (i = 0 ; i < 4 ; i++)
 	{

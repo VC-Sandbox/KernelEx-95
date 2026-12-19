@@ -1,20 +1,22 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  Windows 98's system colours 26-28 and its user interface effect settings, for programs KernelEx runs on
+ *  Windows 98's system colours 25-28 and its user interface effect settings, for programs KernelEx runs on
  *  Windows 95 (inventory item GRADCAP). Only the answers programs get are changed: Windows 95's own drawing (title
  *  bars, menus, combo boxes, painted inside 16-bit USER) stays as it is, for every program.
  *
  *  Colours. Windows 98 added COLOR_HOTLIGHT (26), COLOR_GRADIENTACTIVECAPTION (27) and
- *  COLOR_GRADIENTINACTIVECAPTION (28); Windows 95's table ends at COLOR_INFOBK (24, 25 is unused). GetSysColor,
- *  GetSysColorBrush and SetSysColors answer them here:
- *    - SetSysColors of 26-28 sets them until the next restart, as 98 does (SetSysColors is not saved there either);
+ *  COLOR_GRADIENTINACTIVECAPTION (28), and gives 25 a colour and a brush too; Windows 95's table ends at
+ *  COLOR_INFOBK (24; 25 is 0 with no brush). GetSysColor, GetSysColorBrush and SetSysColors answer 25-28 here:
+ *    - SetSysColors of 25-28 sets them until the next restart, as 98 does for 26-28 (not saved there either; 25 not
+ *      measured);
  *      the value is shared by all KernelEx programs (kexbases' data is shared by every process);
  *    - otherwise HKCU\Control Panel\Colors "HotTrackingColor", "GradientActiveTitle", "GradientInactiveTitle"
  *      ("R G B", the names 98's DESK.CPL writes - see its string table), read once per process;
- *    - otherwise the colours of 98's "Windows Standard" scheme: 0,0,128 / 16,132,208 / 181,181,181 (reasoned:
- *      98 SE's default scheme; verify/k98capt.c prints 98's answers).
- *  GetSysColorBrush(26..28) gives one solid brush per colour and process, made again when the program deleted it
+ *    - otherwise 98 SE's own colours, measured with no Control Panel\Colors key (verify/k98capt.c, k98mon.c):
+ *      25 180,180,180 / 26 0,0,255 / 27 16,132,208 / 28 181,181,181. 25 has no registry name here (98's is not
+ *      known).
+ *  GetSysColorBrush(25..28) gives one solid brush per colour and process, made again when the program deleted it
  *  or the colour changed. Every other index is Windows 95's own answer.
  *
  *  Settings (SystemParametersInfoA, called from User32/SystemParametersInfo_fix.c). Windows 98 added the
@@ -34,9 +36,9 @@
 #include "k95.h"
 #include "kexcoresdk.h"
 
-#define K95_COLOR_FIRST 26
+#define K95_COLOR_FIRST 25
 #define K95_COLOR_LAST  28
-#define K95_NCOLORS     3
+#define K95_NCOLORS     4
 
 #define K95_SPI_FIRST_EFFECT 0x1000
 #define K95_SPI_LAST_EFFECT  0x100F
@@ -45,8 +47,10 @@
 #define K95_SPI_GETTRKTIME   0x2002
 #define K95_SPI_SETTRKTIME   0x2003
 
-static const char* const color_name[K95_NCOLORS] = { "HotTrackingColor", "GradientActiveTitle", "GradientInactiveTitle" };
-static const COLORREF color_default[K95_NCOLORS] = { RGB(0, 0, 128), RGB(16, 132, 208), RGB(181, 181, 181) };
+static const char* const color_name[K95_NCOLORS] = { NULL, "HotTrackingColor", "GradientActiveTitle",
+	"GradientInactiveTitle" };
+static const COLORREF color_default[K95_NCOLORS] = { RGB(180, 180, 180), RGB(0, 0, 255), RGB(16, 132, 208),
+	RGB(181, 181, 181) };
 
 /* shared by every KernelEx process (kexbases' sections are shared): what SetSysColors / SPI_SET* set this boot */
 static COLORREF color_set[K95_NCOLORS];
@@ -125,7 +129,7 @@ static void load_registry(k95_sc_proc* p)
 		{
 			char buf[32];
 			DWORD type, size = sizeof(buf) - 1;
-			if (!RegQueryValueExA(k, color_name[i], NULL, &type, (BYTE*) buf, &size) && type == REG_SZ)
+			if (color_name[i] && !RegQueryValueExA(k, color_name[i], NULL, &type, (BYTE*) buf, &size) && type == REG_SZ)
 			{
 				buf[size] = 0;
 				if (parse_rgb(buf, &p->reg[i]))
