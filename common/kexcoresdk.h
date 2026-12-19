@@ -152,6 +152,13 @@ _KEXCOREIMP DWORD kexGetVersion();
 _KEXCOREIMP DWORD kexK95ClipboardSequence();
 
 
+/** kexK95ExeVersion - the GetVersion value the current process's EXE gets through its KernelEx API
+ * configuration (its compatibility mode); the real GetVersion when KernelEx is disabled for it. Added for the
+ * Windows 95 port; answers the same on every system.
+ */
+_KEXCOREIMP DWORD kexK95ExeVersion();
+
+
 /** kexGetProcAddress - obtain original address of DLL library function.
  *
  * Refer to GetProcAddress API documentation for parameters and output.

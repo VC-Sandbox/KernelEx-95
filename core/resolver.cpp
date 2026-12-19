@@ -971,6 +971,24 @@ PROC WINAPI iGetProcAddress(HMODULE hModule, LPCSTR lpProcName)
 	return OriExportFromName(nt_hdr, 0, lpProcName);
 }
 
+/** Windows 95 port: the GetVersion value the process's EXE gets, through its own API configuration (its KernelEx
+ *  mode: Windows 98 SE mode answers 4.10.2222, default mode the real version, a KernelEx-disabled EXE the real
+ *  version). kexbases' Windows 95 functions use it to answer a version-dependent value as the program's mode
+ *  expects (VERREG: the version values in HKLM\Software\Microsoft\Windows\CurrentVersion). Only reads.
+ */
+DWORD k95_exe_version()
+{
+	MODREF* exe = pdb_exe_modref((*pppdbCur));
+	MODREF* k32 = MRFromHLib ? MRFromHLib(h_kernel32) : NULL;
+	if (!exe || !k32)
+		return GetVersion();
+	IMTE_KEX* target = (IMTE_KEX*) (*ppmteModTable)[k32->mteIndex];
+	PROC p = ExportFromName(target, exe, FALSE, 0, "GetVersion");
+	if (!p)
+		return GetVersion();
+	return ((DWORD (WINAPI*)(void)) p)();
+}
+
 static void reset_imtes()
 {
 	DBGPRINTF(("Reseting IMTEs\n"));

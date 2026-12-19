@@ -951,9 +951,10 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
   any disc devices"); Windows 98 SE ships another build (1999, 36 KB), and the 98 test machine had Adaptec's 2002 ASPI,
   which answers 8. Both find the same drives with SC_GET_DEV_TYPE. Not a KernelEx matter: a newer ASPI layer helps.
 - installers that refuse Windows 95 on purpose: Internet Explorer 6 SP1 (its wizard accepts only Windows 98 or later;
-  Internet Explorer 5.5 SP2 is the last for 95), XP Codec Pack 2.5.0 (its NSIS script reads the registry value
-  HKLM\Software\Microsoft\Windows\CurrentVersion\VersionNumber, 4.00.1111 on 95, which KernelEx's Windows 98 mode
-  does not change, and stops with "Windows 98 or newer needed!").
+  Internet Explorer 5.5 SP2 is the last for 95), XP Codec Pack 2.5.0 in the default mode (its NSIS script reads the
+  registry value HKLM\Software\Microsoft\Windows\CurrentVersion\VersionNumber, 4.00.1111 on 95, and stops with
+  "Windows 98 or newer needed!"; in Windows 98 SE mode it now reads 98 SE's value - see "Version values in the
+  registry" below; not yet rerun on 95).
 - not 95-only: MSN Fireplace 2011 needs NETAPI32's NetWkstaGetInfo and NetApiBufferFree (its REALbasic plugin
   MBSSystemInformationPlugin imports them); 95's and 98 SE's NETAPI32 export only Netbios and KernelEx 4.5.2 adds
   neither, so it shows a runtime error on 98 SE as well (on 95 its unpacking had not finished when the test looked).
@@ -967,6 +968,26 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the
 current folder wins (`core/resolver.cpp`); MSVCRT's bound imports (`rebind95` in `core/resolver.cpp`).
+
+### Version values in the registry
+
+KernelEx's Windows 98 SE mode changes GetVersion/GetVersionEx, but on Windows 95 the key
+HKLM\Software\Microsoft\Windows\CurrentVersion still holds VersionNumber "4.00.1111", Version "Windows 95",
+SubVersionNumber " C" (OSR2.5) and ProductName "Microsoft Windows 95"; setups that read them (XP Codec Pack 2.5.0)
+refused 95 even in Windows 98 mode. On Windows 98 SE every program reads 98's values, whatever its mode. Now, on
+Windows 95 only, a process whose EXE gets another version than Windows 95's through its KernelEx mode (Windows 98 SE,
+ME and the NT modes - not the default and Windows 95 modes) reads stock Windows 98 SE's values through
+RegQueryValueExA/W, RegEnumValueA/W and RegQueryMultipleValuesA: VersionNumber "4.10.2222", Version "Windows 98",
+SubVersionNumber " A ", ProductName "Microsoft Windows 98" (measured from a pristine 98 SE registry; REG_SZ on both).
+Nothing is written: REGEDIT, 95's own components, programs in the default or 95 mode and programs KernelEx does not
+run see 95's stored values. 9x key handles have no name, so the key is recognised by its contents (counts, longest
+lengths, VersionNumber, ProductId, FirstInstallDateTime, SystemRoot equal to a handle opened to that key). Not
+covered: SHLWAPI's SHGetValue/SHQueryValueEx (Windows' own SHLWAPI calls ADVAPI32 directly, so they give 95's values)
+and a remote registry. The mode comes from KernelEx core's new `kexK95ExeVersion` (the GetVersion the EXE's own
+configuration gives). Probe `verify/k98verr.c` (run per mode; on 95 in Windows 98 SE/2000 mode its lines must equal
+98 SE's); under Wine with the k95 functions (`tools/verregtest.c`): mode 95 gives the plain probe's log, modes 98 and
+2000 give 98 SE's values for the key and leave a control key with the same value names unchanged. Not yet run on 95
+or 98.
 
 ## Results
 

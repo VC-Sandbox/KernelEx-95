@@ -114,9 +114,18 @@ extern "C" LONG k95_reg_set_default(HKEY hKey, LPCSTR lpValueName, DWORD Reserve
 }
 
 /* also called by RegQueryValueExW (Advapi32/uniadvapi32.c) on all systems */
+/* VERREG (k95_verreg.c): the version values of HKLM\Software\Microsoft\Windows\CurrentVersion as Windows 98 SE
+ * holds them, for a process in a Windows 98 or later mode */
+extern "C" const char* k95_verreg_data(LPCSTR name);
+extern "C" const char* k95_verreg_lookup(HKEY hKey, LPCSTR name);
+extern "C" LONG k95_verreg_answer(const char* data, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData);
+
 K95API("ADVAPI32", LONG, RegQueryValueExA, 24, (HKEY hKey, LPCSTR lpValueName, LPDWORD lpReserved, LPDWORD lpType,
 	LPBYTE lpData, LPDWORD lpcbData))
 {
+	const char* v98;
+	if (!lpReserved && (lpcbData || !lpData) && (v98 = k95_verreg_lookup(hKey, lpValueName)) != NULL)
+		return k95_verreg_answer(v98, lpType, lpData, lpcbData);
 	if (is_default(lpValueName) && k95_is_win95())
 	{
 		LONG r = RegQueryValueExA(hKey, K95_REG_DEFAULT, lpReserved, lpType, lpData, lpcbData);
@@ -129,8 +138,32 @@ K95API("ADVAPI32", LONG, RegQueryValueExA, 24, (HKEY hKey, LPCSTR lpValueName, L
 /* also called by RegEnumValueW (Advapi32/uniadvapi32.c) on all systems.
  * With a typed default the named value is left out of the order and stands at the place of 95's own default value
  * when 95 lists one (the place 98 gives the default), else at its own place. */
+static LONG enum_value(HKEY hKey, DWORD dwIndex, LPSTR lpValueName, LPDWORD lpcValueName, LPDWORD lpReserved,
+	LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData);
+
 K95API("ADVAPI32", LONG, RegEnumValueA, 32, (HKEY hKey, DWORD dwIndex, LPSTR lpValueName, LPDWORD lpcValueName,
 	LPDWORD lpReserved, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData))
+{
+	/* VERREG: one of the version values of the CurrentVersion key - the name as 95 enumerates it, 98 SE's data */
+	if (k95_is_win95() && lpValueName && lpcValueName && !lpReserved && (lpcbData || !lpData))
+	{
+		char name[32];
+		DWORD n = sizeof(name);
+		const char* v98;
+		LONG r = enum_value(hKey, dwIndex, name, &n, NULL, NULL, NULL, NULL);
+		if (r == ERROR_SUCCESS && k95_verreg_data(name) && (v98 = k95_verreg_lookup(hKey, name)) != NULL)
+		{
+			r = enum_value(hKey, dwIndex, lpValueName, lpcValueName, NULL, NULL, NULL, NULL);
+			if (r != ERROR_SUCCESS)
+				return r;
+			return k95_verreg_answer(v98, lpType, lpData, lpcbData);
+		}
+	}
+	return enum_value(hKey, dwIndex, lpValueName, lpcValueName, lpReserved, lpType, lpData, lpcbData);
+}
+
+static LONG enum_value(HKEY hKey, DWORD dwIndex, LPSTR lpValueName, LPDWORD lpcValueName, LPDWORD lpReserved,
+	LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData)
 {
 	char name[sizeof(K95_REG_DEFAULT) + 1];
 	DWORD n, named, def;
@@ -193,6 +226,11 @@ K95API("ADVAPI32", LONG, RegQueryMultipleValuesA, 20, (HKEY hKey, PVALENTA val_l
 			RegQueryValueExA(hKey, K95_REG_DEFAULT, NULL, NULL, NULL, NULL) == ERROR_SUCCESS)
 		for (i = 0 ; i < num_vals ; i++)
 			if (is_default(val_list[i].ve_valuename))
+				typed = TRUE;
+	/* VERREG: a version value of the CurrentVersion key among the names - read through RegQueryValueExA above too */
+	if (k95_is_win95() && val_list && ldwTotsize && !typed)
+		for (i = 0 ; i < num_vals && !typed ; i++)
+			if (k95_verreg_data(val_list[i].ve_valuename) && k95_verreg_lookup(hKey, val_list[i].ve_valuename))
 				typed = TRUE;
 	if (!typed)
 		return RegQueryMultipleValuesA(hKey, val_list, num_vals, lpValueBuf, ldwTotsize);
