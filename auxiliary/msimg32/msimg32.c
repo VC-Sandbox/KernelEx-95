@@ -413,7 +413,8 @@ static BOOL k95_transparent_dib(HDC hdcDest, int xd, int yd, int wd, int hd, HDC
 		k95dib_close(&d);
 		return FALSE;
 	}
-	if ( sr.right > s.w || sr.bottom > s.h )
+	/* one bitmap as source and destination (overlapping copies): the GDI route below works on copies */
+	if ( sr.right > s.w || sr.bottom > s.h || s.bits == d.bits )
 		goto done;
 	if ( d.bpp == 8 )
 	{
@@ -423,17 +424,16 @@ static BOOL k95_transparent_dib(HDC hdcDest, int xd, int yd, int wd, int hd, HDC
 		srcmap = (WORD*) (cache + 32768);
 	}
 	GdiFlush();
-	for (j = 0 ; j < dr.bottom - dr.top ; j++)
+	/* only the destination pixels inside the bitmap are visited */
+	for (j = dr.top < 0 ? -dr.top : 0 ; j < min(dr.bottom, d.h) - dr.top ; j++)
 	{
 		int y = dr.top + j, sy;
-		if ( y < 0 || y >= d.h )
-			continue;
 		sy = sr.top + k95_sample(j, sr.bottom - sr.top, dr.bottom - dr.top);
-		for (i = 0 ; i < dr.right - dr.left ; i++)
+		for (i = dr.left < 0 ? -dr.left : 0 ; i < min(dr.right, d.w) - dr.left ; i++)
 		{
 			int x = dr.left + i;
 			BYTE c[4];
-			if ( x < 0 || x >= d.w || !k95dib_visible(&d, x, y) )
+			if ( !k95dib_visible(&d, x, y) )
 				continue;
 			int sx = sr.left + k95_sample(i, sr.right - sr.left, dr.right - dr.left);
 			k95dib_get(&s, sx, sy, c);
@@ -701,13 +701,17 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 {
 	POINT pt[2];
 	const TRIVERTEX *v1, *v2;
-	int lo, hi, from, to, n, k;
+	int lo, hi, from, to, n, k, kfirst, klast;
 	k95dib d;
 	BOOL bits, saved = FALSE;
 	DWORD err = GetLastError();     /* the helper calls leave the last error as 98 leaves it */
+	DWORD type = GetObjectType(hdc);
+	/* a metafile DC (98 not measured there) is drawn in logical units as 4.5.2 did: no LPtoDP, no mapping change
+	 * recorded into the metafile */
+	BOOL meta = type == OBJ_METADC || type == OBJ_ENHMETADC;
 	pt[0].x = a->x; pt[0].y = a->y;
 	pt[1].x = b->x; pt[1].y = b->y;
-	if ( !LPtoDP(hdc, pt, 2) )
+	if ( !meta && !LPtoDP(hdc, pt, 2) )
 	{
 		SetLastError(err);
 		return;
@@ -739,8 +743,8 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 	{
 		POINT wo, vo;
 		/* GDI draws in logical units: device units = logical ones unless the mapping says otherwise */
-		saved = !(GetMapMode(hdc) == MM_TEXT && GetWindowOrgEx(hdc, &wo) && GetViewportOrgEx(hdc, &vo) && !wo.x && !wo.y
-			&& !vo.x && !vo.y);
+		saved = !meta && !(GetMapMode(hdc) == MM_TEXT && GetWindowOrgEx(hdc, &wo) && GetViewportOrgEx(hdc, &vo)
+			&& !wo.x && !wo.y && !vo.x && !vo.y);
 		if ( saved && SaveDC(hdc) )
 		{
 			SetMapMode(hdc, MM_TEXT);
@@ -748,9 +752,42 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 			SetViewportOrgEx(hdc, 0, 0, NULL);
 		}
 		else
+		{
+			if ( saved )
+				meta = TRUE;    /* logical units are not device units: no clip box clamp below */
 			saved = FALSE;
+		}
 	}
-	for (k = 0 ; k < n ; k++)
+	kfirst = 0; klast = n;
+	if ( !meta )
+	{
+		/* only the columns (rows) that can be drawn - inside the bitmap, or inside the clip box (device units
+		 * here: the mapping is MM_TEXT at 0,0 or was set so above): a huge rectangle costs no more than the
+		 * visible part */
+		RECT cb;
+		int r = ERROR;
+		if ( bits )
+		{
+			cb.left = cb.top = 0;
+			cb.right = d.w; cb.bottom = d.h;
+		}
+		else if ( (r = GetClipBox(hdc, &cb)) == ERROR )
+		{
+			cb.left = cb.top = -0x3fffffff;
+			cb.right = cb.bottom = 0x3fffffff;
+		}
+		if ( (vertical ? cb.top : cb.left) > from )
+			kfirst = (vertical ? cb.top : cb.left) - from;
+		if ( (vertical ? cb.bottom : cb.right) < to )
+			klast = (vertical ? cb.bottom : cb.right) - from;
+		if ( lo < (vertical ? cb.left : cb.top) )
+			lo = vertical ? cb.left : cb.top;
+		if ( hi > (vertical ? cb.right : cb.bottom) )
+			hi = vertical ? cb.right : cb.bottom;
+		if ( hi <= lo || r == NULLREGION )
+			klast = 0;
+	}
+	for (k = kfirst ; k < klast ; k++)
 	{
 		BYTE c[4];
 		int m;
