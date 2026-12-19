@@ -19,6 +19,7 @@ DWORD WINAPI k95stub__ReAssignGlyphTypes_12(DWORD a0, DWORD a1, DWORD a2) { retu
 DWORD WINAPI k95stub__SubstituteOtlGlyphs_28(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x80004001; }
 DWORD WINAPI k95stub_UspAllocCache(DWORD a0, DWORD a1) { return (DWORD) 0x80004001; }
 DWORD WINAPI k95stub_UspAllocTemp(DWORD a0, DWORD a1) { return (DWORD) 0x80004001; }
+DWORD WINAPI k95stub_UspDllControl(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x80004001; }
 DWORD WINAPI k95stub_UspFreeMem(DWORD a0) { return (DWORD) 0x80004001; }
 
-/* left out (no argument count known): UspDllControl */
+/* left out (no argument count known): none */

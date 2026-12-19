@@ -9,7 +9,8 @@ Every function Windows 98's DLL exports gets an export with the same name and or
   * any other with an argument count in the llvm-mingw import library, or in MEASURED   -> a stub that fails the
     way the DLL reports errors (see FAIL below) and cleans the right number of bytes off the stack
   * one without an argument count is left out (a program importing it fails to load, as without the DLL)
-Only facts are read from Windows 98's DLL: export names and ordinals. Writes OUTDIR/NAME.def and NAME_stubs.c."""
+Only facts are read from Windows 98's DLL: export names and ordinals (and, in MEASURED, an argument count where a
+function cannot be called outside Windows 98: the "ret N" of its export). Writes OUTDIR/NAME.def and NAME_stubs.c."""
 import sys, os, re, struct, subprocess
 
 LLVM = os.environ.get('LLVM', '/home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64')
@@ -52,6 +53,12 @@ MEASURED = {
                  'pSetupDirectoryIdToPath': 5, 'pSetupGetOsLoaderDriveAndPath': 4, 'pSetupGetVersionDatum': 2,
                  'pSetupSetSystemSourcePath': 1,
                  'SetupDiGetClassDevsExW': 6},          # 6 on 98 SE (the import library's 7 came with Windows 2000)
+    # USP10 (98 SE CD 1.0175 and the 1.0325.2180.1 of the parity reference): `k98auxp args` under wine with 98 SE's
+    # USP10.DLL as a black box measured 12 bytes for both
+    'USP10': {'UspDllControl': 3},
+    # POWRPROF 5.00.0910.1900: its DllMain fails outside Windows 98, so it cannot be called under wine; the counts are
+    # the "ret N" of each export (as for DESK.CPL's InstallGraphicsDriver). DllInitialize is 98's entry point.
+    'POWRPROF': {'DllInitialize': 3, 'GetAlarmRunPrograms': 4, 'SetAlarmRunPrograms': 2},
 }
 OVERRIDE = {
     'HID': [(r'^HidP_', '0xC0110020', None)],          # HIDP_STATUS_NOT_IMPLEMENTED

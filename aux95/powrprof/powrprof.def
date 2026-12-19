@@ -3,8 +3,10 @@ LIBRARY POWRPROF.DLL
 EXPORTS
 	CallNtPowerInformation=x95_CallNtPowerInformation @1
 	DeletePwrScheme=k95stub_DeletePwrScheme @2
+	DllInitialize=k95stub_DllInitialize @3
 	EnumPwrSchemes=x95_EnumPwrSchemes @4
 	GetActivePwrScheme=x95_GetActivePwrScheme @5
+	GetAlarmRunPrograms=k95stub_GetAlarmRunPrograms @6
 	GetCurrentPowerPolicies=k95stub_GetCurrentPowerPolicies @7
 	GetPwrCapabilities=x95_GetPwrCapabilities @8
 	GetPwrDiskSpindownRange=x95_GetPwrDiskSpindownRange @9
@@ -17,6 +19,7 @@ EXPORTS
 	ReadGlobalPwrPolicy=x95_ReadGlobalPwrPolicy @16
 	ReadPwrScheme=x95_ReadPwrScheme @17
 	SetActivePwrScheme=k95stub_SetActivePwrScheme @18
+	SetAlarmRunPrograms=k95stub_SetAlarmRunPrograms @19
 	SetSuspendState=x95_SetSuspendState @20
 	ValidatePowerPolicies=k95stub_ValidatePowerPolicies @21
 	WriteGlobalPwrPolicy=k95stub_WriteGlobalPwrPolicy @22

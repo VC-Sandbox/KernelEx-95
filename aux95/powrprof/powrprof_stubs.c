@@ -3,12 +3,15 @@
 #include <windows.h>
 
 DWORD WINAPI k95stub_DeletePwrScheme(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
+DWORD WINAPI k95stub_DllInitialize(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
+DWORD WINAPI k95stub_GetAlarmRunPrograms(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 DWORD WINAPI k95stub_GetCurrentPowerPolicies(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 DWORD WINAPI k95stub_LoadCurrentPwrScheme(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 DWORD WINAPI k95stub_MergeLegacyPwrScheme(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 DWORD WINAPI k95stub_SetActivePwrScheme(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
+DWORD WINAPI k95stub_SetAlarmRunPrograms(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 DWORD WINAPI k95stub_ValidatePowerPolicies(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 DWORD WINAPI k95stub_WriteGlobalPwrPolicy(DWORD a0) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 DWORD WINAPI k95stub_WritePwrScheme(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; }
 
-/* left out (no argument count known): DllInitialize GetAlarmRunPrograms SetAlarmRunPrograms */
+/* left out (no argument count known): none */
