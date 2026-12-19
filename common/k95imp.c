@@ -911,10 +911,11 @@ K95IMP("USER32", BOOL, EnumDisplayDevicesA, 16, (LPCSTR lpDevice, DWORD iDevNum,
 }
 
 /* The mode in use, as 98 SE reports ENUM_CURRENT_SETTINGS / ENUM_REGISTRY_SETTINGS (verify/k98mon.c): fields
- * BITSPERPEL | PELSWIDTH | PELSHEIGHT | POSITION (001C0020h; the registry settings also DISPLAYFLAGS, 001E0020h),
+ * BITSPERPEL | PELSWIDTH | PELSHEIGHT | POSITION (001C0020h; the registry settings also LOGPIXELS, 001E0020h),
  * no frequency, position 0,0. Windows 95's own EnumDisplaySettingsA does not refuse these two numbers: it returns
  * TRUE with whatever lies there (measured: "0x15829x16248"), so they never reach it. Not measured: whether 98 reads
- * the registry settings from elsewhere than the mode in use (equal on the measured machine). */
+ * the registry settings from elsewhere than the mode in use (equal on the measured machine), and 98's dmLogPixels
+ * (the screen's LOGPIXELSY here; k98mon prints it). */
 static BOOL k95_current_mode(LPDEVMODEA dm, BOOL registry)
 {
 	HDC dc;
@@ -923,9 +924,11 @@ static BOOL k95_current_mode(LPDEVMODEA dm, BOOL registry)
 	dm->dmBitsPerPel = GetDeviceCaps(dc, BITSPIXEL) * GetDeviceCaps(dc, PLANES);
 	dm->dmPelsWidth = GetDeviceCaps(dc, HORZRES);
 	dm->dmPelsHeight = GetDeviceCaps(dc, VERTRES);
+	if (registry)
+		dm->dmLogPixels = (WORD) GetDeviceCaps(dc, LOGPIXELSY);
 	ReleaseDC(NULL, dc);
 	dm->dmPosition.x = dm->dmPosition.y = 0;
-	dm->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION | (registry ? DM_DISPLAYFLAGS : 0);
+	dm->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION | (registry ? DM_LOGPIXELS : 0);
 	dm->dmDisplayFlags = 0;
 	return TRUE;
 }
