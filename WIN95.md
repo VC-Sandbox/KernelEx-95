@@ -74,7 +74,8 @@ DuplicateHandle within the process carries a handle's kind over (DUPLICATE_CLOSE
 copy). A host test of the code with a model of 95's object namespace gives the probe's name, handle and cancel lines
 as 98 SE. Not covered: an unnamed timer used from another process (DuplicateHandle into it, inheritance) is still
 not cancelled there; an event the program gets elsewhere (W functions through MSLU, from another process) is
-still accepted as a timer; a timer name too long for the prefix keeps the old behaviour; the timer thread still
+still accepted as a timer; CreateEventW/CreateMutexW (MSLU, which calls 95's A functions directly) with a timer's
+name now get an object of their own instead of the timer's event (98 SE refuses both; neither path was right); a timer name too long for the prefix keeps the old behaviour; the timer thread still
 shows in Toolhelp. 95's event object layout was not needed for this (names and handle values only), and none of
 the logs measures it.
 

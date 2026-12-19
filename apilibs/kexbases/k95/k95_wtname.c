@@ -13,7 +13,9 @@
  *    it with error 6 (measured); DuplicateHandle within the process passes that on (and moves a timer to the copy
  *    with DUPLICATE_CLOSE_SOURCE); CloseHandle forgets it (k95_kernel32.c -> k95_timer_closed).
  *  Not covered: events and timers the program gets in other ways (a W function served by MSLU, a handle duplicated
- *  into it by another process, inheritance) keep 95's behaviour: such an event is accepted as a timer, as before.
+ *  into it by another process, inheritance) keep 95's behaviour: such an event is accepted as a timer, as before;
+ *  CreateEventW & co. through MSLU (which calls 95's A functions itself) with a timer's name get an object of their
+ *  own now, where they got the timer's event before (98 SE refuses the name).
  */
 
 #include "k95.h"
