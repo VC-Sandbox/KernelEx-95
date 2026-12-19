@@ -1959,7 +1959,8 @@ Two Windows 95 limits the setup works around or lives with (both measured):
     (first 26 characters without a leading '!', then `~` and a number), the others with the same name, type and
     data; values before the first recorded one are not touched. A value written again goes to the end of the key's
     order (or back to its own place), so the order is the one the program wrote, as 98 runs it. The records are
-    then deleted (the key when empty; HKCU\Software\KernelEx when it is empty after that). 95 then runs and deletes
+    then deleted (the key when empty; HKCU\Software\KernelEx when it is empty after that). A write that fails stops the step
+    there (the values after it keep place and data, the records stay for the next start). 95 then runs and deletes
     the renamed values itself. Long names written by Windows 95 programs keep their names and stay as on 95.
   - Must be measured (next VM run, see `verify/k98ronc.c`): that MprStart's thread has renamed the values before
     Explorer's pass reads the key (95 starts the shell after MPREXE's logon; if the shell came first, `report` would

@@ -18,6 +18,8 @@
  *      new name has no '!'. A long name not recorded (written by a Windows 95 program) keeps its long name and
  *      stays as 95 leaves it;
  *    - the records are deleted (the key when empty, and HKCU\Software\KernelEx when that is then empty).
+ *      A write that fails (value not deleted, or not written again) stops the step there: the values after it keep
+ *      their place and data and the records stay, so the next start does the rest.
  *  HKLM's records and those of the HKCU that is loaded when MPREXE starts are handled; with user profiles, records in
  *  a user's own hive wait until that user's hive is HKCU at a start (not measured). Windows 98/ME: never called.
  */
@@ -163,11 +165,14 @@ static void runonce95_root(HKEY root, const char* rootname)
 			LONG r;
 			if (!v[i].name[0])
 				continue;
-			RegDeleteValue(ro, v[i].name);
-			r = RegSetValueEx(ro, to, 0, v[i].type, v[i].data, v[i].size);
-			if (r && v[i].recorded)
-				r = RegSetValueEx(ro, v[i].name, 0, v[i].type, v[i].data, v[i].size);   /* keep it as it was */
+			r = RegDeleteValue(ro, v[i].name);
+			if (!r && (r = RegSetValueEx(ro, to, 0, v[i].type, v[i].data, v[i].size)) && v[i].recorded)
+				RegSetValueEx(ro, v[i].name, 0, v[i].type, v[i].data, v[i].size);   /* keep it as it was */
 			DBGPRINTF(("runonce95: %s %s -> %s (%d)\n", rootname, v[i].name, to, r));
+			/* a failed write (registry full?) stops here: the values after it keep their place and data, the
+			 * records stay for the next start */
+			if (r)
+				complete = false;
 		}
 		for (i = 0 ; i < n ; i++)
 			if (v[i].data)
