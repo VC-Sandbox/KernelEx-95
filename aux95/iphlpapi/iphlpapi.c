@@ -858,6 +858,93 @@ X95 DWORD WINAPI x95_GetFriendlyIfIndex(DWORD IfIndex)
 	return IfIndex & 0x00ffffff;
 }
 
+/* the index of the adapter GetInterfaceInfo lists under that name (case-insensitive); reasoned: Windows 98 SE's
+   answer for an unknown name is printed by verify/k98auxp.c */
+X95 DWORD WINAPI x95_GetAdapterIndex(LPWSTR AdapterName, PULONG IfIndex)
+{
+	ULONG inst[64];
+	MIB_IFROW r;
+	int n, i;
+	char want[MAX_ADAPTER_NAME * 2];
+	if (!AdapterName || !IfIndex)
+		return ERROR_INVALID_PARAMETER;
+	if (!WideCharToMultiByte(CP_ACP, 0, AdapterName, -1, want, sizeof(want), NULL, NULL))
+		return ERROR_INVALID_PARAMETER;
+	n = if_list(inst, 64);
+	for (i = 0 ; i < n ; i++)
+	{
+		char name[MAX_ADAPTER_NAME + 1];
+		DWORD len;
+		if (!if_row(inst[i], &r) || r.dwType == MIB_IF_TYPE_LOOPBACK)
+			continue;
+		len = r.dwDescrLen < MAX_ADAPTER_NAME ? r.dwDescrLen : MAX_ADAPTER_NAME;
+		memcpy(name, r.bDescr, len);
+		name[len] = 0;
+		if (!lstrcmpiA(name, want))
+		{
+			*IfIndex = r.dwIndex;
+			return NO_ERROR;
+		}
+	}
+	return ERROR_INVALID_PARAMETER;
+}
+
+/* the hop count and round trip time to a host: ICMP echoes (Windows 95's ICMP.DLL) with the time to live raised
+   from 1 until the host itself answers, at most MaxHops */
+typedef struct { BYTE Ttl, Tos, Flags, OptionsSize; BYTE* OptionsData; } k95_IPOPT;
+typedef struct { DWORD Address; ULONG Status, RoundTripTime; USHORT DataSize, Reserved; void* Data; k95_IPOPT Options; } k95_ECHO;
+
+X95 BOOL WINAPI x95_GetRTTAndHopCount(DWORD DestIpAddress, PULONG HopCount, ULONG MaxHops, PULONG RTT)
+{
+	HMODULE icmp;
+	HANDLE (WINAPI* create)(void);
+	BOOL (WINAPI* close)(HANDLE);
+	DWORD (WINAPI* echo)(HANDLE, DWORD, void*, WORD, k95_IPOPT*, void*, DWORD, DWORD);
+	HANDLE h;
+	ULONG ttl;
+	BOOL ok = FALSE;
+	if (!HopCount || !RTT || !MaxHops)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (!(icmp = LoadLibraryA("ICMP.DLL")))
+		return FALSE;
+	create = (void*) GetProcAddress(icmp, "IcmpCreateFile");
+	close = (void*) GetProcAddress(icmp, "IcmpCloseHandle");
+	echo = (void*) GetProcAddress(icmp, "IcmpSendEcho");
+	if (create && close && echo && (h = create()) != INVALID_HANDLE_VALUE)
+	{
+		for (ttl = 1 ; ttl <= MaxHops && ttl < 256 && !ok ; ttl++)
+		{
+			BYTE reply[sizeof(k95_ECHO) + 64];
+			char data[32];
+			k95_IPOPT o;
+			k95_ECHO* e = (k95_ECHO*) reply;
+			memset(&o, 0, sizeof(o));
+			memset(data, 'K', sizeof(data));
+			o.Ttl = (BYTE) ttl;
+			if (!echo(h, DestIpAddress, data, sizeof(data), &o, reply, sizeof(reply), 4000))
+			{
+				if (GetLastError() == 11013 || GetLastError() == 11012)   /* IP_TTL_EXPIRED_TRANSIT/_REASSEM */
+					continue;
+				break;
+			}
+			if (e->Status == 0 && e->Address == DestIpAddress)
+			{
+				*HopCount = ttl;
+				*RTT = e->RoundTripTime;
+				ok = TRUE;
+			}
+			else if (e->Status != 11013 && e->Status != 11012)
+				break;
+		}
+		close(h);
+	}
+	FreeLibrary(icmp);
+	return ok;
+}
+
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
 	if (reason == DLL_PROCESS_ATTACH)
