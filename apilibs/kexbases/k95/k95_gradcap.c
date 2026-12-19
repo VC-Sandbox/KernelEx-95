@@ -34,9 +34,10 @@
  *  window shapes, active/inactive, 3 colour pairs, DrawCaption at 4 widths, 2 offsets and 2 heights) and exact for
  *  every logged pixel. A caption box (or DrawCaption rectangle) w wide and h high has three parts, the same in every
  *  row: [0, xs) is c0 (the caption colour; the icon area), [xe, w) is c1 (the gradient colour; under the buttons),
- *  and [xs, xe) the gradient. The gradient's length R = xe - xs is rounded up to a multiple of 16 (R'; heights 15 and
- *  18 measured - at h 30, k98grad's DrawCaption of height 30, R' = R; parameters Unit / UnitMaxHeight below) and
- *  centred over it: it starts at x0 = xs - (R' - R) / 2. It is painted in 2-pixel bands from x0: column x lies in band
+ *  and [xs, xe) the gradient. The gradient's length R = xe - xs is rounded up to a multiple of 16 (R') when h is 18 or
+ *  less, to a multiple of 2 (the next even number) when h is 19 or more (k98grad [dc] bwx, round 6: DrawCaption
+ *  200 px wide at heights 12-18 rounds to 16, at 19-40 to 2 - R 181 -> 182, 171 -> 172, 169 -> 170; parameters
+ *  Unit / UnitMaxHeight / UnitTall below) and centred over it: it starts at x0 = xs - (R' - R) / 2. It is painted in 2-pixel bands from x0: column x lies in band
  *  n = (x - x0) / 2, and each channel is c0 + floor(2 n * step / 256), step = (c1 - c0) * 256 / R' truncated toward
  *  zero (C division). The parts:
  *    window, with a system menu and not a tool window: xs = h (SM_CYCAPTION - 1 = 18; also with WS_EX_DLGMODALFRAME);
@@ -44,17 +45,18 @@
  *      w - 3 SM_CXSIZE; with WS_EX_CONTEXTHELP: w - 2 SM_CXSIZE; close button only: w - SM_CXSIZE - 2. Maximized
  *      windows the same (measured).
  *    DrawCaption: xs = h (the rectangle's height; with or without DC_ICON - without, 98 leaves [0, h) unpainted, as
- *      95 does), with DC_SMALLCAP 0 (measured without DC_ICON); xe = w.
+ *      95 does), with DC_SMALLCAP 0 (with and without DC_ICON: k98grad [dc] bwx 002f at 15 and 18 rows); xe = w.
  *  Measured: the whole box of window captions at 104, 242, 392, 632 and 640 (maximized) px, every shape below at
  *  392/394 px; DrawCaption at 60, 200, 333, 640 px, offsets 0 and 7, flags 29/2d/2b/2c (normal, icon, small,
- *  inactive), heights 15, 18, 30; k98capt's [title]/[draw] pixels. Shapes (the bits of the Shapes parameter):
+ *  inactive), heights 15, 18, 30 (round 6: 12-40 with DC_ICON, 12-30 with DC_SMALLCAP); k98capt's [title]/[draw] pixels. Shapes (the bits of the Shapes parameter):
  *    1  normal window captions (not minimized, not a tool window): measured
  *    2  minimized windows: the same rule, not measured - off by default
  *    4  tool windows (small caption): measured
  *    8  DrawCaption(DC_GRADIENT): measured
  *  Parameters, read once per process from HKLM\Software\KernelEx\GradientCaptions95 (REG_DWORD, all optional):
- *  Enable (0 = never), Shapes (default 13), Unit (the rounding of R, default 16; 0 or 1: none), UnitMaxHeight (the
- *  largest caption height that rounds, default 18: the measured 15 and 18 round, 30 does not; 19-29 not measured).
+ *  Enable (0 = never), Shapes (default 13), Unit (the rounding of R up to UnitMaxHeight, default 16; 0 or 1: none),
+ *  UnitMaxHeight (the largest caption height rounded by Unit, default 18), UnitTall (the rounding of R above it,
+ *  default 2).
  *
  *  Still solid, or flickering: 95 paints solid first and the gradient follows (a short flash on activation, title
  *  changes and repaints); USER paints captions without one of these messages in places not measured on 95 - the
@@ -77,10 +79,10 @@ extern "C" DWORD WINAPI k95_GetSysColor(int nIndex) __asm__("_k95_GetSysColor@4"
 #define GC_SHAPE_TOOL     4
 #define GC_SHAPE_DRAW     8
 
-enum { P_ENABLE, P_SHAPES, P_UNIT, P_UNITMAXH, P_COUNT };   /* at most 8 (k95_proc.gc_prm) */
-static const char* const prm_name[P_COUNT] = { "Enable", "Shapes", "Unit", "UnitMaxHeight" };
+enum { P_ENABLE, P_SHAPES, P_UNIT, P_UNITMAXH, P_UNITTALL, P_COUNT };   /* at most 8 (k95_proc.gc_prm) */
+static const char* const prm_name[P_COUNT] = { "Enable", "Shapes", "Unit", "UnitMaxHeight", "UnitTall" };
 /* the defaults: see the gradient above */
-static const LONG prm_default[P_COUNT] = { 1, GC_SHAPE_WINDOW | GC_SHAPE_TOOL | GC_SHAPE_DRAW, 16, 18 };
+static const LONG prm_default[P_COUNT] = { 1, GC_SHAPE_WINDOW | GC_SHAPE_TOOL | GC_SHAPE_DRAW, 16, 18, 2 };
 
 static LONG gc_gen = 1;   /* shared by every process: bumped by k95_gradcap_changed */
 
@@ -131,8 +133,8 @@ static void gc_columns(DWORD* out, int w, COLORREF c0, COLORREF c1, int xs, int 
 {
 	int len = xe - xs, len2 = len, x0, x, k, a[3], step[3];
 	DWORD v0 = 0, v1 = 0;
-	LONG unit = prm[P_UNIT];
-	if (len > 0 && unit > 1 && unit <= 4096 && h <= prm[P_UNITMAXH])
+	LONG unit = h <= prm[P_UNITMAXH] ? prm[P_UNIT] : prm[P_UNITTALL];
+	if (len > 0 && unit > 1 && unit <= 4096)
 		len2 = (len + unit - 1) / unit * unit;
 	x0 = xs - (len2 - len) / 2;
 	for (k = 0 ; k < 3 ; k++)   /* COLORREF: R, G, B from the low byte up */

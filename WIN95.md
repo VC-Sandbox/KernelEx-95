@@ -1169,16 +1169,17 @@ every row:
 
 * [0, xs) is c0 (the caption colour, the icon area), [xe, w) is c1 (the gradient colour, under the buttons), the
   gradient between;
-* the gradient's length R = xe - xs is rounded up to a multiple of 16 (R') and centred: it starts at
-  x0 = xs - (R' - R) / 2; it is painted in 2-pixel bands from x0, column x in band n = (x - x0) / 2, each channel
-  c0 + floor(2n * step / 256) with step = (c1 - c0) * 256 / R' truncated toward zero. The rounding is measured at
-  heights 15 and 18 (every window caption, DrawCaption); DrawCaption at height 30 does not round (R' = R). Heights
-  19-29 and others are not measured (`k98grad` now has a `[dc] bwx` height sweep for the next 98 run);
+* the gradient's length R = xe - xs is rounded up (R') to a multiple of 16 when h is 18 or less and to a multiple
+  of 2 when h is 19 or more, and centred: it starts at x0 = xs - (R' - R) / 2; it is painted in 2-pixel bands from
+  x0, column x in band n = (x - x0) / 2, each channel c0 + floor(2n * step / 256) with step = (c1 - c0) * 256 / R'
+  truncated toward zero. The rounding is measured (round 6, s98r4 `k98grad [dc] bwx`: DrawCaption 200 px wide) at
+  heights 12-18 (16: R 188/186/184/183 -> 192) and 19-40 (2: R 181 -> 182, 171 -> 172, 169 -> 170, even R kept),
+  DC_SMALLCAP at 12-30;
 * windows: xs = h (SM_CYCAPTION - 1) with a system menu (also WS_EX_DLGMODALFRAME), else 0 (tool windows, no
   system menu); xe = w without a system menu, w - SM_CXSMSIZE for a tool window, w - 3 SM_CXSIZE with a minimize or
   maximize box, w - 2 SM_CXSIZE with WS_EX_CONTEXTHELP, w - SM_CXSIZE - 2 with the close button only;
 * DrawCaption: xs = h (the rectangle's height, with or without DC_ICON: without it 98 and 95 leave [0, h)
-  unpainted), 0 with DC_SMALLCAP (measured without DC_ICON; DC_SMALLCAP|DC_ICON is in the new sweep); xe = w.
+  unpainted), 0 with DC_SMALLCAP (with or without DC_ICON: `[dc] bwx` 002f at 15 and 18 rows); xe = w.
 
 | Shapes bit | caption | default |
 |---|---|---|
@@ -1188,8 +1189,14 @@ every row:
 | 8 | DrawCaption(DC_GRADIENT) | on (measured) |
 
 Parameters, read once per process from HKLM\Software\KernelEx\GradientCaptions95 (REG_DWORD, all optional):
-`Enable` (0: never, the kill switch), `Shapes` (the bits above, default 13), `Unit` (the rounding of R, default 16;
-0 or 1: none), `UnitMaxHeight` (the largest caption height that rounds, default 18).
+`Enable` (0: never, the kill switch), `Shapes` (the bits above, default 13), `Unit` (the rounding of R up to
+`UnitMaxHeight`, default 16; 0 or 1: none), `UnitMaxHeight` (default 18), `UnitTall` (the rounding of R above
+`UnitMaxHeight`, default 2).
+
+`k98capt [draw]` flags 002d (DC_ICON|DC_GRADIENT, 200x18) still has a different checksum on 95 while its
+left/middle/right pixels and every RGB pixel of `k98grad`'s same case are equal: the difference lies in bytes the
+logs do not show (alpha bytes, most likely, or the icon area); `k98capt` now prints `[drawa]` lines (RGB-only
+checksum, alpha and RGB of the icon columns per row, alpha of every row) for the next 98 and 95 runs.
 
 Still solid or flickering: 95 paints solid first and the gradient follows (a short flash on activation, title
 changes and repaints); USER repaints captions without one of the hooked messages where it is not measured on 95 - the

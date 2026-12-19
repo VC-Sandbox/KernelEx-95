@@ -13,6 +13,9 @@
  *    [draw]     DrawCaption into a 32-bit DIB with DC_ACTIVE/DC_TEXT/DC_ICON/DC_SMALLCAP/DC_GRADIENT combinations:
  *               checksum, first/middle/last pixel of the middle row. 95's DrawCaption ignores DC_GRADIENT - these
  *               lines are expected to differ (documented in WIN95.md, not closed); they record 98's exact pixels.
+ *    [drawa]    (round 6, after every older line) DrawCaption flags 000d and 002d again (200x18, 0x77 fill): checksum
+ *               of the RGB bytes only, then per row of the first 24 columns the alpha bytes and the RGB pixels
+ *               (run-length) - settles where [draw] 002d's checksum differs when left/middle/right are equal
  *    [title]    the probe's own active title bar: left, middle and right pixel (gradient on 98, solid on 95)
  *  The colour depth is printed first: 98 draws no gradient at 256 colours or fewer.
  *    k98capt > k98capt.log
@@ -233,6 +236,87 @@ static void draw(HWND hwnd)
 	DeleteDC(dc);
 }
 
+static void rle24(const char* what, const DWORD* p, int n, int alpha)
+{
+	int x = 0;
+	printf(" %s", what);
+	while (x < n)
+	{
+		DWORD v = alpha ? p[x] >> 24 : p[x] & 0xFFFFFF;
+		int e = x + 1;
+		while (e < n && (alpha ? p[e] >> 24 : p[e] & 0xFFFFFF) == v)
+			e++;
+		if (alpha)
+			printf(" %02lx", v);
+		else
+			printf(" %06lx", v);
+		if (e - x > 1)
+			printf("*%d", e - x);
+		x = e;
+	}
+}
+
+/* round 6: where 98's DC_ICON | DC_GRADIENT caption differs from 95 + KernelEx ([draw] 002d crc only) */
+static void draw_alpha(HWND hwnd)
+{
+	static const UINT flags[] = { DC_ACTIVE | DC_TEXT | DC_ICON, DC_ACTIVE | DC_TEXT | DC_ICON | DC_GRADIENT };
+	BITMAPINFO bi;
+	DWORD* bits;
+	HDC dc = CreateCompatibleDC(NULL);
+	HBITMAP bmp, old;
+	int i, y, w = 200, h = 18;
+	memset(&bi, 0, sizeof(bi));
+	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+	bi.bmiHeader.biWidth = w;
+	bi.bmiHeader.biHeight = -h;
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void**) &bits, NULL, 0);
+	if (!bmp)
+	{
+		printf("[drawa] no DIB section\n");
+		DeleteDC(dc);
+		return;
+	}
+	old = (HBITMAP) SelectObject(dc, bmp);
+	for (i = 0; i < (int) (sizeof(flags) / sizeof(flags[0])); i++)
+	{
+		RECT r = { 0, 0, w, h };
+		DWORD c = 0xFFFFFFFF, k;
+		int n, j;
+		BOOL ret;
+		memset(bits, 0x77, w * h * 4);
+		GdiFlush();
+		ret = DrawCaption(hwnd, dc, &r, flags[i]);
+		GdiFlush();
+		for (n = 0; n < w * h; n++)   /* crc32 of the RGB bytes (B, G, R of each pixel) */
+			for (j = 0; j < 3; j++)
+			{
+				c ^= ((const BYTE*) bits)[n * 4 + j];
+				for (k = 0; k < 8; k++)
+					c = (c >> 1) ^ (0xEDB88320 & (0 - (c & 1)));
+			}
+		printf("[drawa] flags %04x ret %d rgbcrc %08lx\n", flags[i], ret, ~c);
+		for (y = 0; y < h; y++)
+		{
+			printf("[drawa] flags %04x row %d:", flags[i], y);
+			rle24("alpha", bits + y * w, 24, 1);
+			rle24("rgb", bits + y * w, 24, 0);
+			printf("\n");
+		}
+		/* alpha of the whole row, run-length (columns 24 and on included) */
+		for (y = 0; y < h; y++)
+		{
+			printf("[drawa] flags %04x arow %d:", flags[i], y);
+			rle24("alpha", bits + y * w, w, 1);
+			printf("\n");
+		}
+	}
+	SelectObject(dc, old);
+	DeleteObject(bmp);
+	DeleteDC(dc);
+}
+
 static void title(HWND hwnd)
 {
 	RECT wr;
@@ -311,6 +395,7 @@ int main(void)
 		wc.hInstance, NULL);
 	title(hwnd);
 	draw(hwnd);   /* last: Wine 9 faults in DrawCaption(DC_GRADIENT) of an inactive caption */
+	draw_alpha(hwnd);   /* round 6: new lines after every older one */
 	DestroyWindow(hwnd);
 	printf("done\n");
 	return 0;
