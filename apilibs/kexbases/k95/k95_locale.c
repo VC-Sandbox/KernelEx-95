@@ -156,6 +156,8 @@ K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR l
 	if (i < 0 || (!(LCType & LOCALE_NOUSEROVERRIDE) && user_changed(id, type)))
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
 	v = &k95loc_vals[i];
+	if (cchData > 0 && lpLCData && IsBadWritePtr(lpLCData, cchData))
+		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);   /* 95's answer for a bad buffer, no fault here */
 	if (cchData < 0 || (cchData && !lpLCData))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
@@ -375,6 +377,15 @@ static void compose(const char* pat, const char* num, const char* sym, char* out
 	out[o] = 0;
 }
 
+/* arguments KernelEx formats itself: readable value with at most one leading minus, writable output buffer; for
+ * anything else Windows 95's own function answers (its error, as before) - a bad pointer must not fault here */
+static BOOL own_args(LPCSTR value, LPSTR dst, int cch)
+{
+	if (!value || IsBadStringPtrA(value, 0x7fffffff) || (value[0] == '-' && value[1] == '-'))
+		return FALSE;
+	return cch <= 0 || (dst && !IsBadWritePtr(dst, cch));
+}
+
 static const WORD num_types[] = { LOCALE_SDECIMAL, LOCALE_STHOUSAND, LOCALE_SGROUPING, LOCALE_IDIGITS, LOCALE_ILZERO,
 	K95LOC_NEGNUMBER };
 static const WORD cur_types[] = { LOCALE_SCURRENCY, LOCALE_SMONDECIMALSEP, LOCALE_SMONTHOUSANDSEP, LOCALE_SMONGROUPING,
@@ -388,7 +399,8 @@ K95API("KERNEL32", int, GetNumberFormatA, 24, (LCID Locale, DWORD dwFlags, LPCST
 	char d[128], r[160];
 	BOOL isneg;
 	int o;
-	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, num_types, 6))
+	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, num_types, 6)
+			|| !own_args(lpValue, lpNumberStr, cchNumber))
 		return GetNumberFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpNumberStr, cchNumber);
 	if (!digits(id, lpValue, dwFlags, FALSE, d, sizeof(d), &isneg))
 		return 0;
@@ -407,7 +419,8 @@ K95API("KERNEL32", int, GetCurrencyFormatA, 24, (LCID Locale, DWORD dwFlags, LPC
 	char d[128], sym[16], r[192];
 	BOOL isneg;
 	int o;
-	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, cur_types, 8))
+	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, cur_types, 8)
+			|| !own_args(lpValue, lpCurrencyStr, cchCurrency))
 		return GetCurrencyFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpCurrencyStr,
 				cchCurrency);
 	if (!digits(id, lpValue, dwFlags, TRUE, d, sizeof(d), &isneg))
@@ -444,7 +457,8 @@ K95API("KERNEL32", int, GetTimeFormatA, 24, (LCID Locale, DWORD dwFlags, CONST S
 	const char* f;
 	BOOL quoted = FALSE;
 	int o = 0;
-	if (!uses(id, time_types, 3) || (lpFormat && (dwFlags & TIME_NOTIMEMARKER)))
+	if (!uses(id, time_types, 3) || (lpFormat && (dwFlags & TIME_NOTIMEMARKER))
+			|| (lpTime && IsBadReadPtr(lpTime, sizeof(SYSTEMTIME))) || (lpFormat && IsBadStringPtrA(lpFormat, 0x7fffffff)))
 		return GetTimeFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpTime, lpFormat, lpTimeStr, cchTime);
 	if (!lpTime)
 	{
