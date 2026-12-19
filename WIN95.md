@@ -758,7 +758,7 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
   98; listed modes carry DM_POSITION too; EnumDisplaySettingsA itself now takes `\\.\Display1` (95's refuses any
   name). SPI_GETWHEELSCROLLLINES with a NULL buffer is TRUE (98) instead of error 87. GetSysColor 25 is 180,180,180
   with a brush (95: 0, no brush) and 26's default 0,0,255 (98 SE without a Colors key; was 0,0,128).
-  Differences that stay: GetVersion (VERDEF, a decision for the user), SM_MOUSEPRESENT 75 on 98 against 1 (the same
+  Differences that stay: GetVersion (intended: the default mode keeps reporting Windows 95), SM_MOUSEPRESENT 75 on 98 against 1 (the same
   in all three 98 SE runs; it is the mouse driver's value: USER answers the msExists byte of MOUSE.DRV's Inquire, and
   98's MOUSE.DRV sets it to 1 and then to whatever its VMOUSE call (service 5) returns in BL, while 95's MOUSE.DRV
   has no such call - a driver value, not copied; programs test it for nonzero), SM_MOUSEWHEELPRESENT 1 on 98 (98's
@@ -934,9 +934,10 @@ function, so on 98 SE with KernelEx SPI 0x1008 (W) answers 98's own A answer, TR
 
 Gradient title bars for KernelEx programs only - design, not built. Windows 95 paints captions inside 16-bit USER
 for every process; changing that code is excluded. What KernelEx could do without touching 95 code: subclass each
-top-level window (and each window with WS_CAPTION) of a KernelEx process when it is created (the per-thread CBT
-hook the Unicode window layer already installs on 95 sees HCBT_CREATEWND, also for dialogs, which 16-bit USER
-creates itself), and after the original procedure has handled WM_NCPAINT, WM_NCACTIVATE, WM_SETTEXT, WM_SETICON
+top-level window (and each window with WS_CAPTION) of a KernelEx process when it is created (a WH_CBT hook on
+every GUI thread of the process would see HCBT_CREATEWND, also for dialogs, which 16-bit USER creates itself; the
+Unicode window layer's CBT hook only lives during its own CreateWindowExW calls, so this is a new hook per thread),
+and after the original procedure has handled WM_NCPAINT, WM_NCACTIVATE, WM_SETTEXT, WM_SETICON
 and the system-menu changes, paint the caption bar over again: draw 95's own DrawCaption (icon and text) into a
 memory bitmap twice, once active and once inactive; pixels that show ActiveCaption in the first and
 InactiveCaption in the second are background, every other pixel is text or icon; fill the background with the
