@@ -540,7 +540,17 @@ static void t_common(int internal)
 			PRE(); b = lab(ids[i], RGB(0, 0, 255), RGB(255, 0, 0));
 			fprintf(g, "LoadAlterBitmap(%d, blue -> red) -> %s (%lu)", ids[i], b ? "bitmap" : "NULL", LE());
 			if (b && GetObjectA(b, sizeof(bm), &bm))
-				fprintf(g, " %ldx%ld %u bpp", bm.bmWidth, bm.bmHeight, bm.bmBitsPixel);
+			{
+				/* the corners after the replacement: the colour layout (98's pictures and KernelEx-95's own differ,
+				 * their background colours and sizes must not) */
+				HDC dc = CreateCompatibleDC(NULL);
+				HGDIOBJ old = SelectObject(dc, b);
+				fprintf(g, " %ldx%ld %u bpp corners %06lx %06lx %06lx %06lx", bm.bmWidth, bm.bmHeight, bm.bmBitsPixel,
+					(DWORD) GetPixel(dc, 0, 0), (DWORD) GetPixel(dc, bm.bmWidth - 1, 0),
+					(DWORD) GetPixel(dc, 0, bm.bmHeight - 1), (DWORD) GetPixel(dc, bm.bmWidth - 1, bm.bmHeight - 1));
+				SelectObject(dc, old);
+				DeleteDC(dc);
+			}
 			fprintf(g, "\n");
 			if (b)
 				DeleteObject(b);
