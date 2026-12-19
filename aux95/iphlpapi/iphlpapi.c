@@ -827,6 +827,16 @@ X95 DWORD WINAPI x95_GetAdaptersInfo(PIP_ADAPTER_INFO pAdapterInfo, PULONG pOutB
 	return NO_ERROR;
 }
 
+/* the bytes of an interface description that GetInterfaceInfo and GetAdapterIndex use as the adapter name: up to
+   its first zero, at most MAX_ADAPTER_NAME - 1 (the name field keeps room for the terminating zero) */
+static int if_name_len(const MIB_IFROW* r)
+{
+	int n = 0, max = r->dwDescrLen < MAX_ADAPTER_NAME - 1 ? (int) r->dwDescrLen : MAX_ADAPTER_NAME - 1;
+	while (n < max && r->bDescr[n])
+		n++;
+	return n;
+}
+
 X95 DWORD WINAPI x95_GetInterfaceInfo(PIP_INTERFACE_INFO pIfTable, PULONG dwOutBufLen)
 {
 	ULONG inst[64];
@@ -845,8 +855,10 @@ X95 DWORD WINAPI x95_GetInterfaceInfo(PIP_INTERFACE_INFO pIfTable, PULONG dwOutB
 	for (i = 0 ; i < n ; i++)
 		if (if_row(inst[i], &r) && r.dwType != MIB_IF_TYPE_LOOPBACK)
 		{
+			int w = MultiByteToWideChar(CP_ACP, 0, (const char*) r.bDescr, if_name_len(&r),
+					pIfTable->Adapter[k].Name, MAX_ADAPTER_NAME - 1);
 			pIfTable->Adapter[k].Index = r.dwIndex;
-			MultiByteToWideChar(CP_ACP, 0, (const char*) r.bDescr, r.dwDescrLen, pIfTable->Adapter[k].Name, MAX_ADAPTER_NAME - 1);
+			pIfTable->Adapter[k].Name[w > 0 ? w : 0] = 0;
 			k++;
 		}
 	pIfTable->NumAdapters = k;
@@ -877,7 +889,7 @@ X95 DWORD WINAPI x95_GetAdapterIndex(LPWSTR AdapterName, PULONG IfIndex)
 		DWORD len;
 		if (!if_row(inst[i], &r) || r.dwType == MIB_IF_TYPE_LOOPBACK)
 			continue;
-		len = r.dwDescrLen < MAX_ADAPTER_NAME ? r.dwDescrLen : MAX_ADAPTER_NAME;
+		len = if_name_len(&r);
 		memcpy(name, r.bDescr, len);
 		name[len] = 0;
 		if (!lstrcmpiA(name, want))
