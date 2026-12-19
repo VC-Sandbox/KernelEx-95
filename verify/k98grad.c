@@ -19,6 +19,9 @@
  *               77/5a fills, "untouched" lists the x ranges of row h/2 DrawCaption did not paint; [row]/[rowd] as above
  *    [flash]    FlashWindow(TRUE) twice: WM_NCACTIVATE/WM_NCPAINT the window got, caption pixel at x 1/2 and 3/4
  *    [settext]  SetWindowText: the same, and whether row 0 changed
+ *    [dc] bwx   (round 5, after every older line) DrawCaption with the bw pair at other heights: DC_ICON|DC_TEXT at
+ *               12-40 rows (98 rounds the gradient's length up to 16 at heights 15 and 18, not at 30), DC_SMALLCAP at
+ *               12-30 rows, DC_SMALLCAP|DC_ICON at 15 and 18 rows (where the gradient starts); then [pair] restored2
  *  Shapes: ovl (WS_OVERLAPPEDWINDOW: icon, 3 buttons), ovl0 (the same, empty title: every row without text), close
  *  (caption, system menu, sizing frame: icon and the close button), capt (caption only: no icon, no buttons), dlg
  *  (WS_EX_DLGMODALFRAME + system menu), help (dlg + WS_EX_CONTEXTHELP), minbox (minimize box only), tool
@@ -383,6 +386,27 @@ static void set_pair(const COLORREF* c)
 	pump(10);
 }
 
+/* round 5: DrawCaption heights (see the top); hwnd: the K98Grad window to draw for */
+static void dc_heights(HWND hwnd)
+{
+	static const int hn[] = { 12, 14, 16, 17, 19, 20, 22, 24, 26, 28, 29, 31, 32, 36, 40 };
+	static const int hs[] = { 12, 14, 18, 22, 30 };
+	int i;
+	for (i = 0; i < (int) (sizeof(hn) / sizeof(hn[0])); i++)
+	{
+		one_dc("bwx", hwnd, DC_ACTIVE | DC_TEXT | DC_ICON | DC_GRADIENT, 200, hn[i], 0);
+		fflush(stdout);
+	}
+	for (i = 0; i < (int) (sizeof(hs) / sizeof(hs[0])); i++)
+	{
+		one_dc("bwx", hwnd, DC_ACTIVE | DC_SMALLCAP | DC_TEXT | DC_GRADIENT, 200, hs[i], 0);
+		fflush(stdout);
+	}
+	one_dc("bwx", hwnd, DC_ACTIVE | DC_SMALLCAP | DC_TEXT | DC_ICON | DC_GRADIENT, 200, 15, 0);
+	one_dc("bwx", hwnd, DC_ACTIVE | DC_SMALLCAP | DC_TEXT | DC_ICON | DC_GRADIENT, 200, 18, 0);
+	fflush(stdout);
+}
+
 int main(void)
 {
 	static const int widths[] = { 100, 250, 400, 640 };
@@ -466,6 +490,15 @@ int main(void)
 	printf("[pair] restored: %s\n", GetSysColor(2) == saved[0] && GetSysColor(3) == saved[1] && GetSysColor(27) ==
 		saved[2] && GetSysColor(28) == saved[3] ? "yes" : "no");
 	flash_settext();
+	/* round 5 (new lines only, after every older one) */
+	set_pair(bw);
+	dcw_hwnd = CreateWindowExA(0, "K98Grad", "k98grad Wg", WS_OVERLAPPEDWINDOW, 8, 40, 400, 120, NULL, NULL,
+		wc.hInstance, NULL);
+	dc_heights(dcw_hwnd);
+	DestroyWindow(dcw_hwnd);
+	set_pair(saved);
+	printf("[pair] restored2: %s\n", GetSysColor(2) == saved[0] && GetSysColor(3) == saved[1] && GetSysColor(27) ==
+		saved[2] && GetSysColor(28) == saved[3] ? "yes" : "no");
 	printf("done\n");
 	return 0;
 }
