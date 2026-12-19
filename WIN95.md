@@ -915,10 +915,21 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
 - SetThreadExecutionState (was: always ES_CONTINUOUS, no effect): a state per thread, as measured on 98 SE
   (`k98stes seq`): only calls with ES_CONTINUOUS change it, keeping their ES_SYSTEM_REQUIRED / ES_DISPLAY_REQUIRED
   bits (ES_USER_PRESENT and unknown bits dropped, nothing refused); every call returns ES_CONTINUOUS | the kept
-  bits (was: the last flags, and 0 for unknown bits); while a live thread holds ES_DISPLAY_REQUIRED or ES_SYSTEM_REQUIRED continuously, a
-  helper thread re-sets the screen saver's own "active" value every 20 s (no ini write, no broadcast), which should
-  restart USER's screen-saver countdown - `k98stes hold 150` on 95 decides it. Not done: APM idle suspend and monitor
-  power-down timers (95's VPOWERD offers programs no busy request).
+  bits (was: the last flags, and 0 for unknown bits); while a live thread holds ES_DISPLAY_REQUIRED continuously, a
+  helper thread re-sets the screen saver's own "active" value every 20 s (no ini write, no broadcast), which restarts
+  USER's screen-saver countdown (measured, `k98stes hold 150` on 95: no saver in 150 s with a 60 s timeout).
+  ES_SYSTEM_REQUIRED alone does not hold the saver: 98 SE starts it as without the call (`k98stes sys`/`none`: at
+  65 s both); round 4 held it for ES_SYSTEM_REQUIRED too (95 never started it) - fixed. In `none` mode 95's own saver
+  started at 60 s in one run and at 120 s in the next (98: 65 s both times) with no SetThreadExecutionState call:
+  that is 95 USER's own countdown, left as it is. Not done: APM idle suspend and monitor power-down timers (95's
+  VPOWERD offers programs no busy request).
+- SPI_GETSCREENSAVERRUNNING (114), which 95's USER fails: TRUE and 1 while a visible top-level window of class
+  `WindowsScreenSaverClass` (the screen-saver library's, used by 95's and 98's savers) exists, else 0 (measured,
+  `k98stes none`/`sys`: 98 answers 0 until its saver window appears and 1 while it is up). Known difference: 98's
+  answer is USER's own flag - with a saver window left over from an earlier start, after SPI_SETSCREENSAVETIMEOUT /
+  ACTIVE calls, 98 answered 0 until its idle countdown ran out again; here such a window answers 1. A saver with its
+  own window class is not seen. NULL pvParam: TRUE, nothing written, as 98's other GETs (not measured for 114; `k98stes
+  seq` now logs it).
 - GetMouseMovePoints and the four OnNow thunks of 98's USER32 (HasSystemSleepStarted, UserIsSystemResumeAutomatic,
   UserSetDeviceHoldState, UserTickleTimer; argument counts from 98's export entries) are now in the tables: 95's
   USER keeps no mouse history, so GetMouseMovePoints (and KernelEx's GetMouseMovePointsEx, which calls it) answers
@@ -1673,7 +1684,7 @@ with this build:
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
 | `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | reference (parity run 2026-12-19) | 33 lines differed; fixed to 98's answers except GetVersion, SM_MOUSEPRESENT/SM_MOUSEWHEELPRESENT and the machine's device IDs (see Monitors above); rerun on 95 2026-12-19: the same, except ENUM_REGISTRY_SETTINGS' fields (DM_DISPLAYFLAGS where 98 has DM_LOGPIXELS - fixed in round 3, not rerun), the device IDs and monitor name (95 enumerates PCI as `PCI\VEN_1234&DEV_1111\...` without SUBSYS/REV, driver Display\0001; its monitor has no FriendlyName: machine state) and SystemParametersInfoW (KernelEx's on 98 too); s98r2 vs u95c (reviewed in round 4): the round-3 fix holds (EnumDisplaySettingsExA -1/-2 fields and dmLogPixels 96 equal); the 8 lines left are SM_MOUSEPRESENT 75/1 and SM_MOUSEWHEELPRESENT (GetSystemMetrics 75 and the SM_MOUSEWHEELPRESENT line) 1/0 - the mouse drivers' values -, the three device ID/monitor name lines (machine state) and SPI_GETWHEELSCROLLLINES (W) (stub on stock 98) - all noise as described in Monitors above |
 | `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | reference (2026-12-19) | GetMouseMovePoints fixed to 98's answers; Ex is KernelEx's on both; the thunks' leftover values not copied; rerun (s98r2 vs u95c, reviewed in round 4): GetMouseMovePoints equal, the rest exactly these two (GetMouseMovePointsEx missing on stock 98 - KernelEx's own on 98 too -, UserSetDeviceHoldState/UserTickleTimer 98's moving leftover values 5863/16120/16124 against 0) - noise |
-| `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | reference (`seq`, 2026-12-19) | `seq` fixed to 98's sequence; not rerun yet; `hold`/`sys`/`none` not run |
+| `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | reference (`seq`, 2026-12-19) | `seq` same as 98; `hold`/`sys`/`none` (logs s98x/u95x): SPI_GETSCREENSAVERRUNNING answered and ES_SYSTEM_REQUIRED no longer holding the saver (round 5, not rerun); 95's own saver start time in `none` varies 60/120 s (95 USER); `seq` has 2 new SPI_GETSCREENSAVERRUNNING lines (not run) |
 | `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | reference (2026-12-19) | fixed to 98's answers; rerun on 95 2026-12-19: only the TME_QUERY line after TME_LEAVE still differed (COMCTL32's query looks only at hwndTrack) - fixed in round 3, not rerun |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
@@ -1798,7 +1809,10 @@ KernelEx programs would never apply, and an ungated one would change INF install
 KernelEx runs that install INFs through SETUPAPI get 98's REG_DWORD from KernelEx's SETUPAPI (`aux95/setupapi`) on a 95
 without Microsoft's SETUPAPI. `verify/k98addr.c` installs the same AddReg lines (DWORD with 1-5 byte fields and no
 data, binary, multi-string with APPEND, expand, none, NOCLOBBER, a type number) through SETUPAPI and through
-`RUNDLL.EXE SETUPX.DLL,InstallHinfSection` and prints the values - not run yet on 98 SE and 95.
+`RUNDLL.EXE SETUPX.DLL,InstallHinfSection` and prints the values. Measured (parity logs s98x/u95x): through SETUPAPI
+95 gives 98's values for every line; through SETUPX 98 stores the DWORD lines as REG_DWORD (1 number: its value;
+"1,2": 01 00 00 00; "1,2,3,4" and "1,2,3,4,5": 01 02 03 04), 95 as REG_BINARY with the INF's bytes (first byte of a
+number, every byte field); both SETUPXs stop at the DWORD line without data (the lines after it are missing on both).
 
 ## SSE on Windows 95 (optional)
 
@@ -1878,8 +1892,10 @@ MSLU (unicows.dll) must be in SYSTEM, as on 98 (the setup offers to download it 
 
 Two Windows 95 limits the setup works around or lives with (both measured):
 
-- **RunOnce value names.** Windows 95 does not run a RunOnce value whose name is longer than about 30
-  characters (30 runs; 39 and 44 stay unrun; 98 runs them). When a DLL is in use during a reinstall,
+- **RunOnce value names.** Windows 95 does not run a RunOnce value whose name is 32 characters or longer (measured,
+  `k98ronc`, parity logs s98x/u95x: 31 runs, 32-255 stay unrun and are not deleted, the values after them still
+  run; HKCU the same; a '!' name of 41 stays too; 98 SE runs every one up to 255, each value deleted before it
+  runs). When a DLL is in use during a reinstall,
   `UpdateDLL.nsh` registers it at the next boot through RunOnce; on 95 the value is named after the file only
   (`Register sheet.dll`), on 98 it keeps the stock name (`Register C:\WINDOWS\KernelEx\sheet.dll`).
   Not changed for other programs yet (inventory RUNONCE): the RunOnce pass is Explorer's, a Windows 95 program for
@@ -1895,15 +1911,18 @@ Two Windows 95 limits the setup works around or lives with (both measured):
   WININIT does (inventory DIRNUL): kexbases notes the WININIT.INI DIRNUL lines that were not there when a KernelEx
   program started and are there when it ends (`apilibs/kexbases/k95/k95_dirnul.c`, kept as
   HKLM\Software\KernelEx\Dirnul95 with their order), and at the next start KernelEx.dll, in MPREXE before the shell
-  starts, removes those folders after WININIT has deleted their files (`core/dirnul95.cpp`, RemoveDirectoryA: empty
-  folders only - reasoned) and deletes the records. Lines written by programs KernelEx does not run stay as 95
+  starts, removes those folders after WININIT has deleted their files (`core/dirnul95.cpp`) and deletes the records.
+  As measured on 98 SE (`verify/k98dirn.c`, parity logs s98x/u95x): a folder goes with everything in it (a file no
+  line deleted, a subfolder listed after its parent), a line naming a folder by a long name (not 8.3, e.g. with a
+  blank) is not done (98's WININIT runs in real mode without long names), short names and lower case work, an
+  empty read-only folder goes. Not measured on 98: read-only, hidden or system files inside (here a read-only file
+  keeps its folders; `k98dirn` has cases H, S, T and LongFolderX for this now). Never removed here: a drive root,
+  the Windows and system folders and the folders holding them. Lines written by programs KernelEx does not run stay as 95
   leaves them; MPREXE, which loads kexbases itself for KernelEx's start, never records (it is not a KernelEx
   program, and its detach would otherwise take the whole session's lines). Not covered: KernelEx's own uninstaller (KernelEx is gone at the next start, so an empty
   `C:\WINDOWS\KernelEx` still remains on 95 after uninstalling - no record is made once HKLM\Software\KernelEx is
   gone), a program ended with TerminateProcess, and a line a 95 program writes while a KernelEx program runs (taken
-  as the KernelEx program's). Not measured yet: `verify/k98dirn.c` (setup, restart, report) shows what 98's WININIT
-  does with non-empty, nested, read-only, long-named and short-named folders; this build follows the reasoned rules
-  above until it has run on 98 SE and 95.
+  as the KernelEx program's).
 
 The setup is made with NSIS 2.51, like the stock one with NSIS 2 (NSIS 3 stubs do not run on Windows 95).
 `tools/build-makensis251.sh` builds makensis on Linux from the NSIS 2.51 source and uses the official stubs and
