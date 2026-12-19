@@ -698,7 +698,8 @@ extern "C" UINT k95_wheel_scroll_lines(void)
 		if (r == ERROR_SUCCESS && type == REG_SZ && n && buf[0] >= '0' && buf[0] <= '9')
 		{
 			buf[sizeof(buf) - 1] = 0;
-			return (UINT) atoi(buf);
+			/* strtoul, not atoi: "4294967295" is WHEEL_PAGESCROLL, which atoi would clip to 7FFFFFFFh */
+			return (UINT) strtoul(buf, NULL, 10);
 		}
 	}
 	if (mswheel_ask("MSH_SCROLL_LINES_MSG", &v))
