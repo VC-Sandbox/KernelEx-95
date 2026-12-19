@@ -27,6 +27,12 @@
  *  - DT_MODIFYSTRING writes in place: the text before the line stays, "..." and a terminator follow the kept units;
  *  - uiLengthDrawn counts the source units consumed (prefixes and line ends included), on a single or last line
  *    with an end ellipsis up to and with the "...".
+ *  Parity round 6 replayed the probe offline with each font's measured byte widths (k98dtxt [wid], log s98r4; MS Sans
+ *  Serif and System as well) and took these rules from 98 SE's lines:
+ *  - DT_CENTER rounds a negative half down (a line wider than the rectangle); a word-broken centred line consumes
+ *    what a left-aligned one does; DT_RIGHT keeps a tab that is the first unit not fitting for the next line;
+ *  - DT_EXPANDTABS counts in USER's system font character width when the stock system font is selected;
+ *  - the prefix underline after a "..." put in front of a path moves with the text.
  *  The file is included by k95_drawtext.c and by the Wine test harness tools/dtexttest.c; it uses no KernelEx
  *  function and stays C and C++.
  */
@@ -215,7 +221,12 @@ static int dte_brk(WCHAR ch, int format)
 #define DTE_BRK(ch) dte_brk(ch, format)
 
 /* word break: str (length *len) does not fit, fit units do; shorten *len to the last word that fits and say in
- * *used how many units of the line that consumes (a space after the break is consumed too) */
+ * *used how many units of the line that consumes (a space after the break is consumed too).
+ * Parity round 6 (k98dtxt with each font's [wid] widths, replayed offline): DT_CENTER leaves the break unit out of
+ * the line as Wine does, but consumes what a left-aligned line consumes (the break unit and one more space or tab
+ * after it: Arial "   spaces   around   " in 60 pixels centres " around   "); DT_RIGHT keeps a tab that is itself
+ * the first unit that does not fit for the next line (Arial and System "Tab\there\tand\tthere" in 60 pixels: the
+ * second line is "\tand", the third "there"); a space there is consumed as before. */
 static void dte_word_break(dte_ctx* c, WCHAR* str, int* len, int format, int fit, int* used, SIZE* size)
 {
 	WCHAR* p = str + fit;           /* the first unit that does not fit */
@@ -232,14 +243,23 @@ static void dte_word_break(dte_ctx* c, WCHAR* str, int* len, int format, int fit
 	}
 	if (word_fits)
 	{
-		int next_space;
+		int next_space, used_left = -1;
+		if (format & DT_CENTER)
+		{
+			const WCHAR* q = p + 1;
+			used_left = (int) (q - str) + ((q - str) < *len && DTE_BRK(*q));
+		}
 		if (!(format & (DT_RIGHT | DT_CENTER)) || !DTE_BRK(*p))
 			p++;
 		next_space = (p - str) < *len && DTE_BRK(*p);
+		if ((format & DT_RIGHT) && p == str + fit && *p == DTE_TAB)
+			next_space = 0;
 		*len = (int) (p - str);
 		*used = *len;
 		if (next_space)
 			(*used)++;
+		if (used_left >= 0)
+			*used = used_left;
 	}
 	else if ((format & (DT_EDITCONTROL | DT_WORD_ELLIPSIS | DT_PATH_ELLIPSIS)) == DT_EDITCONTROL)
 	{
@@ -292,7 +312,9 @@ static void dte_skip(int* new_count, const WCHAR** new_str, int start_count, con
 	*new_count = start_count;
 }
 
-/* where the prefix underline goes after an ellipsis took part of the line (-1: none) */
+/* where the prefix underline goes after an ellipsis took part of the line (-1: none); a unit after the ellipsis
+ * moves by its length less the units it replaced, also when it replaced none (98 SE's "..." in front of a path
+ * without a separator: k98dtxt "PE|SL r1" of "Save &As..." underlines the 'A', not the unit three to its left) */
 static int dte_reprefix(const WCHAR* str, int ns, const dte_ellip* pe)
 {
 	int result = -1, i, n = pe->before + pe->under + pe->after;
@@ -317,7 +339,7 @@ static int dte_reprefix(const WCHAR* str, int ns, const dte_ellip* pe)
 			if (!ns)
 				break;
 			if (*str != DTE_PREFIX)
-				result = (i < pe->before || pe->under == 0) ? i : i - pe->under + pe->len;
+				result = i < pe->before ? i : i - pe->under + pe->len;
 			ns--;
 		}
 	}
@@ -658,6 +680,27 @@ static int dte_modify(WCHAR* str, const dte_mod* m)
 	return k;
 }
 
+/* n / 2 rounded down: 98 SE centres a line wider than the rectangle one pixel further left than C's division
+ * when the difference is odd (k98dtxt "SL|C r1": every odd negative difference in all four fonts, no even one) */
+static int dte_half(int n)
+{
+	return n >= 0 ? n / 2 : -((1 - n) / 2);
+}
+
+/* the average character width DT_EXPANDTABS counts in: tmAveCharWidth, but for the stock system font USER's own
+ * system font character width (98 SE, k98dtxt "ET": System 8 = the dialog base unit, tmAveCharWidth 7; MS Sans
+ * Serif, Arial and Courier New tmAveCharWidth) */
+static int dte_tab_ave(HDC hdc, const TEXTMETRICA* tm)
+{
+	if (GetCurrentObject(hdc, OBJ_FONT) == GetStockObject(SYSTEM_FONT))
+	{
+		int w = LOWORD(GetDialogBaseUnits());
+		if (w > 0)
+			return w;
+	}
+	return tm->tmAveCharWidth;
+}
+
 /* DrawTextEx on units: str has count units (count >= 0; the caller resolved -1) with room for count + 8; with
  * DT_MODIFYSTRING an ellipsis is written into str and *modified says how many units to copy back (0: none). line
  * and smap have room for count + 8. */
@@ -702,7 +745,7 @@ static int dte_draw(dte_ctx* c, WCHAR* str, int count, WCHAR* line, int* smap, R
 	{
 		/* 98 SE: DT_TABSTOP with a tab length of 0 expands tabs to nothing */
 		int tabstop = ((flags & DT_TABSTOP) && dtp) ? dtp->iTabLength : 8;
-		tabwidth = tm.tmAveCharWidth * tabstop;
+		tabwidth = dte_tab_ave(c->hdc, &tm) * tabstop;
 		if (tabwidth < 0)
 			tabwidth = 1;
 	}
@@ -738,7 +781,7 @@ static int dte_draw(dte_ctx* c, WCHAR* str, int count, WCHAR* line, int* smap, R
 				have_mod = 1;
 			}
 			if (flags & DT_CENTER)
-				x = (rect->left + lmargin + rect->right - rmargin - size.cx) / 2;
+				x = dte_half(rect->left + lmargin + rect->right - rmargin - size.cx);
 			else if (flags & DT_RIGHT)
 				x = rect->right - rmargin - size.cx;
 			if (flags & DT_SINGLELINE)

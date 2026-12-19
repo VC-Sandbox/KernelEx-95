@@ -598,10 +598,25 @@ and puts "..." in front of a line without a separator (not with DT_MODIFYSTRING)
 (prefixes, line ends; on a single or last line with an end ellipsis up to and with the "..."). Checked offline with a
 native build of `k95_dtengine.h` and the Arial (98 SE's file, hdmx widths) and Courier New widths: 7072 of the 7074
 A cases in those two fonts give 98's return value, rectangle, DT_MODIFYSTRING buffer and uiLengthDrawn, and no two
-cases that draw the same text and underlines have different pixels on 98. Open: DT_CALCRECT|DT_RIGHT|DT_WORDBREAK in
-two cases (Arial "Tab\there\tand\tthere" and Courier New "Hello world, ..." in the narrow rectangle: 98 counts one
-line more than the left-aligned layout; the rule is not in the data). MS Sans Serif and System have no width table
-here: their lines wait for the next VM run.
+cases that draw the same text and underlines have different pixels on 98.
+Parity round 6 replayed all four fonts offline (`tools/dtreplay.c`: the layout built on the build host with each
+font's measured byte widths, k98dtxt [wid], log s98r4; the drawn segments held against the pixel hashes of the 95 run
+u95e, whose layout is known). Rules taken from 98 SE's lines: DT_CENTER rounds a negative half down (a line wider than
+the rectangle with an odd difference lies one pixel further left: every such case in all four fonts, no even one);
+a word-broken centred line consumes the break and the space after it as a left-aligned one does (Arial
+"   spaces   around   "); DT_RIGHT keeps a tab that is itself the first unit not fitting for the next line (Arial
+and System "Tab\there\tand\tthere" in 60 pixels: "\tand" and "there" - this also settles Arial's
+DT_CALCRECT|DT_RIGHT|DT_WORDBREAK line count); DT_EXPANDTABS counts in USER's system font character width (8, the
+dialog base unit; tmAveCharWidth is 7) when the stock system font is selected; the underline after a "..." put in
+front of a path without a separator moves with the text. With them every MS Sans Serif, Arial, Courier New and System
+value (return, rectangle, uiLengthDrawn, DT_MODIFYSTRING buffer) equals 98's but two, and no drawn case contradicts
+98's pixels. MS Sans Serif's remaining lines with byte 80h are the font file (95's SSERIFE.FON: 80h is the default
+glyph, 3 pixels wide; 98's a euro, 6): replayed with 98's widths they give 98's values. Open, measurement added
+(k98dtxt [rows2], [msw]): Courier New's DT_CALCRECT|DT_RIGHT|DT_WORDBREAK of "Hello world, ..." (98 9 lines in the
+widened 64 pixels, the layout 8); System's DT_END_ELLIPSIS|DT_WORDBREAK|DT_MODIFYSTRING "and\tth..." where the
+same call without DT_MODIFYSTRING draws "and\tthe..." (exactly 60 pixels); and DT_RIGHT|DT_WORDBREAK of the path in
+the narrow rectangle, where 98 draws no second line after a first word wider than the rectangle (Arial, Courier
+New, System; MS Sans Serif's third line after fitting lines is drawn).
 One difference Wine's pixels do not show: Wine 10 leaves the DC's current position at the end of the prefix
 underline (a MoveToEx/LineTo); KernelEx's DrawText puts the caller's position back, so a program's next LineTo or
 TA_UPDATECP text does not start at the underline (review of round 4; reasoned, not measured - k98dtxt [cp] logs 98's
