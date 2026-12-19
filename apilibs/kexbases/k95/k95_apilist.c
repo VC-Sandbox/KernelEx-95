@@ -2057,6 +2057,18 @@ static const apilib_named_api k95_desk_cpl_named_apis[] =
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_desk_cpl_kinds[] = "fffffffffffff";
 
+extern "C" void k95sym_SetupColorMatchingA(void) __asm__("_k95_SetupColorMatchingA@4");
+extern "C" void k95sym_SetupColorMatchingW(void) __asm__("_k95_SetupColorMatchingW@4");
+
+static const apilib_named_api k95_icmui_named_apis[] =
+{
+	DECL_API("SetupColorMatchingA", k95sym_SetupColorMatchingA),
+	DECL_API("SetupColorMatchingW", k95sym_SetupColorMatchingW),
+};
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
+static const char k95_icmui_kinds[] = "ff";
+
 static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };
 
 /* the tables, terminated by an empty entry; fill_apitable() appends them on Windows 95 */
@@ -2077,6 +2089,7 @@ extern "C" const apilib_api_table k95_api_tables[] =
 	{ "SETUPAPI.DLL", k95_setupapi_named_apis, sizeof(k95_setupapi_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "CFGMGR32.DLL", k95_cfgmgr32_named_apis, sizeof(k95_cfgmgr32_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "DESK.CPL", k95_desk_cpl_named_apis, sizeof(k95_desk_cpl_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
+	{ "ICMUI.DLL", k95_icmui_named_apis, sizeof(k95_icmui_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ NULL, NULL, 0, NULL, 0 }
 };
 
@@ -2098,13 +2111,14 @@ extern "C" const char* const k95_api_kinds[] =
 	k95_setupapi_kinds,
 	k95_cfgmgr32_kinds,
 	k95_desk_cpl_kinds,
+	k95_icmui_kinds,
 	NULL
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[967];
-apilib_named_api k95_kept_apis[967];
-extern "C" const int k95_kept_apis_size = 967;
+extern "C" apilib_named_api k95_kept_apis[969];
+apilib_named_api k95_kept_apis[969];
+extern "C" const int k95_kept_apis_size = 969;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2864,4 +2878,6 @@ extern "C" const int k95_kept_apis_size = 967;
  *   DESK.CPL.InstallGraphicsDriver: k95/*.c
  *   DESK.CPL.InstallScreenSaverA: k95/*.c
  *   DESK.CPL.InstallScreenSaverW: k95/*.c
+ *   ICMUI.SetupColorMatchingA: k95/*.c
+ *   ICMUI.SetupColorMatchingW: k95/*.c
  */
