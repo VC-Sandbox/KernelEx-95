@@ -22,10 +22,15 @@ static DWORD k95_msgwait_ex(DWORD nCount, const HANDLE* pHandles, DWORD dwMillis
 	 *   alertable SleepEx/WaitForMultipleObjectsEx only, so the wait is done in slices of K95_MSGWAIT_SLICE ms with
 	 *   SleepEx(0, TRUE) between them (after a zero-time check of the handles and the queue): an APC queued during a
 	 *   slice runs at the latest one slice later; a timeout ends with a last check, so an APC that came in time runs.
-	 * Both are reasoned from the documentation (98 SE's answers: verify/k98mwmo.c). */
+	 * Measured on 98 SE (verify/k98mwmo.c, parity run 1): with MWMO_ALERTABLE a queued APC wins over a handle that
+	 * is already signalled (it runs and the call returns WAIT_IO_COMPLETION), so the APCs are run before the first
+	 * check of the handles; flags other than MWMO_WAITALL/ALERTABLE/INPUTAVAILABLE fail at once with WAIT_FAILED and
+	 * the last error left as it was. The rest is reasoned from the documentation. */
 #define K95_MSGWAIT_SLICE 10
 	BOOL all = (dwFlags & MWMO_WAITALL) != 0;
 	DWORD start, slice, r;
+	if (dwFlags & ~(MWMO_WAITALL | MWMO_ALERTABLE | MWMO_INPUTAVAILABLE))
+		return WAIT_FAILED;
 	if ((dwFlags & MWMO_INPUTAVAILABLE) && (HIWORD(GetQueueStatus(dwWakeMask & 0xffff)) & dwWakeMask))
 		return WAIT_OBJECT_0 + nCount;
 	if (!(dwFlags & MWMO_ALERTABLE))
@@ -34,12 +39,12 @@ static DWORD k95_msgwait_ex(DWORD nCount, const HANDLE* pHandles, DWORD dwMillis
 	for (;;)
 	{
 		DWORD spent;
-		/* a signalled handle or waiting input wins over a queued APC (as Wine's NT behaviour; 98: the probe) */
+		/* a queued APC wins over a signalled handle (98 SE measured) */
+		if (SleepEx(0, TRUE) == WAIT_IO_COMPLETION)
+			return WAIT_IO_COMPLETION;
 		r = MsgWaitForMultipleObjects(nCount, (HANDLE*) pHandles, all, 0, dwWakeMask);
 		if (r != WAIT_TIMEOUT)
 			return r;
-		if (SleepEx(0, TRUE) == WAIT_IO_COMPLETION)
-			return WAIT_IO_COMPLETION;
 		slice = K95_MSGWAIT_SLICE;
 		if (dwMilliseconds != INFINITE)
 		{
