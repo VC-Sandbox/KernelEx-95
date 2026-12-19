@@ -270,6 +270,16 @@ Function K95CheckUpdates
     StrCpy $UPD95_LIST "$UPD95_LIST- Microsoft's euro currency update for Windows 95 - fonts with the euro sign (ARIAL.TTF has none)$\r$\n"
     IntOp $UPD95_COUNT $UPD95_COUNT + 1
   ${EndIf}
+  ;Tahoma and Verdana: Windows 98 SE has both, Windows 95 has neither (also not with the updates above). KernelEx
+  ;must not add or substitute fonts (a font is visible to every program on Windows 95); Microsoft gave both away
+  ${IfNot} ${FileExists} "$FONTS\TAHOMA.TTF"
+    StrCpy $UPD95_LIST "$UPD95_LIST- Tahoma font (Microsoft; Windows 98 SE has it, Windows 95 and its updates do not)$\r$\n"
+    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+  ${EndIf}
+  ${IfNot} ${FileExists} "$FONTS\VERDANA.TTF"
+    StrCpy $UPD95_LIST "$UPD95_LIST- Verdana font (Microsoft's Core fonts for the Web: verdan32.exe)$\r$\n"
+    IntOp $UPD95_COUNT $UPD95_COUNT + 1
+  ${EndIf}
   ${IfNot} ${FileExists} "$SYSDIR\unicows.dll"
     StrCpy $UPD95_LIST "$UPD95_LIST- Microsoft Layer for Unicode (unicows.exe) - UNICOWS.DLL$\r$\n"
     IntOp $UPD95_COUNT $UPD95_COUNT + 1
