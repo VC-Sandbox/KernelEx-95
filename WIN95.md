@@ -834,23 +834,32 @@ call 95's SystemParametersInfoA directly; the `[spi] 1008 W` line shows it.
 
 **DLLs Windows 95 does not have** (`aux95/`, built by `Makefile.clang`): SHFOLDER (SHGetFolderPath), STI (95 has no
 Still Image drivers, so it is a 98 SE without imaging devices: StiCreateInstanceA/W give an IStillImage object of the
-public sti.h interface with an empty device list, every device name is unknown (STIERR_INVALID_DEVICE_NAME), launch
-applications are registered under `StillImage\Registered Applications`, versions below 2 fail with
-STIERR_OLD_VERSION, DllGetClassObject serves CLSID_Sti - reasoned, `verify/k98auxp.c` compares; Picasa 3's setup
-plug-in imports it), SENSAPI, POWRPROF (APM standby, no schemes; see the limits below), IPHLPAPI (the TCP/IP tables
+public sti.h interface with an empty device list, launch applications are registered under
+`StillImage\Registered Applications`, versions below 2 fail with STIERR_OLD_VERSION, DllGetClassObject serves
+CLSID_Sti; measured on 98 SE with `verify/k98auxp.c` and copied: StiCreateInstance without a suffix makes the Unicode
+object, whose QueryInterface(IUnknown) gives a separate IUnknown; an unknown device gives E_INVALIDARG from
+CreateDevice, E_INVALIDARG (ANSI, buffer untouched) or E_FAIL (Unicode, buffer NULL) from GetDeviceInfo and
+SetDeviceValue, STIERR_INVALID_DEVICE_NAME from GetDeviceValue, S_OK from RefreshDeviceBus; GetSTILaunchInformation
+is E_FAIL; the methods that need the Still Image monitor answer RPC_S_SERVER_UNAVAILABLE; a registered command line
+gets " /StiDevice:%1 /StiEvent:%2" appended; unregistering an unknown application and an outer unknown give S_OK and
+E_INVALIDARG; Picasa 3's setup plug-in imports it), SENSAPI, POWRPROF (APM standby; the power schemes are read as 98 SE reads them - see the limits below), IPHLPAPI (the TCP/IP tables
 from 95's MSTCP through WsControl, as 98's IPHLPAPI asks for them; DHCP data from the VxD's registry;
-GetAdapterIndex by the names GetInterfaceInfo lists, GetRTTAndHopCount with ICMP echoes through 95's ICMP.DLL - both
-reasoned), HID (95 has no HID class driver: the HidD_* functions send the HID class IOCTLs the DDK documents to the
-handle they get, so they fail with the error DeviceIoControl gives for it; the HidP_* parser functions answer
+GetAdapterIndex ERROR_NOT_SUPPORTED for every name as on 98 SE, GetRTTAndHopCount with ICMP echoes through 95's
+ICMP.DLL, the last error left alone for a NULL HopCount or MaxHops 0 and IP_REQ_TIMED_OUT for a host that does not
+answer, as 98 SE - measured with `verify/k98auxp.c`), HID (95 has no HID class driver: the HidD_* functions send the HID class IOCTLs the DDK documents to the
+handle they get, so they fail with the error DeviceIoControl gives for it; as measured on 98 SE, HidD_GetConfiguration
+writes the structure's cookie first, HidD_SetConfiguration refuses a structure without that cookie and
+HidD_FreePreparsedData a block that is no preparsed data, both with FALSE and the last error unchanged; the HidP_* parser functions answer
 HIDP_STATUS_INVALID_PREPARSED_DATA because no preparsed data can exist on 95, HidP_UsageListDifference works in full;
 HidD_Hello and HidP_TranslateUsagesToI8042ScanCodes stay stubs - reasoned, `verify/k98auxp.c` compares), and:
 - CFGMGR32 - the device tree from Configuration Manager's dynamic registry (`HKEY_DYN_DATA\Config Manager\Enum`),
   device properties from `HKLM\Enum`, class GUIDs from a table (95 has none in the registry). All 179 exports of
   98 SE's CFGMGR32 exist: CM_Reset_Children_Marks(_Ex) and CM_Remove_Unmarked_Children(_Ex) (before: left out, so a
   module importing them did not load) take the argument counts of the DDK's CONFIGMG services (reasoned; 
-  `verify/k98auxp.c` measures the stack bytes on 98 SE) and answer CR_INVALID_FLAG, CR_INVALID_DEVNODE or, for a
-  valid call, CR_CALL_NOT_IMPLEMENTED like the other device-changing functions (a program cannot reach CONFIGMG's
-  marks on 95); the _Ex list functions, CM_Open_DevNode_Key_Ex and CM_Get_Version_Ex forward to the plain ones.
+  `verify/k98auxp.c` measured 8 and 12 stack bytes on 98 SE) and answer as 98 SE did: CR_INVALID_FLAG,
+  CR_INVALID_DEVNODE or, for a devnode without children, CR_SUCCESS, each with the last error set to 0; the _Ex forms
+  with a machine handle CR_CALL_NOT_IMPLEMENTED; a devnode with children still gives CR_CALL_NOT_IMPLEMENTED (a
+  program cannot reach CONFIGMG's marks on 95; not measured on 98); the _Ex list functions, CM_Open_DevNode_Key_Ex and CM_Get_Version_Ex forward to the plain ones.
   Still stubs (CR_CALL_NOT_IMPLEMENTED): the class functions (CM_Enumerate_Classes, CM_Get_Class_Name,
   CM_Open_Class_Key and their _Ex forms), log configurations and resource descriptors, range lists, hardware
   profiles, device interfaces and every function that changes devices;
@@ -1184,13 +1193,21 @@ HidD_Hello and HidP_TranslateUsagesToI8042ScanCodes stay stubs - reasoned, `veri
   fonts have no Hebrew, Arabic or Greek, so those scripts fail as on a 98 without such fonts.
 
 Still open in these DLLs (each with what it needs):
-- POWRPROF: the power scheme functions (Read/Write/Enum/DeletePwrScheme, Get/SetActivePwrScheme,
-  Read/WriteGlobalPwrPolicy, GetCurrentPowerPolicies, ValidatePowerPolicies, GetPwrDiskSpindownRange,
-  IsAdminOverrideActive, CallNtPowerInformation) still fail with ERROR_CALL_NOT_IMPLEMENTED. Windows 98 SE keeps
-  its schemes under `HKCU\Control Panel\PowerCfg` and `HKLM\...\Controls Folder\PowerCfg`, filled by its setup;
-  a 95 has neither key, so a store that answers as 98 does needs 98's default schemes as data and the structures'
-  exact layout. `verify/k98auxp.c` now prints every scheme function's answer and dumps both keys on 98 SE (and on 95)
-  for that. DllInitialize, GetAlarmRunPrograms and SetAlarmRunPrograms are still not exported (no argument count;
+- POWRPROF: the reading scheme functions answer as Windows 98 SE's (measured with `verify/k98auxp.c`, parity run
+  1): GLOBAL_POWER_POLICY is the 176-byte user `Policies` of `HKCU\Control Panel\PowerCfg\GlobalPowerPolicy`
+  followed by the 16-byte machine `Policies` of `HKLM\...\Controls Folder\PowerCfg\GlobalPowerPolicy`, POWER_POLICY
+  the 80-byte user and 64-byte machine `Policies` of `PowerPolicies\<n>`; GetActivePwrScheme reads
+  CurrentPowerPolicy, EnumPwrSchemes lists the user key's schemes that have both halves (name and description sizes
+  with the terminating zero), GetPwrDiskSpindownRange reads DiskSpinDownMax/Min, IsAdminOverrideActive is FALSE
+  without writing, an unknown scheme FALSE with the last error unchanged. 95 has neither key; while one is missing,
+  the values 98 SE's setup left on the test machine answer (schemes 0, 1, 3, active 3, 3600/3 seconds). Nothing is
+  written. CallNtPowerInformation answers level 4 (the capabilities) and 6, 10, 11 (STATUS_INVALID_PARAMETER) as
+  98 SE. Still ERROR_CALL_NOT_IMPLEMENTED: Write/DeletePwrScheme, SetActivePwrScheme, WriteGlobalPwrPolicy,
+  LoadCurrentPwrScheme, MergeLegacyPwrScheme, and GetCurrentPowerPolicies/ValidatePowerPolicies (98 adjusts the
+  actions to the machine's capabilities - sleep button None, power button Shutdown on the 98 test machine - by rules
+  one machine cannot show); CallNtPowerInformation 0, 1, 5 and 12 (converted policies with run-time fields, battery
+  and idle state) stay STATUS_NOT_IMPLEMENTED. GetPwrCapabilities differs by hardware (98's test machine: no APM,
+  VideoDimPresent and DiskSpinDown set; 95's: APM, S1, S5). DllInitialize, GetAlarmRunPrograms and SetAlarmRunPrograms are still not exported (no argument count;
   `k98auxp args` on 98 SE measures them).
 - DHCPCSVC: no DLL yet, and IpReleaseAddress/IpRenewAddress stay ERROR_NOT_SUPPORTED. Releasing and renewing a lease
   on 95 goes through the VDHCP VxD's DeviceIoControl interface (what WINIPCFG uses), which is not documented; it has
@@ -1343,7 +1360,7 @@ with this build:
 | `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | not yet run | not yet run |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
 | `verify/k98cab.c` (CABINET: CD cabinet sets, every FDI notification, FCI) | reference (5.00.2147) | identical except the module address and how often FCI's progress callback is called |
-| `verify/k98auxp.c` (parity round: CFGMGR32 mark functions, POWRPROF schemes and PowerCfg keys, USP10 allocators, HID, STI, IPHLPAPI GetAdapterIndex/GetRTTAndHopCount; `k98auxp args` on 98 SE only) | not run yet | not run yet (under Wine with the aux95 DLLs: CFGMGR32 mark functions 8/12 argument bytes, HID/STI as described above; IPHLPAPI cannot run under Wine - aux95's WsControl path overflows Wine's stack, also before this round) |
+| `verify/k98auxp.c` (parity round: CFGMGR32 mark functions, POWRPROF schemes and PowerCfg keys, USP10 allocators, HID, STI, IPHLPAPI GetAdapterIndex/GetRTTAndHopCount; `k98auxp args` on 98 SE only) | run (parity run 1; STI, HID, CFGMGR32 marks, IPHLPAPI, POWRPROF reading copied from it; `args` not run yet) | run on 95 with updates: CFGMGR32 (4.10.1422), IPHLPAPI (4.00.1500), USP10 are Microsoft's there, so those lines measured Microsoft's DLLs (under Wine with the aux95 DLLs: CFGMGR32 mark functions 8/12 argument bytes, HID/STI as described above; IPHLPAPI cannot run under Wine - aux95's WsControl path overflows Wine's stack, also before this round) |
 | `verify/k98cab.c` LZX E8 header lines, EMBE8.CAB, Extract/DeleteExtractedFiles | not run yet | not run yet (under Wine with the aux95 DLL: E8 on with 12000000 for KernelEx's LZX folders, EMBE8.CAB extracted with CRC 25b0d09a, the Extract lines as reasoned) |
 | `verify/k98uspt.c corpus` (5000 seeded sentences of libthai words) | not run yet | not run yet |
 | `verify/k98cab.c` new parts (FCI with LZX/Quantum: layout and files; LZX/Quantum cabinets from KernelEx's FCI extracted by FDI, also with a Quantum memory outside 10..21; FDITruncateCabinet with every file callback logged; `k98cab qbad 0..3`) | not run yet | not run yet (under Wine with the aux95 DLL: every file extracted with the expected CRC; `qbad` 0..3 FCIERR_MCI_FAIL) |
