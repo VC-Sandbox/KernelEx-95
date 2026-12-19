@@ -12,8 +12,11 @@
  *  Provider\<PP_NAME>\Image Path, exports it), else ERROR_CALL_NOT_IMPLEMENTED.
  *  Limits (reasoned, verify/k98cdup.c decides 98's answers):
  *  - a record holds up to K95_HLOG_MAX bytes of hashed data; a hash fed more (a large file) cannot be duplicated
- *    (ERROR_NOT_ENOUGH_MEMORY); up to K95_HLOG_HASHES hashes per process are recorded (a later one cannot be
- *    duplicated: ERROR_INVALID_PARAMETER, as a bad handle);
+ *    (ERROR_NOT_ENOUGH_MEMORY); all records of a process together hold at most K95_HLOG_TOTAL bytes (a hash whose
+ *    record would pass that cannot be duplicated either); up to K95_HLOG_HASHES hashes per process are recorded (a
+ *    later one cannot be duplicated: ERROR_INVALID_PARAMETER, as a bad handle);
+ *  - only calls made through kexbases are recorded: data a system DLL (which KernelEx does not resolve) hashes into
+ *    a program's hash is not in the record, so a copy made after that would not hold it;
  *  - the key a MAC/HMAC hash was created with, and a key hashed with CryptHashSessionKey, must still exist (the
  *    provider copies them itself on 98);
  *  - argument errors: pdwReserved not NULL, phHash NULL or a handle that is not a hash -> ERROR_INVALID_PARAMETER
@@ -30,6 +33,7 @@
 
 #define K95_HLOG_MAX (1024 * 1024)
 #define K95_HLOG_HASHES 256
+#define K95_HLOG_TOTAL (8 * 1024 * 1024)   /* all records of a process together (256 hashes x 1 MB would be 256 MB) */
 
 enum { OP_DATA = 1, OP_PARAM = 2, OP_SESSIONKEY = 3, OP_FINAL = 4 };
 
@@ -99,14 +103,25 @@ static void record(HCRYPTHASH h, BYTE op, DWORD a, DWORD b, const BYTE* data, DW
 		{
 			if (need > l->cap)
 			{
-				DWORD cap = l->cap ? l->cap * 2 : 256;
-				BYTE* o;
+				DWORD cap = l->cap ? l->cap * 2 : 256, total = 0;
+				BYTE* o = NULL;
+				k95_hlog* x;
 				while (cap < need)
 					cap *= 2;
-				o = (BYTE*) (l->ops ? HeapReAlloc(GetProcessHeap(), 0, l->ops, cap) : HeapAlloc(GetProcessHeap(), 0, cap));
+				if (cap > K95_HLOG_MAX)
+					cap = K95_HLOG_MAX;
+				for (x = *head(p) ; x ; x = x->next)
+					total += x->cap;
+				if (total - l->cap + cap <= K95_HLOG_TOTAL)
+					o = (BYTE*) (l->ops ? HeapReAlloc(GetProcessHeap(), 0, l->ops, cap) : HeapAlloc(GetProcessHeap(), 0, cap));
 				if (!o)
 				{
+					/* out of memory or over the process total: this hash cannot be duplicated any more */
 					l->broken = TRUE;
+					if (l->ops)
+						HeapFree(GetProcessHeap(), 0, l->ops);
+					l->ops = NULL;
+					l->len = l->cap = 0;
 					LeaveCriticalSection(&p->cs);
 					return;
 				}
