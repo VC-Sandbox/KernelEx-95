@@ -347,8 +347,11 @@ extern "C" void k95sym_CreateDIBPatternBrush(void) __asm__("_k95_CreateDIBPatter
 extern "C" void k95sym_CreateDIBPatternBrushPt(void) __asm__("_k95_CreateDIBPatternBrushPt@8");
 extern "C" void k95sym_CreatePatternBrush(void) __asm__("_k95_CreatePatternBrush@4");
 UNIMPL_FUNC(GDI32_EnableEUDC, 0x01); /* as on Windows 98 */
+extern "C" void k95sym_GetCharWidthA(void) __asm__("_k95_GetCharWidthA@16");
 UNIMPL_FUNC(GDI32_GetLayout, 0x01); /* as on Windows 98 */
 extern "C" void k95sym_GetObjectA(void) __asm__("_k95_GetObjectA@12");
+extern "C" void k95sym_GetTextExtentExPointA(void) __asm__("_k95_GetTextExtentExPointA@28");
+extern "C" void k95sym_GetTextExtentPointA(void) __asm__("_k95_GetTextExtentPointA@16");
 extern "C" void k95sym_PatBlt(void) __asm__("_k95_PatBlt@24");
 extern "C" void k95sym_SetICMMode(void) __asm__("_k95_SetICMMode@8");
 UNIMPL_FUNC(GDI32_SetLayout, 0x02); /* as on Windows 98 */
@@ -363,8 +366,11 @@ static const apilib_named_api k95_gdi32_named_apis[] =
 	DECL_API("CreateDIBPatternBrushPt", k95sym_CreateDIBPatternBrushPt),
 	DECL_API("CreatePatternBrush", k95sym_CreatePatternBrush),
 	DECL_API("EnableEUDC", GDI32_EnableEUDC_stub),
+	DECL_API("GetCharWidthA", k95sym_GetCharWidthA),
 	DECL_API("GetLayout", GDI32_GetLayout_stub),
 	DECL_API("GetObjectA", k95sym_GetObjectA),
+	DECL_API("GetTextExtentExPointA", k95sym_GetTextExtentExPointA),
+	DECL_API("GetTextExtentPointA", k95sym_GetTextExtentPointA),
 	DECL_API("PatBlt", k95sym_PatBlt),
 	DECL_API("SetICMMode", k95sym_SetICMMode),
 	DECL_API("SetLayout", GDI32_SetLayout_stub),
@@ -373,7 +379,7 @@ static const apilib_named_api k95_gdi32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_gdi32_kinds[] = "fooooffoooffo";
+static const char k95_gdi32_kinds[] = "foooofofoooooffo";
 
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameA, 0x05); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameW, 0x05); /* as on Windows 98 */
@@ -2096,9 +2102,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[964];
-apilib_named_api k95_kept_apis[964];
-extern "C" const int k95_kept_apis_size = 964;
+extern "C" apilib_named_api k95_kept_apis[967];
+apilib_named_api k95_kept_apis[967];
+extern "C" const int k95_kept_apis_size = 967;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2240,7 +2246,10 @@ extern "C" const int k95_kept_apis_size = 964;
  *   GDI32.CreateDIBPatternBrush: k95/*.c
  *   GDI32.CreateDIBPatternBrushPt: k95/*.c
  *   GDI32.CreatePatternBrush: k95/*.c
+ *   GDI32.GetCharWidthA: k95/*.c
  *   GDI32.GetObjectA: k95/*.c
+ *   GDI32.GetTextExtentExPointA: k95/*.c
+ *   GDI32.GetTextExtentPointA: k95/*.c
  *   GDI32.PatBlt: k95/*.c
  *   GDI32.SetICMMode: k95/*.c
  *   GDI32.SetMagicColors: k95/*.c

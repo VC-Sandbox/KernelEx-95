@@ -20,8 +20,8 @@
  *  DrawText (k95_drawtext.c); PolyTextOutA draws through ExtTextOutA_new. k95_euro_textA is the other direction for
  *  W text in a raster font of ANSI_CHARSET (98 SE draws U+20AC in MS Sans Serif as the font's glyph 80h - k98euro
  *  "W own" - 95 converts with its 1252 and draws the default character): KernelEx's DrawTextW uses it.
- *  Not covered: GetTextExtentPointA, GetTextExtentExPointA, GetCharWidthA/GetCharWidth32A and ABC widths keep 95's
- *  answers - verify/k98dtxt.c [ext] measures 98 SE's for the next round.
+ *  GetTextExtentPointA, GetTextExtentExPointA and GetCharWidthA/GetCharWidth32A give byte 80h the euro's width there
+ *  too (98 SE's answers, verify/k98dtxt.c [ext]); ABC widths keep 95's.
  *  Windows 98/ME: none of this (k95_is_win95 / 95 tables).
  */
 
@@ -196,4 +196,86 @@ K95API("GDI32", BOOL, TextOutA, 20, (HDC hdc, int nXStart, int nYStart, LPCSTR l
 		SetLastError(e);
 	}
 	return r;
+}
+
+/* The other A measuring functions for byte 80h (parity round 5, verify/k98dtxt.c [ext]: 98 SE's GetTextExtentPointA,
+ * GetTextExtentExPointA (fit and partial extents) and GetCharWidthA give byte 80h in a TrueType ANSI font the euro
+ * glyph's width, 7 in Arial at 13 pixels; 95 gives the box's, 10). Where k95_euro_text converts byte 80h for the
+ * DC they measure the W text that is drawn; everything else is 95's own answer. */
+
+/* the euro glyph's width in the DC's font, when k95_euro_text converts byte 80h for this DC (0: it does not) */
+static int euro_width(HDC hdc)
+{
+	static const char c80[1] = { (char) 0x80 };
+	WCHAR buf[2];
+	LPWSTR w = k95_euro_text(hdc, c80, 1, buf, 2);
+	SIZE s;
+	DWORD e = GetLastError();
+	int r = 0;
+	if (w && GetTextExtentPoint32W(hdc, w, 1, &s))
+		r = s.cx;
+	SetLastError(e);
+	return r;
+}
+
+static BOOL has80(LPCSTR s, int n)
+{
+	int i;
+	if (!k95_is_win95() || !s || n <= 0 || IsBadReadPtr(s, n))
+		return FALSE;
+	for (i = 0 ; i < n ; i++)
+		if ((BYTE) s[i] == 0x80)
+			return TRUE;
+	return FALSE;
+}
+
+K95API("GDI32", BOOL, GetTextExtentPointA, 16, (HDC hdc, LPCSTR s, int n, LPSIZE size))
+{
+	if (!has80(s, n) || !euro_width(hdc))
+		return GetTextExtentPointA(hdc, s, n, size);
+	return k95_extent32A(hdc, s, n, size);
+}
+
+/* the partial extents of the converted W text (prefix by prefix; strings up to 512 bytes, longer ones are 95's) */
+K95API("GDI32", BOOL, GetTextExtentExPointA, 28, (HDC hdc, LPCSTR s, int n, int maxext, LPINT fit, LPINT dx,
+	LPSIZE size))
+{
+	WCHAR buf[512];
+	LPWSTR w;
+	SIZE z;
+	int i, f = 0;
+	if (n > 512 || !has80(s, n) || !euro_width(hdc) || !size)
+		return GetTextExtentExPointA(hdc, s, n, maxext, fit, dx, size);
+	w = k95_euro_text(hdc, s, n, buf, 512);
+	if (!w)
+		return GetTextExtentExPointA(hdc, s, n, maxext, fit, dx, size);
+	for (i = 0 ; i < n ; i++)
+	{
+		if (!GetTextExtentPoint32W(hdc, w, i + 1, &z))
+			return FALSE;
+		if (fit && z.cx > maxext)
+			break;                  /* 98 SE fills dx up to the fit only */
+		if (dx)
+			dx[i] = z.cx;
+		f = i + 1;
+	}
+	if (fit)
+		*fit = f;
+	return GetTextExtentPoint32W(hdc, w, n, size);
+}
+
+/* GetCharWidthA and (kexbases Gdi32) GetCharWidth32A: the euro's width for byte 80h */
+extern "C" BOOL k95_charwidthA(HDC hdc, UINT first, UINT last, LPINT buf)
+{
+	int ew;
+	BOOL r = GetCharWidthA(hdc, first, last, buf);
+	if (r && k95_is_win95() && buf && first <= 0x80 && last >= 0x80 && last - first < 0x10000 &&
+			!IsBadWritePtr(buf + (0x80 - first), sizeof(int)) && (ew = euro_width(hdc)) != 0)
+		buf[0x80 - first] = ew;
+	return r;
+}
+
+K95API("GDI32", BOOL, GetCharWidthA, 16, (HDC hdc, UINT first, UINT last, LPINT buf))
+{
+	return k95_charwidthA(hdc, first, last, buf);
 }

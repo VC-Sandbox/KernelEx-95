@@ -30,7 +30,7 @@ BOOL init_gdi32()
 }
 
 /*
- * MAKE_EXPORT GetCharWidthA=GetCharWidth32A
+ * GetCharWidth32A: GetCharWidth32A_fix (GetTextExtentPoint32_fix.c)
  * MAKE_EXPORT GetCharWidthW=GetCharWidth32W
  */
 
@@ -51,7 +51,7 @@ static const apilib_named_api gdi32_named_apis[] =
 	DECL_API("ExtCreatePen", ExtCreatePen_fix),
 	DECL_API("ExtTextOutA", ExtTextOutA_new),
 	DECL_API("ExtTextOutW", ExtTextOutW_new),
-	DECL_API("GetCharWidth32A", GetCharWidthA),
+	DECL_API("GetCharWidth32A", GetCharWidth32A_fix),
 	DECL_API("GetCharWidth32W", GetCharWidthW),
 	DECL_API("GetDCBrushColor", GetDCBrushColor_stub),
 	DECL_API("GetDCPenColor", GetDCPenColor_stub),

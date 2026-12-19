@@ -539,8 +539,11 @@ ANSI_CHARSET; everything else goes to 95's A function unchanged. A raster font (
 draws its own glyph 80h on both systems; whether that is a euro depends on the font file (95's SSERIFE.FON has none:
 machine state, as is the "Microsoft Sans Serif" substitution, Tahoma on 98 and Arial on 95, from FontSubstitutes).
 GetTextExtentPoint32A measures such a string as the W text that is drawn (the euro glyph's width, not the box's);
-PolyTextOutA already draws through ExtTextOutA_new. GetTextExtentPointA, GetTextExtentExPointA, GetCharWidthA/32A
-keep 95's answers until `verify/k98dtxt.c` [ext] has measured 98 SE's.
+PolyTextOutA already draws through ExtTextOutA_new. GetTextExtentPointA, GetTextExtentExPointA (fit and partial
+extents, filled up to the fit as 98 does) and GetCharWidthA/GetCharWidth32A give byte 80h the euro glyph's width there
+too (round 5: 98 SE's [ext] answers - 7 in Arial at 13 pixels, 95's box 10); ABC widths keep 95's. Stock 98 SE has no
+PolyTextOutA and no GetCharWidth32A (0, error 120 / 0); KernelEx provides both on 98 as well, so those [poly]/[cw]
+differences are the reference run's KernelEx being off.
 
 **DrawText of KernelEx's own** (`k95/k95_drawtext.c`, `k95/k95_dtengine.h`; decision of the maintainer, parity round 4).
 95's USER32 exports DrawTextW and DrawTextExW only as "not implemented" stubs (their export addresses 1038h/1041h
