@@ -226,7 +226,8 @@ static int dte_brk(WCHAR ch, int format)
  * the line as Wine does, but consumes what a left-aligned line consumes (the break unit and one more space or tab
  * after it: Arial "   spaces   around   " in 60 pixels centres " around   "); DT_RIGHT keeps a tab that is itself
  * the first unit that does not fit for the next line (Arial and System "Tab\there\tand\tthere" in 60 pixels: the
- * second line is "\tand", the third "there"); a space there is consumed as before. */
+ * second line is "\tand", the third "there"); a space there is consumed as before. A tab that is the only unit
+ * of the line is consumed: the line must take at least one unit ("\tx" in 0 pixels would loop for ever). */
 static void dte_word_break(dte_ctx* c, WCHAR* str, int* len, int format, int fit, int* used, SIZE* size)
 {
 	WCHAR* p = str + fit;           /* the first unit that does not fit */
@@ -252,7 +253,7 @@ static void dte_word_break(dte_ctx* c, WCHAR* str, int* len, int format, int fit
 		if (!(format & (DT_RIGHT | DT_CENTER)) || !DTE_BRK(*p))
 			p++;
 		next_space = (p - str) < *len && DTE_BRK(*p);
-		if ((format & DT_RIGHT) && p == str + fit && *p == DTE_TAB)
+		if ((format & DT_RIGHT) && p == str + fit && p > str && *p == DTE_TAB)
 			next_space = 0;
 		*len = (int) (p - str);
 		*used = *len;
