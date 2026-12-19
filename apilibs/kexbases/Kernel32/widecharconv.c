@@ -32,12 +32,6 @@
 #define WC_ERR_INVALID_CHARS 0x0080
 #endif
 
-/* CP_ACP / CP_THREAD_ACP / CP_OEMCP as the code page number (as k95cp_find resolves them) */
-static UINT k95_real_cp(UINT cp)
-{
-	return (cp == CP_ACP || cp == CP_THREAD_ACP) ? GetACP() : cp == CP_OEMCP ? GetOEMCP() : cp;
-}
-
 /* MAKE_EXPORT WideCharToMultiByte_new=WideCharToMultiByte */
 int WINAPI WideCharToMultiByte_new(
 	UINT CodePage,
@@ -66,22 +60,22 @@ int WINAPI WideCharToMultiByte_new(
 			return r;
 		}
 	}
-	/* win95 port: Windows 98 SE's single-byte code pages (k95/k95cp.c); MB/WC_COMPOSITECHECK for a code page
-	 * Windows 95 has stays the system's */
+	/* win95 port: Windows 98 SE's single-byte code pages (k95/k95cp.c), the composition flags and
+	 * WC_NO_BEST_FIT_CHARS included */
 	if ((kexGetVersion() & 0x8000ffff) == 0x80000004)
 	{
 		int idx = k95cp_find(CodePage);
-		if (idx >= 0 && !((dwFlags & WC_COMPOSITECHECK) && IsValidCodePage(k95_real_cp(CodePage))))
+		if (idx >= 0)
 		{
 			unsigned err;
-			int used = 0;
+			int used = -1;   /* -1: not written (98 SE leaves it when the flags are refused) */
 			int r = k95cp_w2m(idx, CodePage, dwFlags, (const unsigned short*) lpWideCharStr, cchWideChar,
 					lpMultiByteStr, cchMultiByte, lpDefaultChar, lpUsedDefaultChar ? &used : NULL, &err);
 			if (r != -2)
 			{
 				if (err)
 					SetLastError(err);
-				if (lpUsedDefaultChar)
+				if (lpUsedDefaultChar && used >= 0)
 					*lpUsedDefaultChar = used;
 				return r;
 			}
@@ -121,7 +115,7 @@ int WINAPI MultiByteToWideChar_new(
 	if ((kexGetVersion() & 0x8000ffff) == 0x80000004)
 	{
 		int idx = k95cp_find(CodePage);
-		if (idx >= 0 && !((dwFlags & MB_COMPOSITE) && IsValidCodePage(k95_real_cp(CodePage))))
+		if (idx >= 0)
 		{
 			unsigned err;
 			int r = k95cp_m2w(idx, CodePage, dwFlags, lpMultiByteStr, cchMultiByte,

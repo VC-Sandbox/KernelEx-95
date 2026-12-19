@@ -19,12 +19,28 @@
  *  first done by the system with a single-byte "stand-in" code page it has (a single-byte code page converts one
  *  byte to one character, so the result and its length are the same for every single-byte code page), and then
  *  every character it wrote is replaced with the one from KernelEx's table.
- *    MB_COMPOSITE / WC_COMPOSITECHECK (rare): for a code page the system has, the system converts (95's behaviour);
- *    for one it lacks, no composition is done (reasoned: verify/k98cpt.c prints 98's answer).
+ *  Measured on 98 SE with verify/k98cpt.c (parity run 1) and done here for all 20 code pages:
+ *    MB_COMPOSITE: each character of the table is decomposed (1252: 8Eh -> U+005A U+030C; 775: 80h -> U+0043
+ *      U+0301) with the canonical decompositions of k95cpcomp.h (tools/k95cpcompgen.py, Unicode data), repeatedly
+ *      (a decomposition's base is decomposed again);
+ *    WC_COMPOSITECHECK: a base character and the combining marks after it are composed first, then the composed
+ *      character is mapped with the table, best fit included (1252: a + U+0301 -> E1h; 775 has no a acute: '?';
+ *      28595: 'a' by best fit), the euro sign stays 80h; a mark that does not compose is dropped with WC_DISCARDNS,
+ *      replaced with the base by the default character with WC_DEFAULTCHAR, otherwise converted on its own
+ *      (WC_SEPCHARS) - these three are reasoned (98's probe has only composing pairs);
+ *    WC_NO_BEST_FIT_CHARS (400h, which 95's KERNEL32 refuses with ERROR_INVALID_FLAGS): only round-trip mappings,
+ *      every other character gets the default character;
+ *    lpUsedDefaultChar: not written when the call fails for its flags; with a buffer that is too small it tells
+ *      whether the characters written used the default character.
  */
 #include <windows.h>
 #include "k95cp.h"
 #include "k95cptab.h"
+#include "k95cpcomp.h"
+
+#define K95_WC_NO_BEST_FIT_CHARS 0x0400
+#define K95_WC_COMPFLAGS (WC_COMPOSITECHECK | WC_DISCARDNS | WC_SEPCHARS | WC_DEFAULTCHAR)
+#define K95_UNMAPPABLE 0xFFFF    /* a noncharacter no table maps: gets the default character */
 
 typedef char k95cp_max_check[K95CP_MAX >= K95CP_COUNT ? 1 : -1];
 
@@ -95,8 +111,8 @@ static unsigned short m2w_char(int idx, unsigned flags, unsigned char c)
 	return k95cp_tab_m2w[idx][c];
 }
 
-/* 1 and *b when mapped (round trip or best fit), 0 when the default character is used */
-static int w2m_char(int idx, unsigned short u, unsigned char* b)
+/* 1 and *b when mapped (round trip or best fit; round trip only with nobf), 0 when the default character is used */
+static int w2m_char_bf(int idx, unsigned short u, unsigned char* b, int nobf)
 {
 	int lo, hi;
 	if (u < 0x80)
@@ -112,7 +128,7 @@ static int w2m_char(int idx, unsigned short u, unsigned char* b)
 		if (k95cp_w2m_u[mid] == u)
 		{
 			*b = k95cp_w2m_b[mid];
-			return 1;
+			return !nobf || k95cp_tab_m2w[idx][*b] == u;
 		}
 		if (k95cp_w2m_u[mid] < u)
 			lo = mid + 1;
@@ -122,10 +138,100 @@ static int w2m_char(int idx, unsigned short u, unsigned char* b)
 	return 0;
 }
 
+/* the canonical decomposition entry of u, or -1 */
+static int comp_find(unsigned short u)
+{
+	int lo = 0, hi = K95CP_NCOMP - 1;
+	while (lo <= hi)
+	{
+		int mid = (lo + hi) / 2;
+		if (k95cp_comp[mid][0] == u)
+			return mid;
+		if (k95cp_comp[mid][0] < u)
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return -1;
+}
+
+/* the precomposed character of base + mark, or 0 */
+static unsigned short comp_pair(unsigned short base, unsigned short mark)
+{
+	int i;
+	for (i = 0 ; i < K95CP_NCOMP ; i++)
+		if (k95cp_comp[i][1] == base && k95cp_comp[i][2] == mark && k95cp_comp[i][3])
+			return k95cp_comp[i][0];
+	return 0;
+}
+
+/* writes the full decomposition of u to out (if not NULL), returns its length (at most 4 here) */
+static int decompose(unsigned short u, unsigned short* out)
+{
+	unsigned short marks[8];
+	int nm = 0, i, e;
+	while (nm < 7 && (e = comp_find(u)) >= 0)
+	{
+		marks[nm++] = k95cp_comp[e][2];
+		u = k95cp_comp[e][1];
+	}
+	if (out)
+	{
+		out[0] = u;
+		for (i = 0 ; i < nm ; i++)
+			out[1 + i] = marks[nm - 1 - i];
+	}
+	return 1 + nm;
+}
+
+static int is_mark(unsigned short u)
+{
+	return u >= 0x0300 && u <= 0x036F;
+}
+
 int k95cp_m2w(int idx, unsigned cp, unsigned flags, const char* src, int srclen, unsigned short* dst, int dstlen,
 		unsigned* err)
 {
 	unsigned sys = standin();
+	if ((flags & (MB_COMPOSITE | MB_PRECOMPOSED)) == MB_COMPOSITE)
+	{
+		/* MB_COMPOSITE: convert without it (the system checks the arguments), then decompose */
+		unsigned short* tmp;
+		int n, i, total, k;
+		*err = 0;
+		if (!sys)
+			return -2;
+		n = k95cp_m2w(idx, cp, flags & ~MB_COMPOSITE, src, srclen, NULL, 0, err);
+		if (n <= 0)
+			return n;
+		if (dstlen < 0 || (dstlen && !dst))
+			return k95cp_m2w(idx, cp, flags & ~MB_COMPOSITE, src, srclen, dst, dstlen, err);   /* the system's error */
+		tmp = (unsigned short*) HeapAlloc(GetProcessHeap(), 0, n * sizeof(unsigned short));
+		if (!tmp)
+		{
+			*err = ERROR_NOT_ENOUGH_MEMORY;
+			return 0;
+		}
+		n = k95cp_m2w(idx, cp, flags & ~MB_COMPOSITE, src, srclen, tmp, n, err);
+		total = 0;
+		for (i = 0 ; i < n ; i++)
+		{
+			unsigned short d[8];
+			int len = decompose(tmp[i], d);
+			if (dstlen)
+				for (k = 0 ; k < len ; k++)
+					if (total + k < dstlen)
+						dst[total + k] = d[k];
+			total += len;
+		}
+		HeapFree(GetProcessHeap(), 0, tmp);
+		if (dstlen && total > dstlen)
+		{
+			*err = ERROR_INSUFFICIENT_BUFFER;
+			return 0;
+		}
+		return total;
+	}
 	unsigned sflags = flags;
 	int r, i, n;
 	*err = 0;
@@ -160,6 +266,40 @@ int k95cp_m2w(int idx, unsigned cp, unsigned flags, const char* src, int srclen,
 	return r;
 }
 
+/* WC_COMPOSITECHECK: compose src into a new buffer (*outlen characters), NULL when out of memory */
+static unsigned short* compose(unsigned flags, const unsigned short* src, int n, int* outlen)
+{
+	unsigned short* out = (unsigned short*) HeapAlloc(GetProcessHeap(), 0, (n ? n : 1) * sizeof(unsigned short));
+	int i = 0, o = 0;
+	if (!out)
+		return NULL;
+	while (i < n)
+	{
+		unsigned short c = src[i++];
+		while (i < n && is_mark(src[i]))
+		{
+			unsigned short p = comp_pair(c, src[i]);
+			if (p)
+			{
+				c = p;
+				i++;
+			}
+			else if (flags & WC_DISCARDNS)
+				i++;
+			else if (flags & WC_DEFAULTCHAR)
+			{
+				c = K95_UNMAPPABLE;
+				i++;
+			}
+			else
+				break;   /* WC_SEPCHARS: the mark on its own */
+		}
+		out[o++] = c;
+	}
+	*outlen = o;
+	return out;
+}
+
 int k95cp_w2m(int idx, unsigned cp, unsigned flags, const unsigned short* src, int srclen, char* dst, int dstlen,
 		const char* defchar, int* useddef, unsigned* err)
 {
@@ -167,20 +307,36 @@ int k95cp_w2m(int idx, unsigned cp, unsigned flags, const unsigned short* src, i
 	unsigned sflags = flags;
 	BOOL sused = FALSE;
 	unsigned char dc, b;
-	int r, i, n, used = 0;
+	int r, i, n, used = 0, nobf = (flags & K95_WC_NO_BEST_FIT_CHARS) != 0;
 	*err = 0;
 	if (!sys)
 		return -2;
-	/* a code page the system lacks: no composition check, one byte per character */
+	if ((flags & WC_COMPOSITECHECK) && src && (srclen > 0 || srclen == -1)
+			&& !(flags & ~(K95_WC_COMPFLAGS | K95_WC_NO_BEST_FIT_CHARS)))
+	{
+		/* compose, then convert the composed text without the composition flags */
+		int len = srclen < 0 ? lstrlenW((LPCWSTR) src) + 1 : srclen, clen;
+		unsigned short* c = compose(flags, src, len, &clen);
+		if (!c)
+		{
+			*err = ERROR_NOT_ENOUGH_MEMORY;
+			return 0;
+		}
+		r = k95cp_w2m(idx, cp, flags & ~K95_WC_COMPFLAGS, c, clen, dst, dstlen, defchar, useddef, err);
+		HeapFree(GetProcessHeap(), 0, c);
+		return r;
+	}
+	/* invalid flag combinations are refused by the system below; WC_NO_BEST_FIT_CHARS is done here */
 	if (flags & WC_COMPOSITECHECK)
-		sflags &= ~(WC_COMPOSITECHECK | WC_DISCARDNS | WC_SEPCHARS | WC_DEFAULTCHAR);
+		sflags &= ~K95_WC_COMPFLAGS;
+	sflags &= ~K95_WC_NO_BEST_FIT_CHARS;
 	r = WideCharToMultiByte(sys, sflags, (LPCWSTR) src, srclen, dst, dstlen, defchar, useddef ? &sused : NULL);
 	dc = defchar ? (unsigned char) *defchar : '?';
 	if (r > 0)
 	{
 		for (i = 0 ; i < r ; i++)
 		{
-			if (!w2m_char(idx, src[i], &b))
+			if (!w2m_char_bf(idx, src[i], &b, nobf))
 			{
 				b = dc;
 				used = 1;
@@ -203,16 +359,18 @@ int k95cp_w2m(int idx, unsigned cp, unsigned flags, const unsigned short* src, i
 			WideCharToMultiByte(sys, 0, (LPCWSTR) src + i, 1, &c, 1, defchar, NULL);
 			if (dst[i] == c)
 			{
-				if (!w2m_char(idx, src[i], &b))
+				if (!w2m_char_bf(idx, src[i], &b, nobf))
 					b = dc;
 				dst[i] = (char) b;
 			}
 		}
+		/* 98 SE: whether the characters written used the default character */
 		if (useddef)
-			*useddef = sused;
+			for (i = 0, *useddef = 0 ; i < n ; i++)
+				if (!w2m_char_bf(idx, src[i], &b, nobf))
+					*useddef = 1;
 		SetLastError(le);
 	}
-	else if (useddef)
-		*useddef = sused;
+	/* any other failure (flags, arguments): *useddef is not written (98 SE) */
 	return r;
 }
