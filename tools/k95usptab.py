@@ -39,6 +39,9 @@ def main():
         cplx = 1 if r[26] == 0 else 0         # ScriptIsComplex answers S_OK (0) for a complex character
         cplx2 = 1 if r[27] == 0 else 0        # with SIC_ASCIIDIGIT | SIC_NEUTRAL
         mark = 1 if not 0xd800 <= c <= 0xdfff and unicodedata.category(chr(c)) in ('Mn', 'Mc', 'Me') else 0
+        if c == 0x09e4:
+            mark = 1                          # reserved, but Windows 98 SE treats it as a Bengali mark: invalid at
+                                              # the start of an item, joined to a letter before it (verify/k98uspf.c)
         rows.append((script, COARSE[coarse], FINE.index(fine), cplx, cplx2, mark))
     ranges = []
     for c, row in enumerate(rows):
