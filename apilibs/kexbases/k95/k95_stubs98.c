@@ -20,7 +20,8 @@
  *    5, -1 and 80000000h, all give FALSE and 87 (which check inside 98 refuses them was not traced). That answer.
  *  - GDI32 SetMagicColors: 98's is a thunk to GDI.EXE's SETMAGICCOLORS, which Windows 95's GDI.EXE has too:
  *    the same thunk (QT_Thunk; the same argument words and the same sign extension of AX as 98's GDI32). The value
- *    is GDI.EXE's own answer, so 95's and 98's GDI.EXE give different numbers.
+ *    is GDI.EXE's own answer: 98 SE's is always 1455, 95's always 1391 (every DC, colour, index and boot measured), so
+ *    a nonzero answer becomes 98's 1455; 0 stays 0.
  *    ColorCorrectPalette: 98's GDI.EXE corrects with its ICM 2 engine, which 95 does not have; with no colour
  *    transform the palette stays as it is. 98 checks the DC and the palette handle, not the entry range (measured:
  *    first 8 count 9 and first 16 count 1 of a 16-entry palette answer TRUE), and answers TRUE.
@@ -190,7 +191,9 @@ K95API("GDI32", BOOL, SetMagicColors, 12, (HDC hdc, DWORD peMagic, ULONG Index))
 	args[1] = HIWORD(peMagic);    /* a DWORD argument: high word pushed first */
 	args[2] = LOWORD(peMagic);
 	args[3] = LOWORD(Index);
-	return (BOOL) (short) LOWORD(k95_call16(qt, target, args, 4));
+	/* 95's GDI.EXE answers 1391, 98 SE's 1455 - the same number for every DC, colour and index and on every boot
+	 * measured (verify/k98gdi.c, verify/k98stub.c); 0 (NULL DC, not a DC) on both. 98's number, as 98 answers */
+	return LOWORD(k95_call16(qt, target, args, 4)) ? 1455 : FALSE;
 }
 
 K95API("GDI32", BOOL, ColorCorrectPalette, 16, (HDC hdc, HPALETTE hpal, DWORD deFirst, DWORD num))
