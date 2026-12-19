@@ -589,7 +589,17 @@ the s98r log for each locale both systems answer, the FONTSIGNATURE bytes includ
 Not covered: 98 SE answered nothing for any locale of a primary language from 11h up (Japanese, Dutch, Russian,
 Slovak, ... and their 08xx/0Cxx variants) in the rerun too, although each locale ran in a child process of its own -
 so the limit is not per process (in the first run, one process, 98 stopped after Spanish 040C); those locales keep
-95's answers, and 95's own Japanese 0411 and Russian 0419 answers stay. French Monaco 180C stays 95's (not valid):
+95's answers, and 95's own Japanese 0411 and Russian 0419 answers stay. Parity run s98r2 (round 4 analysis): it is not
+the order either - 0807, 0C07, 1407, 0809, 080A, ... (languages below 11h) answered in children started after every
+language-11h+ child had answered nothing, and Arabic, Chinese and Hebrew (01h, 04h, 0Dh) answer only the four
+English-only LCTYPEs 2, 6, 58h, 1013h. Windows 95 with KernelEx off shows the same per-language pattern (u95c
+k98loc_off: Japanese 0411 three LCTYPEs, every other language from 11h nothing) except Russian 0419, which answers
+on the updated 95 machine (u95b/u95c) and not on plain 95 (u95) - so installed language support plays a part; what
+exactly is not known. `verify/k98loc.c range LO HI` (new, run.sh rows k98loc_r01/r11/r11_off/r13/r19/r20/r40)
+runs one language range in one fresh process, logs HKLM\System\CurrentControlSet\Control\Nls (two levels) and
+the system folder's *.NLS files, and "why" lines with the last error of each GetLocaleInfoA (with and without
+LOCALE_NOUSEROVERRIDE, and the size query) fresh, after Sleep(3000), in a CREATE_NEW_PROCESS_GROUP child, in a
+CREATE_NEW_CONSOLE child and after the range's dumps; until that log exists nothing changes for these locales. French Monaco 180C stays 95's (not valid):
 98 SE's IsValidLocale accepted it in the rerun only and EnumSystemLocalesA listed it in neither run. The W format
 functions and EnumSystemLocalesW are served by MSLU from 95's data. The k98loc log of 95 with KernelEx has 12706 lines
 against 98's 6839 because KernelEx's GetLocaleInfoW answers on 95 (5924 W lines, one per A line), while stock 98 SE
