@@ -309,12 +309,18 @@ UNIMPL_FUNC(ADVAPI32_ConvertSecurityDescriptorToAccessNamedA, 0xe7); /* as on Wi
 UNIMPL_FUNC(ADVAPI32_ConvertSecurityDescriptorToAccessNamedW, 0xe7); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_ConvertSecurityDescriptorToAccessW, 0xe7); /* as on Windows 98 */
 extern "C" void k95sym_CryptContextAddRef(void) __asm__("_k95_CryptContextAddRef@12");
+extern "C" void k95sym_CryptCreateHash(void) __asm__("_k95_CryptCreateHash@20");
+extern "C" void k95sym_CryptDestroyHash(void) __asm__("_k95_CryptDestroyHash@4");
 extern "C" void k95sym_CryptDuplicateHash(void) __asm__("_k95_CryptDuplicateHash@16");
 extern "C" void k95sym_CryptDuplicateKey(void) __asm__("_k95_CryptDuplicateKey@16");
 extern "C" void k95sym_CryptEnumProviderTypesA(void) __asm__("_k95_CryptEnumProviderTypesA@24");
 extern "C" void k95sym_CryptEnumProvidersA(void) __asm__("_k95_CryptEnumProvidersA@24");
 extern "C" void k95sym_CryptGetDefaultProviderA(void) __asm__("_k95_CryptGetDefaultProviderA@20");
+extern "C" void k95sym_CryptGetHashParam(void) __asm__("_k95_CryptGetHashParam@20");
+extern "C" void k95sym_CryptHashData(void) __asm__("_k95_CryptHashData@16");
+extern "C" void k95sym_CryptHashSessionKey(void) __asm__("_k95_CryptHashSessionKey@12");
 extern "C" void k95sym_CryptReleaseContext(void) __asm__("_k95_CryptReleaseContext@8");
+extern "C" void k95sym_CryptSetHashParam(void) __asm__("_k95_CryptSetHashParam@16");
 extern "C" void k95sym_CryptSetProviderExA(void) __asm__("_k95_CryptSetProviderExA@16");
 UNIMPL_FUNC(ADVAPI32_GetAccessPermissionsForObjectA, 0xe9); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_GetAccessPermissionsForObjectW, 0xe9); /* as on Windows 98 */
@@ -391,12 +397,18 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("ConvertSecurityDescriptorToAccessNamedW", ADVAPI32_ConvertSecurityDescriptorToAccessNamedW_stub),
 	DECL_API("ConvertSecurityDescriptorToAccessW", ADVAPI32_ConvertSecurityDescriptorToAccessW_stub),
 	DECL_API("CryptContextAddRef", k95sym_CryptContextAddRef),
+	DECL_API("CryptCreateHash", k95sym_CryptCreateHash),
+	DECL_API("CryptDestroyHash", k95sym_CryptDestroyHash),
 	DECL_API("CryptDuplicateHash", k95sym_CryptDuplicateHash),
 	DECL_API("CryptDuplicateKey", k95sym_CryptDuplicateKey),
 	DECL_API("CryptEnumProviderTypesA", k95sym_CryptEnumProviderTypesA),
 	DECL_API("CryptEnumProvidersA", k95sym_CryptEnumProvidersA),
 	DECL_API("CryptGetDefaultProviderA", k95sym_CryptGetDefaultProviderA),
+	DECL_API("CryptGetHashParam", k95sym_CryptGetHashParam),
+	DECL_API("CryptHashData", k95sym_CryptHashData),
+	DECL_API("CryptHashSessionKey", k95sym_CryptHashSessionKey),
 	DECL_API("CryptReleaseContext", k95sym_CryptReleaseContext),
+	DECL_API("CryptSetHashParam", k95sym_CryptSetHashParam),
 	DECL_API("CryptSetProviderExA", k95sym_CryptSetProviderExA),
 	DECL_API("GetAccessPermissionsForObjectA", ADVAPI32_GetAccessPermissionsForObjectA_stub),
 	DECL_API("GetAccessPermissionsForObjectW", ADVAPI32_GetAccessPermissionsForObjectW_stub),
@@ -453,7 +465,7 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_advapi32_kinds[] = "fffffffffffffffffffffffffofffffffffffffffffffffffffffffooosooooofffffffffffffff";
+static const char k95_advapi32_kinds[] = "ffffffffffffffffffffoofffffooooofffffffffffffffffffffffffffffooosooooofffffffffffffff";
 
 extern "C" void k95sym_Control_FillCache_RunDLLA(void) __asm__("_k95_Control_FillCache_RunDLLA@16");
 extern "C" void k95sym_Control_FillCache_RunDLLW(void) __asm__("_k95_Control_FillCache_RunDLLW@16");
@@ -1958,9 +1970,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[900];
-apilib_named_api k95_kept_apis[900];
-extern "C" const int k95_kept_apis_size = 900;
+extern "C" apilib_named_api k95_kept_apis[906];
+apilib_named_api k95_kept_apis[906];
+extern "C" const int k95_kept_apis_size = 906;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2070,12 +2082,18 @@ extern "C" const int k95_kept_apis_size = 900;
  *   GDI32.PatBlt: k95/*.c
  *   GDI32.SetMagicColors: k95/*.c
  *   ADVAPI32.CryptContextAddRef: k95/*.c
+ *   ADVAPI32.CryptCreateHash: k95/*.c
+ *   ADVAPI32.CryptDestroyHash: k95/*.c
  *   ADVAPI32.CryptDuplicateHash: k95/*.c
  *   ADVAPI32.CryptDuplicateKey: k95/*.c
  *   ADVAPI32.CryptEnumProviderTypesA: k95/*.c
  *   ADVAPI32.CryptEnumProvidersA: k95/*.c
  *   ADVAPI32.CryptGetDefaultProviderA: k95/*.c
+ *   ADVAPI32.CryptGetHashParam: k95/*.c
+ *   ADVAPI32.CryptHashData: k95/*.c
+ *   ADVAPI32.CryptHashSessionKey: k95/*.c
  *   ADVAPI32.CryptReleaseContext: k95/*.c
+ *   ADVAPI32.CryptSetHashParam: k95/*.c
  *   ADVAPI32.CryptSetProviderExA: k95/*.c
  *   ADVAPI32.RegCloseKey: k95/*.c
  *   ADVAPI32.RegDeleteValueA: k95/*.c
