@@ -95,6 +95,373 @@ static int dc_dib_bpp(HDC dc)
 	return ds.dsBmih.biBitCount;
 }
 
+/* win95 port (round 6): direct access to the bits of a BI_RGB DIB section of 8, 24 or 32 bits per pixel selected
+ * into a memory DC, for the cases where 98 SE's MSIMG32 output is known exactly (verify/k98img.c, checksums of 98's
+ * repeatable answers reproduced offline); everything else keeps drawing through GDI */
+typedef struct
+{
+	BYTE* bits;
+	int w, h, bpp;
+	LONG stride;
+	BOOL topdown;
+	int npal;
+	BITMAPINFOHEADER bih;   /* right before pal: a BITMAPINFO of this format for k95dib_order */
+	RGBQUAD pal[256];
+	HRGN clip;          /* the DC's clip region (device units), NULL = none */
+	RECT clipbox;
+	BOOL cliprect;      /* the clip region is the rectangle clipbox */
+} k95dib;
+
+/* RGB of pixel x of a row of d's format (8-bit: through d's colour table) */
+static DWORD k95dib_rowrgb(const k95dib* d, const BYTE* row, int x)
+{
+	if ( d->bpp == 8 )
+	{
+		const RGBQUAD* q = &d->pal[row[x] < d->npal ? row[x] : 0];
+		return RGB(q->rgbRed, q->rgbGreen, q->rgbBlue);
+	}
+	row += x * (d->bpp / 8);
+	return RGB(row[2], row[1], row[0]);
+}
+
+static BOOL k95dib_rows_equal(const k95dib* d, const BYTE* a, const BYTE* b)
+{
+	int x;
+	for (x = 0 ; x < d->w ; x++)
+		if ( k95dib_rowrgb(d, a, x) != k95dib_rowrgb(d, b, x) )
+			return FALSE;
+	return TRUE;
+}
+
+/* the row order of the bits: GetObject's biHeight is negative only for some top-down DIB sections (Wine, at least,
+ * answers a positive one for them, and 95's answer is not known), so with a positive one the order is found out:
+ * one device row whose memory row r differs from row h-1-r is copied with BitBlt into a 1-row DIB section of the same
+ * format and compared with both. FALSE = not known (a picture that reads the same upside down, or a failure). */
+static BOOL k95dib_order(HDC dc, k95dib* d)
+{
+	BYTE* tmp = NULL;
+	HBITMAP bm;
+	HDC tdc;
+	int r;
+	BOOL ok = FALSE;
+	if ( d->h == 1 )
+	{
+		d->topdown = TRUE;
+		return TRUE;
+	}
+	for (r = 0 ; r < d->h / 2 ; r++)
+		if ( !k95dib_rows_equal(d, d->bits + (LONG) r * d->stride, d->bits + (LONG) (d->h - 1 - r) * d->stride) )
+			break;
+	if ( r >= d->h / 2 )
+		return FALSE;
+	d->bih.biSize = sizeof(BITMAPINFOHEADER);
+	d->bih.biWidth = d->w;
+	d->bih.biHeight = -1;
+	d->bih.biPlanes = 1;
+	d->bih.biBitCount = (WORD) d->bpp;
+	d->bih.biCompression = BI_RGB;
+	d->bih.biSizeImage = 0;
+	d->bih.biXPelsPerMeter = d->bih.biYPelsPerMeter = 0;
+	d->bih.biClrUsed = d->bpp == 8 ? (DWORD) d->npal : 0;
+	d->bih.biClrImportant = 0;
+	bm = CreateDIBSection(dc, (BITMAPINFO*) &d->bih, DIB_RGB_COLORS, (void**) &tmp, NULL, 0);
+	tdc = bm ? CreateCompatibleDC(dc) : NULL;
+	if ( bm && tdc && tmp && SaveDC(dc) )
+	{
+		HGDIOBJ old = SelectObject(tdc, bm);
+		SetMapMode(dc, MM_TEXT);
+		SetWindowOrgEx(dc, 0, 0, NULL);
+		SetViewportOrgEx(dc, 0, 0, NULL);
+		if ( BitBlt(tdc, 0, 0, d->w, 1, dc, 0, r, SRCCOPY) )
+		{
+			BOOL top, bottom;
+			GdiFlush();
+			top = k95dib_rows_equal(d, tmp, d->bits + (LONG) r * d->stride);
+			bottom = k95dib_rows_equal(d, tmp, d->bits + (LONG) (d->h - 1 - r) * d->stride);
+			if ( top != bottom )
+			{
+				d->topdown = top;
+				ok = TRUE;
+			}
+		}
+		RestoreDC(dc, -1);
+		SelectObject(tdc, old);
+	}
+	if ( tdc )
+		DeleteDC(tdc);
+	if ( bm )
+		DeleteObject(bm);
+	return ok;
+}
+
+static BOOL k95dib_open(HDC dc, k95dib* d)
+{
+	HGDIOBJ h;
+	DIBSECTION ds;
+	d->bits = NULL;
+	d->npal = 0;
+	d->clip = NULL;
+	d->cliprect = FALSE;
+	if ( !dc || GetObjectType(dc) != OBJ_MEMDC || (h = GetCurrentObject(dc, OBJ_BITMAP)) == NULL )
+		return FALSE;
+	ZeroMemory(&ds, sizeof(ds));
+	if ( GetObject(h, sizeof(ds), &ds) != (int) sizeof(ds) || !ds.dsBm.bmBits || ds.dsBmih.biCompression != BI_RGB
+		|| (ds.dsBmih.biBitCount != 8 && ds.dsBmih.biBitCount != 24 && ds.dsBmih.biBitCount != 32)
+		|| ds.dsBm.bmWidth <= 0 || ds.dsBm.bmHeight <= 0 )
+		return FALSE;
+	d->bits = (BYTE*) ds.dsBm.bmBits;
+	d->w = ds.dsBm.bmWidth;
+	d->h = ds.dsBm.bmHeight;
+	d->bpp = ds.dsBmih.biBitCount;
+	d->stride = ((d->w * d->bpp + 31) / 32) * 4;
+	if ( d->bpp == 8 && (d->npal = (int) GetDIBColorTable(dc, 0, 256, d->pal)) <= 0 )
+		return FALSE;
+	GdiFlush();
+	d->topdown = ds.dsBmih.biHeight < 0;
+	if ( !d->topdown && !k95dib_order(dc, d) )
+		return FALSE;
+	d->clip = CreateRectRgn(0, 0, 0, 0);
+	if ( !d->clip )
+		return FALSE;
+	if ( GetClipRgn(dc, d->clip) != 1 )
+	{
+		DeleteObject(d->clip);
+		d->clip = NULL;
+	}
+	else
+		d->cliprect = GetRgnBox(d->clip, &d->clipbox) == SIMPLEREGION;
+	return TRUE;
+}
+
+static void k95dib_close(k95dib* d)
+{
+	if ( d->clip )
+		DeleteObject(d->clip);
+	d->clip = NULL;
+}
+
+/* the pixel (x, y) (device units, inside the bitmap) is drawn: not cut by the clip region */
+static BOOL k95dib_visible(const k95dib* d, int x, int y)
+{
+	if ( !d->clip )
+		return TRUE;
+	if ( d->cliprect )
+		return x >= d->clipbox.left && x < d->clipbox.right && y >= d->clipbox.top && y < d->clipbox.bottom;
+	return PtInRegion(d->clip, x, y);
+}
+
+static BYTE* k95dib_px(const k95dib* d, int x, int y)
+{
+	return d->bits + (LONG) (d->topdown ? y : d->h - 1 - y) * d->stride + x * (d->bpp / 8);
+}
+
+/* the colour of a pixel (inside the bitmap) as R, G, B (and the fourth byte of a 32-bit pixel) */
+static void k95dib_get(const k95dib* d, int x, int y, BYTE* rgba)
+{
+	const BYTE* p = k95dib_px(d, x, y);
+	if ( d->bpp == 8 )
+	{
+		const RGBQUAD* q = &d->pal[*p < d->npal ? *p : 0];
+		rgba[0] = q->rgbRed; rgba[1] = q->rgbGreen; rgba[2] = q->rgbBlue; rgba[3] = 0;
+		return;
+	}
+	rgba[0] = p[2]; rgba[1] = p[1]; rgba[2] = p[0];
+	rgba[3] = d->bpp == 32 ? p[3] : 0;
+}
+
+/* the colour table entry 98 SE's MSIMG32 picks for a colour drawn into an 8-bit DIB section: the colour cut to 5
+ * bits per channel and taken at the middle of that step ((c >> 3) << 3 | 4), then the nearest entry (squared
+ * distance, the first of equal ones) - reproduces 98's TransparentBlt stretch x2 from a 32-bit source into the 6x6x6
+ * + greys DIB section of verify/k98img.c exactly (plain nearest colour does not); cache: 32768 entries, entry + 1, 0 = not yet.
+ * cut FALSE: the nearest entry to the exact colour (98's "8-bit source, stretch x2" into an 8-bit DIB section - the
+ * 5-bit cut would move some of its greys), no cache. */
+static BYTE k95dib_index(const k95dib* d, const BYTE* rgb, short* cache, BOOL cut)
+{
+	int key = ((rgb[0] >> 3) << 10) | ((rgb[1] >> 3) << 5) | (rgb[2] >> 3);
+	int r, g, b, i, best = 0;
+	DWORD bestd = 0xffffffff;
+	if ( !cut )
+		cache = NULL;
+	if ( cache && cache[key] )
+		return (BYTE) (cache[key] - 1);
+	r = cut ? ((rgb[0] >> 3) << 3) | 4 : rgb[0];
+	g = cut ? ((rgb[1] >> 3) << 3) | 4 : rgb[1];
+	b = cut ? ((rgb[2] >> 3) << 3) | 4 : rgb[2];
+	for (i = 0 ; i < d->npal ; i++)
+	{
+		int dr = d->pal[i].rgbRed - r, dg = d->pal[i].rgbGreen - g, db = d->pal[i].rgbBlue - b;
+		DWORD dist = (DWORD) (dr * dr + dg * dg + db * db);
+		if ( dist < bestd )
+		{
+			bestd = dist;
+			best = i;
+		}
+	}
+	if ( cache )
+		cache[key] = (short) (best + 1);
+	return (BYTE) best;
+}
+
+/* writes R, G, B (and the fourth byte of a 32-bit pixel) to a pixel inside the bitmap */
+static void k95dib_put(const k95dib* d, int x, int y, const BYTE* rgba, short* cache)
+{
+	BYTE* p = k95dib_px(d, x, y);
+	if ( d->bpp == 8 )
+	{
+		*p = k95dib_index(d, rgba, cache, TRUE);
+		return;
+	}
+	p[0] = rgba[2]; p[1] = rgba[1]; p[2] = rgba[0];
+	if ( d->bpp == 32 )
+		p[3] = rgba[3];
+}
+
+/* a rectangle in logical units of dc to device units; FALSE when it turns into an empty or mirrored one */
+static BOOL k95_rect_to_dev(HDC dc, int x, int y, int w, int h, RECT* r)
+{
+	POINT pt[2];
+	pt[0].x = x; pt[0].y = y;
+	pt[1].x = x + w; pt[1].y = y + h;
+	if ( !LPtoDP(dc, pt, 2) || pt[1].x <= pt[0].x || pt[1].y <= pt[0].y )
+		return FALSE;
+	r->left = pt[0].x; r->top = pt[0].y;
+	r->right = pt[1].x; r->bottom = pt[1].y;
+	return TRUE;
+}
+
+/* 98 SE's MSIMG32 sampling when the source and destination sizes differ: destination pixel i takes source pixel
+ * ((2i + 1) * source size) / (2 * destination size) (pixel centres) - measured with AlphaBlend, verify/k98img.c
+ * [alpha2] "clipped, shrink 32x24 to 16x12" (32- and 24-bit DIB sections: floor sampling does not give 98's sums);
+ * for a stretch by 2 it is the same as i / 2 (98's TransparentBlt stretch x2 sums) */
+static int k95_sample(int i, int ssize, int dsize)
+{
+	return (int) (((DWORD) (2 * i + 1) * (DWORD) ssize) / (2 * (DWORD) dsize));
+}
+
+/* win95 port (round 6): AlphaBlend's copy of a source rectangle of another size into dst (a bottom-up 32-bit DIB
+ * section of wd x hd selected into dstdc), sampled as 98 does (k95_sample) instead of StretchBlt (whose default
+ * BLACKONWHITE mode ANDs the pixels of a shrink together): the source rectangle is copied 1:1 into a 32-bit DIB
+ * section first (the alpha bytes of a 32-bit source stay), then each destination pixel takes its sample. */
+static void k95_alpha_resample(HDC dstdc, RGBQUAD* dst, int wd, int hd, HDC hdcSrc, int xs, int ys, int ws, int hs)
+{
+	BITMAPINFO bi;
+	RGBQUAD* tmp = NULL;
+	HBITMAP bm;
+	HDC dc;
+	int i, j;
+	ZeroMemory(&bi, sizeof(bi));
+	bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bi.bmiHeader.biWidth = ws;
+	bi.bmiHeader.biHeight = -hs;
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bm = CreateDIBSection(hdcSrc, &bi, DIB_RGB_COLORS, (void**) &tmp, NULL, 0);
+	dc = bm ? CreateCompatibleDC(hdcSrc) : NULL;
+	if ( !bm || !dc || !tmp )
+	{
+		if ( dc )
+			DeleteDC(dc);
+		if ( bm )
+			DeleteObject(bm);
+		StretchBlt(dstdc, 0, 0, wd, hd, hdcSrc, xs, ys, ws, hs, SRCCOPY);
+		return;
+	}
+	bm = (HBITMAP) SelectObject(dc, bm);
+	BitBlt(dc, 0, 0, ws, hs, hdcSrc, xs, ys, SRCCOPY);
+	GdiFlush();
+	for (j = 0 ; j < hd ; j++)
+	{
+		const RGBQUAD* srow = tmp + (LONG) k95_sample(j, hs, hd) * ws;
+		RGBQUAD* drow = dst + (LONG) (hd - 1 - j) * wd;
+		for (i = 0 ; i < wd ; i++)
+			drow[i] = srow[k95_sample(i, ws, wd)];
+	}
+	DeleteObject(SelectObject(dc, bm));
+	DeleteDC(dc);
+}
+
+/* win95 port (round 6): TransparentBlt between two DIB sections (8, 24 or 32 bits per pixel) straight on the bits,
+ * as 98 SE's MSIMG32 does: a source pixel whose R, G, B equal the transparent colour is left out, every other one
+ * is written in its exact colour (an 8-bit destination: k95dib_index). 98's repeatable answers this reproduces
+ * (verify/k98img.c, checksums recomputed offline): "stretch x2" into 32- and 24-bit DIB sections from a 32-bit
+ * source, into an 8-bit one, and "8-bit source, stretch x2" into 32-, 24- and 8-bit ones. 4.5.2's GDI route on 95
+ * goes through a bitmap compatible with the screen and a monochrome mask, which loses colours and on 95 does not
+ * even honour the transparent colour (k98img: "same size" and "colour not present" gave the same bits). 98's same-size
+ * and shrinking blends at a destination origin other than 0,0 read outside the source bitmap (different bits in each
+ * run, page faults in some) - not copied: here every destination pixel takes its own source pixel. A shrink samples
+ * as AlphaBlend does (k95_sample; TransparentBlt's own shrink is not repeatable on 98). Only a plain RGB transparent
+ * colour (top byte 0) takes this route. FALSE = not handled, draw as before. */
+static BOOL k95_transparent_dib(HDC hdcDest, int xd, int yd, int wd, int hd, HDC hdcSrc, int xs, int ys, int ws, int hs,
+	UINT key)
+{
+	k95dib d, s;
+	RECT dr, sr;
+	short* cache = NULL;
+	WORD* srcmap = NULL;    /* 8-bit to 8-bit: destination entry + 1 of each source entry, 0 = not yet */
+	int i, j;
+	BOOL ok = FALSE;
+	if ( (key >> 24) || wd <= 0 || hd <= 0 || ws <= 0 || hs <= 0 )
+		return FALSE;
+	if ( !k95_rect_to_dev(hdcDest, xd, yd, wd, hd, &dr) || !k95_rect_to_dev(hdcSrc, xs, ys, ws, hs, &sr) )
+		return FALSE;
+	if ( sr.left < 0 || sr.top < 0 )
+		return FALSE;
+	if ( !k95dib_open(hdcDest, &d) )
+		return FALSE;
+	if ( !k95dib_open(hdcSrc, &s) )
+	{
+		k95dib_close(&d);
+		return FALSE;
+	}
+	if ( sr.right > s.w || sr.bottom > s.h )
+		goto done;
+	if ( d.bpp == 8 )
+	{
+		cache = (short*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 32768 * sizeof(short) + 256 * sizeof(WORD));
+		if ( !cache )
+			goto done;
+		srcmap = (WORD*) (cache + 32768);
+	}
+	GdiFlush();
+	for (j = 0 ; j < dr.bottom - dr.top ; j++)
+	{
+		int y = dr.top + j, sy;
+		if ( y < 0 || y >= d.h )
+			continue;
+		sy = sr.top + k95_sample(j, sr.bottom - sr.top, dr.bottom - dr.top);
+		for (i = 0 ; i < dr.right - dr.left ; i++)
+		{
+			int x = dr.left + i;
+			BYTE c[4];
+			if ( x < 0 || x >= d.w || !k95dib_visible(&d, x, y) )
+				continue;
+			int sx = sr.left + k95_sample(i, sr.right - sr.left, dr.right - dr.left);
+			k95dib_get(&s, sx, sy, c);
+			if ( RGB(c[0], c[1], c[2]) == key )
+				continue;
+			if ( s.bpp != 32 )
+				c[3] = 0;
+			if ( s.bpp == 8 && d.bpp == 8 )
+			{
+				/* 8-bit to 8-bit: the entry nearest to the source entry's own colour (k95dib_index) */
+				BYTE si = *k95dib_px(&s, sx, sy);
+				if ( !srcmap[si] )
+					srcmap[si] = (WORD) (k95dib_index(&d, c, NULL, FALSE) + 1);
+				*k95dib_px(&d, x, y) = (BYTE) (srcmap[si] - 1);
+			}
+			else
+				k95dib_put(&d, x, y, c, cache);
+		}
+	}
+	ok = TRUE;
+done:
+	if ( cache )
+		HeapFree(GetProcessHeap(), 0, cache);
+	k95dib_close(&s);
+	k95dib_close(&d);
+	return ok;
+}
+
 /* win95 port: the checks Windows 98 SE's AlphaBlend makes, as measured with verify/k98img.c on 98 SE (its own
  * MSIMG32, KernelEx disabled): -1 = go on and draw, else the answer (last error set as 98 sets it).
  *  - NULL destination DC: FALSE, ERROR_INVALID_HANDLE; NULL source DC: FALSE, last error unchanged;
@@ -235,7 +602,15 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	//create a copy of source image
 	srcDC = CreateCompatibleDC(hdcSrc);
 	dcBM = SelectObject(srcDC, srcBM);
-	StretchBlt(srcDC, 0, 0, nWidthDest, nHeightDest, hdcSrc, nXOriginSrc, nYOriginSrc, nWidthSrc, nHeightSrc, SRCCOPY);
+	if ( w95 && (nWidthDest != nWidthSrc || nHeightDest != nHeightSrc) )
+	{
+		DWORD e = GetLastError();
+		k95_alpha_resample(srcDC, srcPixel, nWidthDest, nHeightDest, hdcSrc, nXOriginSrc, nYOriginSrc, nWidthSrc,
+			nHeightSrc);
+		SetLastError(e);
+	}
+	else
+		StretchBlt(srcDC, 0, 0, nWidthDest, nHeightDest, hdcSrc, nXOriginSrc, nYOriginSrc, nWidthSrc, nHeightSrc, SRCCOPY);
 	SelectObject(srcDC, dcBM);
 	DeleteDC(srcDC); //don't need no more
 	//create a copy of dest image
@@ -262,20 +637,25 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	{
 		int i;
 		unsigned int tmp;
+		/* win95 port (round 6): with SourceConstantAlpha 255, 98 SE gives s + (d * (255 - a) + 127) / 255 per
+		 * channel, the alpha byte too (verify/k98img.c [alpha2] "clipped, per-pixel SCA 255", 32- and 24-bit DIB
+		 * sections, checksums recomputed offline; 4.5.2's truncation does not match). Other constant alphas with
+		 * AC_SRC_ALPHA are not repeatable on 98 (its unclipped blends read past the source): as before. */
+		unsigned int prnd = (w95 && blendFunction.SourceConstantAlpha == 0xFF) ? 127 : 0;
 		srcalpha = blendFunction.SourceConstantAlpha;
 		for (i = 0; i < (nWidthDest*nHeightDest); i++)
 		{
 			dstalpha = 255 - (srcPixel->rgbReserved * srcalpha / 255);
-			tmp = ((srcPixel->rgbRed * srcalpha) + (dstPixel->rgbRed * dstalpha)) / 255;
+			tmp = ((srcPixel->rgbRed * srcalpha) + (dstPixel->rgbRed * dstalpha) + prnd) / 255;
 			if (tmp > 255) tmp = 255;
 			dstPixel->rgbRed = tmp;
-			tmp = ((srcPixel->rgbGreen * srcalpha) + (dstPixel->rgbGreen * dstalpha)) / 255;
+			tmp = ((srcPixel->rgbGreen * srcalpha) + (dstPixel->rgbGreen * dstalpha) + prnd) / 255;
 			if (tmp > 255) tmp = 255;
 			dstPixel->rgbGreen = tmp;
-			tmp = ((srcPixel->rgbBlue * srcalpha) + (dstPixel->rgbBlue * dstalpha)) / 255;
+			tmp = ((srcPixel->rgbBlue * srcalpha) + (dstPixel->rgbBlue * dstalpha) + prnd) / 255;
 			if (tmp > 255) tmp = 255;
 			dstPixel->rgbBlue = tmp;			
-			tmp = ((srcPixel->rgbReserved * srcalpha) + (dstPixel->rgbReserved * dstalpha)) / 255;
+			tmp = ((srcPixel->rgbReserved * srcalpha) + (dstPixel->rgbReserved * dstalpha) + prnd) / 255;
 			if (tmp > 255) tmp = 255;
 			dstPixel->rgbReserved = tmp;
 			srcPixel++;
@@ -299,6 +679,111 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
  *
  *  FIXME: we don't support the Alpha channel properly
  */
+/* win95 port (round 6): one channel of a GRADIENT_RECT column (or row) i of n, as 98 SE's MSIMG32 steps it: a step of
+ * ((c2 - c1) << 8) / n in 1/256 of the 16-bit value, value (c1 << 8) + step * i, the top 8 of its 24 bits. Matches
+ * 98's repeatable checksums (verify/k98img.c [gradient] RECT_H, RECT_V, two RECT_H, upper-left below-right, low colour
+ * bits 0x80, width 1, MM_ANISOTROPIC x2, RECT_V with alpha; [gradient2] two RECT_H, the second out of range - 32- and
+ * 24-bit DIB sections, recomputed offline); 4.5.2's (c1 * (n - i) + c2 * i) / n >> 8 does not. Three other fixed-point
+ * forms (floor instead of truncation, 16 fraction bits) give the same checksums and differ in about 0.4% of other
+ * values - not settled by 98's data yet. */
+static BYTE k95_grad_step(COLOR16 c1, COLOR16 c2, int i, int n)
+{
+	LONG step = ((LONG) c2 - (LONG) c1) * 256 / n;
+	return (BYTE) ((((LONG) c1 << 8) + step * i) >> 16);
+}
+
+/* win95 port (round 6): one GRADIENT_RECT as 98 SE draws it: the two vertices go to device units first (98's
+ * MM_ANISOTROPIC x2 checksums: LPtoDP's rounding), the rectangle spans [min, max) on both axes, colours run from the
+ * vertex with the smaller x (RECT_H) or y (RECT_V). In a 24- or 32-bit DIB section the pixels are written on the
+ * bits, in a 32-bit one the alpha byte too (98: "RECT_V with alpha"); elsewhere through GDI as before (16- and 8-bit
+ * targets: 98 gives other bits there - "low colour bits 0x80" changes them - not measured pixel by pixel yet). */
+static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL vertical)
+{
+	POINT pt[2];
+	const TRIVERTEX *v1, *v2;
+	int lo, hi, from, to, n, k;
+	k95dib d;
+	BOOL bits, saved = FALSE;
+	DWORD err = GetLastError();     /* the helper calls leave the last error as 98 leaves it */
+	pt[0].x = a->x; pt[0].y = a->y;
+	pt[1].x = b->x; pt[1].y = b->y;
+	if ( !LPtoDP(hdc, pt, 2) )
+	{
+		SetLastError(err);
+		return;
+	}
+	if ( !vertical )
+	{
+		BOOL sw = pt[0].x > pt[1].x;
+		v1 = sw ? b : a; v2 = sw ? a : b;
+		from = sw ? pt[1].x : pt[0].x; to = sw ? pt[0].x : pt[1].x;
+		lo = min(pt[0].y, pt[1].y); hi = max(pt[0].y, pt[1].y);
+	}
+	else
+	{
+		BOOL sw = pt[0].y > pt[1].y;
+		v1 = sw ? b : a; v2 = sw ? a : b;
+		from = sw ? pt[1].y : pt[0].y; to = sw ? pt[0].y : pt[1].y;
+		lo = min(pt[0].x, pt[1].x); hi = max(pt[0].x, pt[1].x);
+	}
+	n = to - from;
+	if ( n <= 0 || hi <= lo )
+	{
+		SetLastError(err);
+		return;
+	}
+	bits = k95dib_open(hdc, &d) && d.bpp >= 24;
+	if ( bits )
+		GdiFlush();
+	else
+	{
+		POINT wo, vo;
+		/* GDI draws in logical units: device units = logical ones unless the mapping says otherwise */
+		saved = !(GetMapMode(hdc) == MM_TEXT && GetWindowOrgEx(hdc, &wo) && GetViewportOrgEx(hdc, &vo) && !wo.x && !wo.y
+			&& !vo.x && !vo.y);
+		if ( saved && SaveDC(hdc) )
+		{
+			SetMapMode(hdc, MM_TEXT);
+			SetWindowOrgEx(hdc, 0, 0, NULL);
+			SetViewportOrgEx(hdc, 0, 0, NULL);
+		}
+		else
+			saved = FALSE;
+	}
+	for (k = 0 ; k < n ; k++)
+	{
+		BYTE c[4];
+		int m;
+		c[0] = k95_grad_step(v1->Red, v2->Red, k, n);
+		c[1] = k95_grad_step(v1->Green, v2->Green, k, n);
+		c[2] = k95_grad_step(v1->Blue, v2->Blue, k, n);
+		c[3] = k95_grad_step(v1->Alpha, v2->Alpha, k, n);
+		if ( bits )
+		{
+			for (m = lo ; m < hi ; m++)
+			{
+				int x = vertical ? m : from + k, y = vertical ? from + k : m;
+				if ( x >= 0 && x < d.w && y >= 0 && y < d.h && k95dib_visible(&d, x, y) )
+					k95dib_put(&d, x, y, c, NULL);
+			}
+		}
+		else
+		{
+			POINT p[2];
+			HPEN pen = CreatePen(PS_SOLID, 1, RGB(c[0], c[1], c[2]));
+			HGDIOBJ old = SelectObject(hdc, pen);
+			p[0].x = vertical ? lo : from + k; p[0].y = vertical ? from + k : lo;
+			p[1].x = vertical ? hi : from + k; p[1].y = vertical ? from + k : hi;
+			Polyline(hdc, p, 2);
+			DeleteObject(SelectObject(hdc, old));
+		}
+	}
+	k95dib_close(&d);
+	if ( saved )
+		RestoreDC(hdc, -1);
+	SetLastError(err);
+}
+
 BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
                           void * grad_array, ULONG ngrad, ULONG mode )
 {
@@ -324,14 +809,45 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
        *    passed over, a degenerate one is not drawn, and the answer is that of the last triangle looked at
        *    (a good one, then a degenerate one: FALSE; a degenerate one, then a good one: TRUE; only one with an
        *    index out of range: TRUE). RECT_V is taken as RECT_H (reasoned; RECT_H measured, [gradient2]'s RECT_V cases
-       *    measure it). */
+       *    measure it).
+       *  Round 6 ([gradient2] measured on 98 with RECT_V): the first-call last error 0 comes with the first rectangle
+       *    drawn, not before the index check: "RECT_H one index out of range" right after "first call: mode 3"
+       *    leaves 57005 on 98, "two RECT_H, the second out of range" (the child's first drawing) leaves 0, and "two
+       *    RECT_V, the second out of range" later in the same child leaves 57005 - so a rectangle out of range after
+       *    a drawn one does not set 0 itself (4.5.2-95 did). RECT_V checks indices as RECT_H (98: same answers).
+       *    Rectangles are drawn by k95_grad_rect (98's colour steps, device units, alpha byte). */
       if ( mode != GRADIENT_FILL_RECT_H && mode != GRADIENT_FILL_RECT_V && mode != GRADIENT_FILL_TRIANGLE )
         return FALSE;
-      first_call();
       if ( !hdc )
-        return FALSE;
+        {
+          first_call();
+          return FALSE;
+        }
       if ( !vert_array || !grad_array )
-        return TRUE;
+        {
+          first_call();
+          return TRUE;
+        }
+      if ( mode != GRADIENT_FILL_TRIANGLE )
+        {
+          for (i = 0; i < ngrad; i++)
+            {
+              GRADIENT_RECT *rect = ((GRADIENT_RECT *)grad_array) + i;
+              if ( rect->UpperLeft >= nvert || rect->LowerRight >= nvert )
+                {
+                  /* 98 draws nothing for it; with nvert above 0 it stops there (above) */
+                  if ( !nvert )
+                    continue;
+                  return FALSE;
+                }
+              first_call();
+              k95_grad_rect(hdc, vert_array + rect->UpperLeft, vert_array + rect->LowerRight,
+                mode == GRADIENT_FILL_RECT_V);
+            }
+          first_call();
+          return TRUE;
+        }
+      first_call();
     }
   else if ( !hdc || !vert_array || ! grad_array )
     {
@@ -556,6 +1072,22 @@ BOOL WINAPI TransparentBlt_NEW( HDC hdcDest, int xDest, int yDest, int widthDest
 
 	if(widthDest < 0 || heightDest < 0 || widthSrc < 0 || heightSrc < 0) {
 		return FALSE;
+	}
+
+	/* win95 port (round 6): DIB section to DIB section on the bits, as 98 (above) */
+	if ( w95 )
+	{
+		DWORD e = GetLastError();
+		BOOL done = k95_transparent_dib(hdcDest, xDest, yDest, widthDest, heightDest, hdcSrc, xSrc, ySrc, widthSrc,
+			heightSrc, crTransparent);
+		SetLastError(e);
+		if ( done )
+		{
+			int sbpp = dc_dib_bpp(hdcSrc);
+			if ( sbpp >= 16 || (sbpp == 8 && (widthDest != widthSrc || heightDest != heightSrc)) )
+				SetLastError(ERROR_INVALID_PARAMETER);
+			return TRUE;
+		}
 	}
 
 	oldBackground = SetBkColor(hdcDest, RGB(255,255,255));
