@@ -9,6 +9,8 @@
  *  Parity round 5 (appended, the lines above are unchanged): UserSetDeviceHoldState(0, 0) and UserTickleTimer(0..3)
  *  once more after Sleep(1000), from a deeper stack (4 KB of locals) and on a new thread - whether 98 SE's values
  *  (5863, 16120, 16124) are constants a program could rely on or left over from the caller's state.
+ *  Parity round 6 (appended): "clock:" lines - UserTickleTimer(0) against GetTickCount, across Sleep(500), a
+ *  synthetic mouse move and a Shift press (98 SE's value moves with time: which clock it is).
  *    k98u32n           (log k98u32n.log in the current directory)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98u32n.exe k98u32n.c -luser32
  */
@@ -65,6 +67,31 @@ static DWORD WINAPI thread(LPVOID arg)
 {
 	again("new thread");
 	return 0;
+}
+
+/* round 6: what clock UserTickleTimer(0/1) reads (98 SE: 16120/30181 in two boots, +1010 after Sleep(1000)) -
+ * printed as differences to GetTickCount and across a Sleep, a synthetic mouse move and a key press, so the log
+ * shows whether it is the time since boot, since the last input or since something else */
+static void clock_probe(void)
+{
+	DWORD t0, r0, r1, r2, r3, t3;
+	t0 = GetTickCount(); r0 = tickle(0);
+	P("clock: UserTickleTimer(0) = %lu, GetTickCount - it = %ld", r0, (long) (t0 - r0));
+	Sleep(500);
+	r1 = tickle(0);
+	P("clock: after Sleep(500) it grew by %ld", (long) (r1 - r0));
+	mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0);
+	mouse_event(MOUSEEVENTF_MOVE, (DWORD) -1, 0, 0, 0);
+	Sleep(200);
+	r2 = tickle(0);
+	P("clock: 200 ms after a mouse_event move it is %lu (grew by %ld)", r2, (long) (r2 - r1));
+	keybd_event(VK_SHIFT, 0, 0, 0);
+	keybd_event(VK_SHIFT, 0, KEYEVENTF_KEYUP, 0);
+	Sleep(200);
+	t3 = GetTickCount(); r3 = tickle(0);
+	P("clock: 200 ms after a Shift press it is %lu (grew by %ld), GetTickCount - it = %ld", r3, (long) (r3 - r2),
+		(long) (t3 - r3));
+	P("clock: UserTickleTimer(1) = %lu", tickle(1));
 }
 
 static void points(const char* fn, gmmp_t f, UINT cb, MOUSEMOVEPOINT* in, int n, DWORD res, const char* what)
@@ -165,6 +192,8 @@ int main(void)
 			CloseHandle(t);
 		}
 	}
+	if (tickle)
+		clock_probe();
 	fclose(g);
 	return 0;
 }

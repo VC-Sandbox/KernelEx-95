@@ -685,16 +685,16 @@ agree: a pass that ran while a subkey was being deleted saw a shifted subkey lis
 watch for an empty subkey's deletion (under wine, `tools/k95rntest.c`; 98 does not signal it). ATTRIBUTES and SECURITY:
 9x keys have neither; 98 accepts them and never signals.
 
-**Locale data (LOCALES).** Windows 98 SE's LOCALE.NLS has locales 95 lacks (3009, 3409, 1404; 042F and 0C1A are
-valid too), LCTYPEs 95 lacks (59h/5Ah ISO names, 1006h SYEARMONTH, 1007h/1008h currency names, 100Ah/1011h/1012h code
+**Locale data (LOCALES).** Windows 98 SE's LOCALE.NLS has locales 95 lacks (3009, 3409, 1404, 180C; 042F and 0C1A
+are valid too), LCTYPEs 95 lacks (59h/5Ah ISO names, 1006h SYEARMONTH, 1007h/1008h currency names, 100Ah/1011h/1012h code
 pages, 1013h) and newer values (Latin American Spanish formats, "a.m."/"p.m.", AM/PM for English UK/Australia,
 currency symbols and ISO codes, ...). `verify/k98loc.c` measured every LCID x LCTYPE on stock 98 SE and on 95 (parity
 run 1); `tools/k95locgen.py` keeps 98's answers that 95 lacks or gives differently (`k95/k95loctab.h`, measured
 answers only), and `k95/k95_locale.c` gives them to KernelEx programs on 95: GetLocaleInfoA (a value the user changed
 stays 95's registry answer; LOCALE_RETURN_NUMBER/USE_CP_ACP work on them), KernelEx's GetLocaleInfoW, IsValidLocale
 (98's new locales; LCID_INSTALLED as the same-language locale; Serbian Latin 081A refused, as 98 SE does),
-EnumSystemLocalesA (98 SE's order; 400A-500A, 042F, 0C1A added, 081A gone; 1404/3009/3409 valid but not listed, as on
-98) and GetNumberFormatA/GetCurrencyFormatA/GetDateFormatA/GetTimeFormatA without a caller's format (numbers and
+EnumSystemLocalesA (98 SE's order; 400A-500A, 042F, 0C1A added, 081A gone; 1404/3009/3409/180C valid but not listed,
+as on 98) and GetNumberFormatA/GetCurrencyFormatA/GetDateFormatA/GetTimeFormatA without a caller's format (numbers and
 currency composed with 98's patterns, dates and times with 98's format strings and designators). A host test over
 95's logged answers gives 98 SE's values, its supported list and its number/currency lines exactly. Machine-dependent
 and left alone: LCID_INSTALLED and the installed list (98's test machine had the Multilanguage Support, 95u not).
@@ -719,10 +719,12 @@ caller's format 0 (their last error is not in the log: ERROR_INVALID_PARAMETER, 
 answers (not measured on 98 SE): the format functions with a caller's format, and every locale whose primary
 language is that of the system or the user locale - the measured 98 SE ran with 0409 for both, so a 95 set up for
 Russian or Japanese keeps its own locale's data; a k98loc run on a 98 SE with a Russian (or Dutch) user and system
-locale decides it. French Monaco 180C stays 95's (not valid): 98 SE's IsValidLocale accepted it in the rerun (s98r)
-and in the range run r01 but not in the first run (s98), EnumSystemLocalesA listed it in none, and LCID_INSTALLED
-changed between those runs for Icelandic 040F - 98's answer is not stable, so a fresh-boot 98 SE run that asks
-IsValidLocale(180C) several times decides it. LCID_INSTALLED for Finnish 040B: 0 on 98 SE in both runs although its
+locale decides it. French Monaco 180C (parity round 6): valid and installed on 98 SE with the same 109 answers in
+every fresh-boot run of the current probe - s98b, the range runs r01 of s98e and s98f and s98f's main run (main
+process, child process and range process each asked IsValidLocale) - and refused only in the very first run (s98,
+round-1 probe); `k95loctab.h` is now generated from s98r + s98f, so 180C is one of 98's added locales here (supported,
+LCID_INSTALLED as French 040C, its measured values and font signature, French 040C as donor - 98's date, time,
+number and currency lines for 180C equal 040C's), not listed by EnumSystemLocalesA, as on 98 SE. LCID_INSTALLED for Finnish 040B: 0 on 98 SE in both runs although its
 installed list (EnumSystemLocalesA) has it and its registry names it - 98's own contradiction, not copied (a FALSE
 here would make programs refuse a working locale).
 The W format
@@ -983,11 +985,14 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
   UserSetDeviceHoldState, UserTickleTimer; argument counts from 98's export entries) are now in the tables: 95's
   USER keeps no mouse history, so GetMouseMovePoints (and KernelEx's GetMouseMovePointsEx, which calls it) answers
   -1, as 98 SE does for a point not in its history; a wrong cbSize or any resolution but GMMP_USE_DISPLAY_POINTS
-  returns 87 as the value; the last error is never changed (measured, `k98u32n`). The thunks answer 0 (98:
-  UserSetDeviceHoldState and UserTickleTimer return 5863 and 16120/16124/0/0 for 0..3 - one 98 SE measurement, copied
-  into every later reference log, so whether they are constants is not shown; `k98u32n` now also calls them again
-  after Sleep(1000), from a deeper stack and on a new thread ("again" lines, appended) - if 98 answers the same
-  there, they are copied, else they stay 0).
+  returns 87 as the value; the last error is never changed (measured, `k98u32n`). HasSystemSleepStarted and
+  UserIsSystemResumeAutomatic answer 0, as 98 SE. UserSetDeviceHoldState answers 5863 (parity round 6): 98 SE gave
+  5863 for (0, 0) and (0, 1) in two fresh boots (s98, s98f), again after Sleep(1000), from a 4 KB deeper stack and on
+  a new thread - repeatable, so copied (other arguments not measured; the same value). UserTickleTimer stays 0: on
+  98 SE its arguments 0 and 1 answer a millisecond clock (16120/16124 in one boot, 30181/30186 in another, 1010 more
+  after Sleep(1000), 0 and 1 the same a moment apart; 2 and 3 answer 0) - not a constant, and which clock it is is not
+  shown; `k98u32n` now prints "clock:" lines (appended: the value against GetTickCount, across Sleep(500), a
+  synthetic mouse move and a Shift press) so a 98 SE run can tell whether it is the idle time or another clock.
 - RealChildWindowFromPoint passes over children whose WM_NCHITTEST is HTTRANSPARENT (group boxes) except static
   controls, as documented (was ChildWindowFromPointEx), and with nothing below gives the group box itself (98 SE,
   `k98win2`; was the parent); GetWindowInfo's WS_ACTIVECAPTION follows the foreground window (GetActiveWindow also
@@ -1753,7 +1758,7 @@ with this build:
 | `verify/k98iph.c` (IPHLPAPI) | reference | the same tables and parameters; interface numbers are each stack's own |
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
 | `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | reference (parity run 2026-12-19) | 33 lines differed; fixed to 98's answers except GetVersion, SM_MOUSEPRESENT/SM_MOUSEWHEELPRESENT and the machine's device IDs (see Monitors above); rerun on 95 2026-12-19: the same, except ENUM_REGISTRY_SETTINGS' fields (DM_DISPLAYFLAGS where 98 has DM_LOGPIXELS - fixed in round 3, not rerun), the device IDs and monitor name (95 enumerates PCI as `PCI\VEN_1234&DEV_1111\...` without SUBSYS/REV, driver Display\0001; its monitor has no FriendlyName: machine state) and SystemParametersInfoW (KernelEx's on 98 too); s98r2 vs u95c (reviewed in round 4): the round-3 fix holds (EnumDisplaySettingsExA -1/-2 fields and dmLogPixels 96 equal); the 8 lines left are SM_MOUSEPRESENT 75/1 and SM_MOUSEWHEELPRESENT (GetSystemMetrics 75 and the SM_MOUSEWHEELPRESENT line) 1/0 - the mouse drivers' values -, the three device ID/monitor name lines (machine state) and SPI_GETWHEELSCROLLLINES (W) (stub on stock 98) - all noise as described in Monitors above |
-| `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | reference (2026-12-19) | GetMouseMovePoints fixed to 98's answers; Ex is KernelEx's on both; the thunks' leftover values not copied; rerun (s98r2 vs u95c, reviewed in round 4): GetMouseMovePoints equal, the rest exactly these two (GetMouseMovePointsEx missing on stock 98 - KernelEx's own on 98 too -, UserSetDeviceHoldState/UserTickleTimer 98's moving leftover values 5863/16120/16124 against 0) - noise |
+| `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | reference (2026-12-19) | GetMouseMovePoints fixed to 98's answers; Ex is KernelEx's on both; the thunks' leftover values not copied; rerun (s98r2 vs u95c, reviewed in round 4): GetMouseMovePoints equal, the rest exactly these two (GetMouseMovePointsEx missing on stock 98 - KernelEx's own on 98 too -, UserSetDeviceHoldState/UserTickleTimer 98's moving leftover values 5863/16120/16124 against 0) - noise; round 6 (s98r4 vs u95e): GetMouseMovePointsEx (KernelEx's, missing on stock 98) by design; UserSetDeviceHoldState now 5863 as 98 SE (repeatable in every context); UserTickleTimer(0/1) is a moving millisecond clock on 98 SE, kept 0 until the appended "clock:" lines are measured on 98 |
 | `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | reference (`seq`, 2026-12-19) | `seq` same as 98; `hold`/`sys`/`none` (logs s98x/u95x): SPI_GETSCREENSAVERRUNNING answered and ES_SYSTEM_REQUIRED no longer holding the saver (round 5, not rerun); 95's own saver start time in `none` varies 60/120 s (95 USER); `seq` has 2 new SPI_GETSCREENSAVERRUNNING lines (not run) |
 | `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | reference (2026-12-19) | fixed to 98's answers; rerun on 95 2026-12-19: only the TME_QUERY line after TME_LEAVE still differed (COMCTL32's query looks only at hwndTrack) - fixed in round 3, not rerun. Round 5: RealChildWindowFromPoint (95 fallback, common/k95imp.c) set last error 0 when it returned a child (95's helper calls inside it; 98 leaves it untouched in every case) - it now keeps the caller's last error. Round 6: 'SendInput(NULL array, count 1)' 98 = 1 only in s98f; s98, s98b, s98d (same probe source) and every 95 run answer 0 - not repeatable on 98 (where its 1 comes from with a NULL array is not known; the probe source did not change), not a round-5 regression; not copied. |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
@@ -1908,7 +1913,8 @@ Windows 98 SE: the same results (parity run 2026-12-19, with KernelEx disabled f
 - an unmasked SSE divide by zero raised no exception on 98 SE, while 95 with the VxD raises c000001d, as 98 SE did on
 2026-12-06 on the same VM with KernelEx enabled for ksse; whether KernelEx or a change of that VM since makes the
 difference is not measured, so the VxD stays as it is - running ksse on 98 SE with KernelEx on and off in one session
-decides it; IsProcessorFeaturePresent's SSE answers are KernelEx's on both systems, stock 98 SE answers 0). With a DOS box doing x87 work and a second test process at the same time: no
+decides it (parity round 6: every 98 SE reference run, s98 to s98f, booted the 98 VM under QEMU's TCG emulator
+(the harness boots it with ACCEL=tcg) while 95u runs under KVM, so the run should also use KVM to rule out the emulator); IsProcessorFeaturePresent's SSE answers are KernelEx's on both systems, stock 98 SE answers 0). With a DOS box doing x87 work and a second test process at the same time: no
 wrong value; 10 minutes: 7.5 million SSE and 2.6 million x87 checks, 11 million in the DOS box, all correct. A
 test build of the VxD that enables SSE without switching the registers makes ksse fail (230 976 of 271 230 checks
 wrong) - the test sees what the VxD prevents.
