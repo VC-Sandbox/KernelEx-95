@@ -16,7 +16,8 @@
  *  Still failing (ERROR_CALL_NOT_IMPLEMENTED): the functions that change schemes or apply them
  *  (Write*, Delete*, SetActivePwrScheme), GetCurrentPowerPolicies and ValidatePowerPolicies (98 adjusts the
  *  actions to the machine's capabilities by rules not measured yet), LoadCurrentPwrScheme, MergeLegacyPwrScheme;
- *  CallNtPowerInformation answers levels 4 (capabilities), 5 (battery state, measured state only) and 6, 10, 11
+ *  CallNtPowerInformation answers levels 4 (capabilities), 5 (battery state) and 12 (power information; both in
+ *  98 SE's measured state only) and 6, 10, 11
  *  (STATUS_INVALID_PARAMETER, as 98 SE) and
  *  STATUS_NOT_IMPLEMENTED for the rest.
  */
@@ -38,6 +39,19 @@ static BOOL apm_present(void)
 	return GetSystemPowerStatus(&s) && (s.ACLineStatus != 255 || s.BatteryFlag != 255);
 }
 
+/* the power state Windows 98 SE's answers below were measured in: APM reports AC on line and no system battery
+   (GetSystemPowerStatus AC 1, battery flag 128 - k98auxp "info:" line, the same on the 98 SE and the 95 machine) */
+static BOOL measured_state(void)
+{
+	SYSTEM_POWER_STATUS s;
+	return GetSystemPowerStatus(&s) && s.ACLineStatus == 1 && s.BatteryFlag == 128;
+}
+
+/* Parity round 14 (k98auxp, s98, s98l, s98m, s98z: the same 76 bytes in every run): in the measured state 98 SE's
+   GetPwrCapabilities (and CallNtPowerInformation(4)) answers FullWake 1 and DiskSpinDown 1 (byte 21), every other
+   byte 0 - no APM, no S1, no S5 - although both machines have the APM BIOS devnode (Enum\Root\*PNP0C05\0000) and
+   VPOWERD ("info r12:" lines; 98 also has NTKERN). Copied for that state; in any other state (a battery, AC off,
+   no APM status) 98 is not measured and the APM rule stays: APM and standby when APM reports a status, soft off. */
 X95 BOOLEAN WINAPI x95_GetPwrCapabilities(k95_SPC* c)
 {
 	if (!c)
@@ -46,6 +60,12 @@ X95 BOOLEAN WINAPI x95_GetPwrCapabilities(k95_SPC* c)
 		return FALSE;
 	}
 	memset(c, 0, sizeof(*c));
+	if (measured_state())
+	{
+		c->FullWake = TRUE;
+		c->rest[21 - 15] = TRUE;       /* DiskSpinDown, byte 21 of SYSTEM_POWER_CAPABILITIES */
+		return TRUE;
+	}
 	c->ApmPresent = (BOOLEAN) apm_present();
 	c->SystemS1 = c->ApmPresent;       /* standby */
 	c->SystemS5 = TRUE;                /* soft off */
@@ -436,6 +456,20 @@ X95 LONG WINAPI x95_CallNtPowerInformation(int level, void* in, ULONG inlen, voi
 		}
 	case 6: case 10: case 11:
 		return (LONG) 0xC000000D;       /* STATUS_INVALID_PARAMETER */
+	case 12:
+		/* SystemPowerInformation (SYSTEM_POWER_INFORMATION, 16 bytes). Parity round 14: 98 SE answered 0 with
+		   MaxIdlenessAllowed 82, Idleness 0, TimeRemaining -15, CoolingMode 0 in every run (s98 ... s98z, one
+		   machine, the active scheme the same as the one ReadPwrScheme gives here) in the measured state above.
+		   How 98 derives 82 and -15 is not known, so only that state gets them; any other keeps
+		   STATUS_NOT_IMPLEMENTED. */
+		if (!measured_state())
+			return (LONG) 0xC0000002;
+		if (!out || outlen < 16)
+			return (LONG) 0xC0000023;   /* STATUS_BUFFER_TOO_SMALL, as levels 4 and 5 */
+		memset(out, 0, 16);
+		((ULONG*) out)[0] = 82;
+		((LONG*) out)[2] = -15;
+		return 0;
 	default:
 		return (LONG) 0xC0000002;       /* STATUS_NOT_IMPLEMENTED */
 	}
