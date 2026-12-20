@@ -1247,32 +1247,83 @@ BOOL k95_cmm_bits(K95XFORM* x, const void* src, BMFORMAT sf, DWORD w, DWORD h, D
 
 /******************************** device links ********************************/
 
-/* a 'link' profile of the transform: desc, cprt, pseq and an A2B0 lut16 sampled from the chain (25 points for
- * three inputs, 9 for four, 2-entry tables). Windows 98 SE's are larger (other grids); the colours are the
- * transform's. */
-BYTE* k95_cmm_device_link(K95XFORM* x, K95PROF** profs, DWORD n, DWORD intent, DWORD* size)
+/* a 'link' profile of the transform in Windows 98 SE's layout (98 SE's MSCMS called as a black box under wine,
+ * its profiles read back byte for byte; verify/k98icm.c [link] on 98 SE gives the same size): the header ('Win ',
+ * version 2.0, class link, the first profile's colour space, the last one's as PCS, the time, MSFT, the intent, D50,
+ * creator 'UJK '), then desc, wtpt, cprt, pseq and A2B0 in that order, each starting on a 4-byte boundary (zero
+ * padding, none after the last one):
+ *   desc  114 bytes, "DeviceLink profile" as ASCII and ScriptCode (98 SE's name; the same form as its LCS profile)
+ *   wtpt  D50
+ *   cprt  56 bytes of text: KernelEx's own (98 SE's names its colour module's makers)
+ *   pseq  per profile its header's manufacturer, model and attributes, technology 0, then its dmnd and dmdd tags
+ *         copied as they are (bytes the profile itself holds, whatever they contain), or for a missing tag a
+ *         90-byte 'desc' with only the ASCII count 1
+ *   A2B0  identity matrix; lut8 (mft1) with 256-entry tables, or lut16 (mft2) with 256 input and 1024 output
+ *         entries for BEST_MODE; grid points by input channels: 1: 128, 3: 32 (16 for PROOF_MODE), 4: 16 (8 for
+ *         PROOF_MODE). KernelEx's tables are the identity and the grid holds its own module's colours (98 SE's
+ *         module shapes its input tables and has its own colours: the colour values stay KernelEx's).
+ * Other channel counts were not measured: 5 grid points. */
+static const char link_desc[] = "DeviceLink profile     ";
+static const char link_cprt[] = "Made by KernelEx from a device link transform. ";
+#define EMPTY_DESC 90
+
+static DWORD link_grid(DWORD in, DWORD mode)
 {
-	static const char desc[] = "KernelEx device link";
-	static const char cprt[] = "No copyright, use freely";
-	DWORD in = x->in_ch, out = x->out_ch, g = in == 3 ? 25 : in == 4 ? 9 : in == 1 ? 256 : 5, pts = 1, i, k, o, sz;
-	DWORD dlen, clen, plen, llen, off;
+	switch (in)
+	{
+	case 1: return 128;
+	case 3: return mode == PROOF_MODE ? 16 : 32;
+	case 4: return mode == PROOF_MODE ? 8 : 16;
+	}
+	return 5;
+}
+
+/* bytes a pseq entry's description takes: the profile's tag as it is, or the empty one */
+static const BYTE* pseq_desc(K95PROF* p, DWORD sig, DWORD* len)
+{
+	const BYTE* d = k95_prof_tag_data(p, sig, len);
+	if (!d)
+		*len = EMPTY_DESC;
+	return d;
+}
+
+BYTE* k95_cmm_device_link(K95XFORM* x, K95PROF** profs, DWORD n, DWORD intent, DWORD flags, DWORD* size)
+{
+	DWORD in = x->in_ch, out = x->out_ch, mode = LOWORD(flags), g = link_grid(in, mode), pts = 1, i, k, o;
+	DWORD lut16 = mode == BEST_MODE, ient = 256, oent = lut16 ? 1024 : 256, esz = lut16 ? 2 : 1;
+	DWORD dlen = 114, clen = 56, plen = 12, llen, off, a2b;
+	double total;
+	HGLOBAL hg;
 	BYTE *d, *p;
 	double v[MAXCH];
 	for (i = 0 ; i < in ; i++)
 		pts *= g;
-	dlen = 12 + sizeof(desc) + 8 + 3 + 67;
-	clen = 8 + sizeof(cprt);
-	plen = 12 + n * (20 + 2 * (12 + 2 + 8 + 3 + 67));
-	llen = 52 + in * 4 + pts * out * 2 + out * 4;
-	sz = 132 + 5 * 12;
-	sz = (sz + 3) & ~3;
-	sz += (dlen + 3) & ~3;
-	sz += (clen + 3) & ~3;
-	sz += (plen + 3) & ~3;
-	sz += (llen + 3) & ~3;
-	if (!(d = (BYTE*) GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, sz)))
+	for (i = 0 ; i < n ; i++)
+	{
+		DWORD l1, l2;
+		pseq_desc(profs[i], 'dmnd', &l1);
+		pseq_desc(profs[i], 'dmdd', &l2);
+		if (l1 > 0x10000000 || l2 > 0x10000000 || plen > 0x40000000)
+			return NULL;
+		plen += 20 + l1 + l2;
+	}
+	llen = (lut16 ? 52 : 48) + esz * (in * ient + pts * out + out * oent);
+	off = 132 + 5 * 12;                                  /* 192 */
+	a2b = off + ((dlen + 3) & ~3) + ((20 + 3) & ~3) + ((clen + 3) & ~3);
+	total = (double) a2b + ((plen + 3) & ~3) + llen + 3;
+	if (total > 0x7fffffff)
 		return NULL;
-	put32(d, sz);
+	a2b += (plen + 3) & ~3;
+	*size = (a2b + llen + 3) & ~3;
+	/* measured: a locked moveable block (98 SE's DLL under wine: GlobalHandle(buffer) differs from the buffer) */
+	if (!(hg = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, *size)))
+		return NULL;
+	if (!(d = (BYTE*) GlobalLock(hg)))
+	{
+		GlobalFree(hg);
+		return NULL;
+	}
+	put32(d, *size);
 	put32(d + 4, 'Win ');
 	put32(d + 8, 0x02000000);
 	put32(d + 12, 'link');
@@ -1287,50 +1338,69 @@ BYTE* k95_cmm_device_link(K95XFORM* x, K95PROF** profs, DWORD n, DWORD intent, D
 	put32(d + 72, 0x10000);
 	put32(d + 76, 0xd32c);
 	put32(d + 80, 'UJK ');
-	put32(d + 128, 4);
-	off = (132 + 5 * 12 + 3) & ~3;
-	/* desc */
+	put32(d + 128, 5);
+	/* desc: the same text as ASCII and as Macintosh ScriptCode */
 	p = d + off;
 	put32(p, 'desc');
-	put32(p + 8, sizeof(desc));
-	memcpy(p + 12, desc, sizeof(desc));
+	put32(p + 8, sizeof(link_desc));
+	memcpy(p + 12, link_desc, sizeof(link_desc));
+	p[12 + sizeof(link_desc) + 8 + 2] = (BYTE) sizeof(link_desc);
+	memcpy(p + 12 + sizeof(link_desc) + 8 + 3, link_desc, sizeof(link_desc));
 	put32(d + 132, 'desc'); put32(d + 136, off); put32(d + 140, dlen);
 	off += (dlen + 3) & ~3;
+	/* wtpt */
+	p = d + off;
+	put32(p, 'XYZ ');
+	put32(p + 8, 0xf6d5); put32(p + 12, 0x10000); put32(p + 16, 0xd32c);
+	put32(d + 144, 'wtpt'); put32(d + 148, off); put32(d + 152, 20);
+	off += 20;
 	/* cprt */
 	p = d + off;
 	put32(p, 'text');
-	memcpy(p + 8, cprt, sizeof(cprt));
-	put32(d + 144, 'cprt'); put32(d + 148, off); put32(d + 152, clen);
+	memcpy(p + 8, link_cprt, sizeof(link_cprt));
+	put32(d + 156, 'cprt'); put32(d + 160, off); put32(d + 164, clen);
 	off += (clen + 3) & ~3;
-	/* pseq: each profile's manufacturer, model, attributes, no technology, empty descriptions */
+	/* pseq */
 	p = d + off;
 	put32(p, 'pseq');
 	put32(p + 8, n);
 	for (i = 0, k = 12 ; i < n ; i++)
 	{
-		BYTE* e = p + k;
+		static const DWORD sigs[2] = { 'dmnd', 'dmdd' };
 		DWORD j;
-		memcpy(e, profs[i]->data + 48, 16);       /* manufacturer, model, attributes */
+		memcpy(p + k, profs[i]->data + 48, 16);  /* manufacturer, model, attributes; technology 0 */
 		k += 20;
 		for (j = 0 ; j < 2 ; j++)
 		{
-			put32(p + k, 'desc');
-			put32(p + k + 8, 1);                 /* "" */
-			k += 12 + 1 + 8 + 3 + 67;
+			DWORD len;
+			const BYTE* t = pseq_desc(profs[i], sigs[j], &len);
+			if (t)
+				memcpy(p + k, t, len);
+			else
+			{
+				put32(p + k, 'desc');
+				put32(p + k + 8, 1);
+			}
+			k += len;
 		}
 	}
-	plen = k;
-	put32(d + 156, 'pseq'); put32(d + 160, off); put32(d + 164, plen);
-	off += (plen + 3) & ~3;
+	put32(d + 168, 'pseq'); put32(d + 172, off); put32(d + 176, plen);
 	/* A2B0 */
-	p = d + off;
-	put32(p, 'mft2');
+	p = d + a2b;
+	put32(p, lut16 ? 'mft2' : 'mft1');
 	p[8] = (BYTE) in; p[9] = (BYTE) out; p[10] = (BYTE) g;
 	put32(p + 12, 0x10000); put32(p + 28, 0x10000); put32(p + 44, 0x10000);
-	put16(p + 48, 2); put16(p + 50, 2);
-	k = 52;
-	for (i = 0 ; i < in ; i++, k += 4)
-		put16(p + k + 2, 0xffff);
+	if (lut16)
+	{
+		put16(p + 48, (WORD) ient); put16(p + 50, (WORD) oent);
+	}
+	k = lut16 ? 52 : 48;
+	for (i = 0 ; i < in ; i++)
+		for (o = 0 ; o < ient ; o++, k += esz)
+			if (lut16)
+				put16(p + k, (WORD) (o * 257));
+			else
+				p[k] = (BYTE) o;
 	for (i = 0 ; i < pts ; i++)
 	{
 		DWORD r = i, c;
@@ -1344,15 +1414,21 @@ BYTE* k95_cmm_device_link(K95XFORM* x, K95PROF** profs, DWORD n, DWORD intent, D
 		if (x->out_space == 'XYZ ' || x->out_space == 'Lab ')
 		{
 			double e[3];
-			pcs_encode(x->out_space == 'XYZ ' ? PCS_XYZ : PCS_LAB16, v, e);
+			pcs_encode(x->out_space == 'XYZ ' ? PCS_XYZ : lut16 ? PCS_LAB16 : PCS_LAB8, v, e);
 			memcpy(v, e, sizeof(e));
 		}
-		for (o = 0 ; o < out ; o++, k += 2)
-			put16(p + k, to16(v[o]));
+		for (o = 0 ; o < out ; o++, k += esz)
+			if (lut16)
+				put16(p + k, to16(v[o]));
+			else
+				p[k] = to8(v[o]);
 	}
-	for (o = 0 ; o < out ; o++, k += 4)
-		put16(p + k + 2, 0xffff);
-	put32(d + 168, 'A2B0'); put32(d + 172, off); put32(d + 176, llen);
-	*size = sz;
+	for (o = 0 ; o < out ; o++)
+		for (i = 0 ; i < oent ; i++, k += esz)
+			if (lut16)
+				put16(p + k, (WORD) ((i * 65535 + (oent - 1) / 2) / (oent - 1)));
+			else
+				p[k] = (BYTE) i;
+	put32(d + 180, 'A2B0'); put32(d + 184, a2b); put32(d + 188, llen);
 	return d;
 }

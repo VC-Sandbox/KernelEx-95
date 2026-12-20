@@ -69,7 +69,7 @@ BOOL k95_cmm_bits(K95XFORM* x, const void* src, BMFORMAT sf, DWORD w, DWORD h, D
                   PBMCALLBACKFN cb, LPARAM lp, BOOL check);
 DWORD k95_cmm_in_channels(const K95XFORM* x);
 DWORD k95_cmm_out_channels(const K95XFORM* x);
-BYTE* k95_cmm_device_link(K95XFORM* x, K95PROF** profs, DWORD n, DWORD intent, DWORD* size);
+BYTE* k95_cmm_device_link(K95XFORM* x, K95PROF** profs, DWORD n, DWORD intent, DWORD flags, DWORD* size);
 double k95_pow(double x, double y);
 
 /* Windows 95 itself (this DLL is served on 95 only; under wine for testing it reports 98) */

@@ -582,6 +582,75 @@ struct sti_vt
 	HRESULT (WINAPI* WriteToErrorLog)(sti_obj*, DWORD, const void*);
 };
 
+#define STI_CLASS "System\\CurrentControlSet\\Services\\Class\\K98STI"
+
+/* device values of a device key made for the test (Services\Class\K98STI, removed again; added round 10) */
+static void sti_value_get(sti_obj* s, BOOL w, const char* what, const void* dev, const void* val, BOOL nodata,
+                          BOOL nocb, DWORD cb0)
+{
+	BYTE data[16];
+	DWORD type = 0x5555, cb = cb0;
+	HRESULT hr;
+	memset(data, 0xcc, sizeof(data));
+	hr = s->v->GetDeviceValue(s, (void*) dev, (void*) val, &type, nodata ? NULL : data, nocb ? NULL : &cb);
+	P("  values GetDeviceValue(%s) = %08lx type %lu cb %lu data %02x%02x%02x%02x%02x%02x%02x%02x", what, hr, type, cb,
+	  data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]);
+}
+
+static void sti_values(sti_obj* s, BOOL w)
+{
+	const void* dev = w ? (const void*) L"K98STI" : (const void*) "K98STI";
+	const void* icm = w ? (const void*) L"ICMProfile" : (const void*) "ICMProfile";
+	const void* other = w ? (const void*) L"K98Other" : (const void*) "K98Other";
+	HKEY k;
+	HRESULT hr;
+	if (RegCreateKeyA(HKEY_LOCAL_MACHINE, STI_CLASS, &k))
+	{
+		P("  values: no test key");
+		return;
+	}
+	RegCloseKey(k);
+	sti_value_get(s, w, "device key, no value", dev, icm, FALSE, FALSE, 16);
+	P("  values DeviceData after a get: %s", RegOpenKeyA(HKEY_LOCAL_MACHINE, STI_CLASS "\\DeviceData", &k) ? "none" :
+	  (RegCloseKey(k), "made"));
+	hr = s->v->SetDeviceValue(s, (void*) dev, (void*) icm, REG_BINARY, (BYTE*) "k98.icm\0", 9);
+	P("  values SetDeviceValue(ICMProfile, binary) = %08lx", hr);
+	if (!RegOpenKeyA(HKEY_LOCAL_MACHINE, STI_CLASS "\\DeviceData", &k))
+	{
+		BYTE d[32];
+		DWORD l = sizeof(d), t = 0;
+		LONG e = RegQueryValueExA(k, "ICMProfile", NULL, &t, d, &l);
+		P("  values registry ICMProfile: %s type %lu size %lu", e ? "none" : "set", t, e ? 0 : l);
+		RegCloseKey(k);
+	}
+	if (SUCCEEDED(hr))
+	{
+		sti_value_get(s, w, "ICMProfile", dev, icm, FALSE, FALSE, 16);
+		sti_value_get(s, w, "ICMProfile, size 3", dev, icm, FALSE, FALSE, 3);
+		sti_value_get(s, w, "ICMProfile, NULL data", dev, icm, TRUE, FALSE, 0);
+		sti_value_get(s, w, "ICMProfile, NULL size", dev, icm, FALSE, TRUE, 16);
+	}
+	else
+	{
+		/* the ANSI object cannot set values: put one there for the get cases */
+		if (!RegCreateKeyA(HKEY_LOCAL_MACHINE, STI_CLASS "\\DeviceData", &k))
+		{
+			RegSetValueExA(k, "ICMProfile", 0, REG_BINARY, (const BYTE*) "k98.icm\0", 9);
+			RegCloseKey(k);
+		}
+		sti_value_get(s, w, "ICMProfile (set by the probe)", dev, icm, FALSE, FALSE, 16);
+		sti_value_get(s, w, "ICMProfile, size 3", dev, icm, FALSE, FALSE, 3);
+	}
+	sti_value_get(s, w, "missing value", dev, other, FALSE, FALSE, 16);
+	hr = s->v->SetDeviceValue(s, (void*) dev, (void*) other, REG_DWORD, (BYTE*) "\1\2\3\4", 4);
+	P("  values SetDeviceValue(dword) = %08lx", hr);
+	hr = s->v->SetDeviceValue(s, (void*) dev, (void*) other, REG_BINARY, (BYTE*) "", 0);
+	P("  values SetDeviceValue(size 0) = %08lx", hr);
+	sti_value_get(s, w, "size 0 value", dev, other, FALSE, FALSE, 16);
+	RegDeleteKeyA(HKEY_LOCAL_MACHINE, STI_CLASS "\\DeviceData");
+	RegDeleteKeyA(HKEY_LOCAL_MACHINE, STI_CLASS);
+}
+
 static void sti_methods(sti_obj* s, BOOL w)
 {
 	const void* dev = w ? (const void*) L"K98NOSUCHDEVICE" : (const void*) "K98NOSUCHDEVICE";
@@ -646,6 +715,7 @@ static void sti_methods(sti_obj* s, BOOL w)
 	P("  UnregisterLaunchApplication = %08lx", hr);
 	hr = s->v->UnregisterLaunchApplication(s, (void*) app);
 	P("  UnregisterLaunchApplication again = %08lx", hr);
+	sti_values(s, w);
 }
 
 static void t_sti(void)
