@@ -543,16 +543,12 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	}
 	if (bpp <= 8)
 		return DrawCaption(hwnd, hdc, lprc, uFlags);
-	/* 95's DrawCaption on the target itself, before anything else of ours: what it writes into the icon's last column
-	 * depends on the DrawCaption calls made before it. k98capt [drawa] 002d arow 3-14, column 17: 95's own
-	 * DrawCaption over the 0x77 fill gives alpha 50/40/20 ([drawa] 000d on u95h/u95i, and natively flags 002d =
-	 * 000d: [draw] crc 111a109e on u95b/u95c), as 98 SE does for 002d, but 00 when it came right after our two
-	 * drawings over the 00 and ff fills - over a copy of the target in our own DC (round 7, u95h, written back in
-	 * one BitBlt that kept columns 4-16's alpha cf/df/...) and on the target itself (round 8, u95i) alike. Drawn
-	 * first, the target gets exactly what 95's DrawCaption gives it; the gradient then goes, run by run, only into
-	 * the pixels it painted in the caption colour (found from the two drawings over the 00 and ff fills) and every
-	 * other pixel stays exactly as 95 wrote it. 95's DrawCaption ignores DC_GRADIENT (k98capt, u95c: the same pixels
-	 * with and without it); left out all the same. When anything below fails, the solid caption stays: 95's own */
+	/* 95's DrawCaption on the target itself, first: the target gets exactly what 95's DrawCaption gives it (k98capt
+	 * [drawa] 000d on 95 = 98 SE's 002d apart from the gradient, alpha bytes included); the gradient then goes, run
+	 * by run, only into the pixels it painted in the caption colour (found from the two drawings over the 00 and ff
+	 * fills), keeping each pixel's top byte (below), and every other pixel stays exactly as 95 wrote it. 95's
+	 * DrawCaption ignores DC_GRADIENT (k98capt, u95c: the same pixels with and without it); left out all the same.
+	 * When anything below fails, the solid caption stays: 95's own */
 	ret = DrawCaption(hwnd, hdc, lprc, uFlags & ~DC_GRADIENT);
 	memset(&bi, 0, sizeof(bi));
 	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
@@ -605,9 +601,16 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	xs = (uFlags & DC_SMALLCAP) ? 0 : h;
 	gc_columns(grad, w, c0, c1, xs, w, h, prm);
 	c0dib = (c0 & 0xFF) << 16 | (c0 & 0xFF00) | (c0 >> 16 & 0xFF);
+	/* the gradient keeps the target's top byte (bt holds the target's pixels, read back above): 95's DrawCaption
+	 * DC_ICON leaves the icon's last colour byte in the top byte of the pixel right of the icon (column 17 at
+	 * height 18; its RGB is the caption colour), and 98 SE keeps it there with DC_GRADIENT -
+	 * k98capt [drawa] 002d rows 3-14 alpha 50/40/20 there on 98 (s98j) and 00 on 95 (u95j) when the run of
+	 * caption-colour pixels from column 17 on was written back with the gradient's 00. The [drawb] cases (95's own
+	 * DrawCaption 000d, BitBlt runs from column 18) all keep it, so only this copy wrote it. On targets without a
+	 * top byte (not 32 bits per pixel) the byte read back is not written anywhere */
 	SelectObject(mdc, bt);
 	for (x = 0 ; x < n ; x++)
-		pt[x] = grad[x % w];
+		pt[x] = grad[x % w] | (pt[x] & 0xFF000000);
 	GdiFlush();
 	for (y = 0 ; y < h ; y++)
 	{
