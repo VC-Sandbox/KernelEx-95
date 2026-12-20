@@ -108,9 +108,14 @@ static BOOL is_added(WORD id)
 	return in_list(k95loc_added, K95LOC_NADDED, id);
 }
 
+/* the locales 98 SE does not know (IsValidLocale 0 for both flags, in neither EnumSystemLocalesA list). Korean
+ * Johab 0812 (parity round 12): 98 SE refused it in every run (s98 ... s98m: no "valid 0812" line in any k98loc log),
+ * while 95's own IsValidLocale(0x0812, LCID_SUPPORTED) answered 1 in some boots and 0 in others (u95m and p95: 1,
+ * KernelEx on and off alike; u95l and earlier: 0) - 98's constant answer for the programs KernelEx runs; neither
+ * system lists it, and 95 answers no GetLocaleInfoA value for it either. */
 static BOOL is_removed(WORD id)
 {
-	return in_list(k95loc_removed, K95LOC_NREMOVED, id);
+	return id == 0x0812 || in_list(k95loc_removed, K95LOC_NREMOVED, id);
 }
 
 /* index of (id, type) in k95loc_vals, or -1 */

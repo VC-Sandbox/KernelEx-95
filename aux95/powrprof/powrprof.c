@@ -16,7 +16,8 @@
  *  Still failing (ERROR_CALL_NOT_IMPLEMENTED): the functions that change schemes or apply them
  *  (Write*, Delete*, SetActivePwrScheme), GetCurrentPowerPolicies and ValidatePowerPolicies (98 adjusts the
  *  actions to the machine's capabilities by rules not measured yet), LoadCurrentPwrScheme, MergeLegacyPwrScheme;
- *  CallNtPowerInformation answers levels 4 (capabilities) and 6, 10, 11 (STATUS_INVALID_PARAMETER, as 98 SE) and
+ *  CallNtPowerInformation answers levels 4 (capabilities), 5 (battery state, measured state only) and 6, 10, 11
+ *  (STATUS_INVALID_PARAMETER, as 98 SE) and
  *  STATUS_NOT_IMPLEMENTED for the rest.
  */
 #include "../aux95.h"
@@ -418,6 +419,21 @@ X95 LONG WINAPI x95_CallNtPowerInformation(int level, void* in, ULONG inlen, voi
 			return (LONG) 0xC0000023;   /* STATUS_BUFFER_TOO_SMALL */
 		x95_GetPwrCapabilities((k95_SPC*) out);
 		return 0;
+	case 5:
+		/* SystemBatteryState (SYSTEM_BATTERY_STATE, 32 bytes). Parity round 12: 98 SE answered 0 and AcOnLine 1, every
+		   other byte 0, in all 14 parity runs, and GetSystemPowerStatus reports the same on its machine and on the 95
+		   one (AC 1, battery flag 128 = no system battery: k98auxp "info:" line, s98m / u95m). That state is copied;
+		   any other (a battery, AC off or unknown) is not measured and keeps STATUS_NOT_IMPLEMENTED. */
+		{
+			SYSTEM_POWER_STATUS s;
+			if (!GetSystemPowerStatus(&s) || s.ACLineStatus != 1 || s.BatteryFlag != 128)
+				return (LONG) 0xC0000002;
+			if (!out || outlen < 32)
+				return (LONG) 0xC0000023;   /* STATUS_BUFFER_TOO_SMALL, as level 4 */
+			memset(out, 0, 32);
+			*(BYTE*) out = 1;               /* AcOnLine */
+			return 0;
+		}
 	case 6: case 10: case 11:
 		return (LONG) 0xC000000D;       /* STATUS_INVALID_PARAMETER */
 	default:
