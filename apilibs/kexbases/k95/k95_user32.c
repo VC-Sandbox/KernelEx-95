@@ -795,8 +795,11 @@ K95API("USER32", int, GetMouseMovePoints, 20, (UINT cbSize, LPMOUSEMOVEPOINT lpp
  * every 98 SE run (two fresh boots), again after Sleep(1000), from a 4 KB deeper stack and on a new thread - a
  * repeatable answer, so it is given here for every argument (other arguments not measured). UserTickleTimer(0) and
  * (1) answer a millisecond clock on 98 SE (16120/16124 in one boot, 30181/30186 in another, 1010 more after
- * Sleep(1000), the same value for 0 and 1 a moment apart) and 0 for 2 and 3: which clock is not known yet (the
- * probe's "clock:" lines measure it), so 0 stays here for every argument. None of them changes the last error. */
+ * Sleep(1000), the same value for 0 and 1 a moment apart) and 0 for 2 and 3. The probe's "clock:" lines (s98g, one
+ * boot) show GetTickCount minus exactly 131072 (20000h), twice 0.9 s apart, growing 501 ms over Sleep(500) and not
+ * reset by a mouse move or a key press - not an idle timer. Whether 131072 is the same in every boot and what 98
+ * answers while the uptime is below it is not measured (one boot only; the round-7 "clock: GetTickCount" line in a
+ * second fresh boot settles it), so 0 stays here for every argument. None of them changes the last error. */
 K95API("USER32", BOOL, HasSystemSleepStarted, 0, (void))
 {
 	return FALSE;

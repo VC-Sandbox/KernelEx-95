@@ -11,6 +11,8 @@
  *  (5863, 16120, 16124) are constants a program could rely on or left over from the caller's state.
  *  Parity round 6 (appended): "clock:" lines - UserTickleTimer(0) against GetTickCount, across Sleep(500), a
  *  synthetic mouse move and a Shift press (98 SE's value moves with time: which clock it is).
+ *  Parity round 7 (appended): "clock: GetTickCount ..." - the uptime itself, so runs in several boots show whether
+ *  98 SE's offset to GetTickCount (131072 in s98g) is the same in every boot and what happens below that uptime.
  *    k98u32n           (log k98u32n.log in the current directory)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98u32n.exe k98u32n.c -luser32
  */
@@ -92,6 +94,8 @@ static void clock_probe(void)
 	P("clock: 200 ms after a Shift press it is %lu (grew by %ld), GetTickCount - it = %ld", r3, (long) (r3 - r2),
 		(long) (t3 - r3));
 	P("clock: UserTickleTimer(1) = %lu", tickle(1));
+	t3 = GetTickCount(); r3 = tickle(0);
+	P("clock: GetTickCount %lu, UserTickleTimer(0) %lu, GetTickCount - it = %ld", t3, r3, (long) (t3 - r3));
 }
 
 static void points(const char* fn, gmmp_t f, UINT cb, MOUSEMOVEPOINT* in, int n, DWORD res, const char* what)
