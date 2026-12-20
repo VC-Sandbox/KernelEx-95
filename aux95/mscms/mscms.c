@@ -1334,16 +1334,23 @@ X95 BOOL WINAPI x95_CreateDeviceLinkProfile(PHPROFILE list, DWORD n, PDWORD inte
 		SetLastError(err);
 		return FALSE;
 	}
-	d = k95_cmm_device_link(x, p, n, intents[0], &size);
+	d = k95_cmm_device_link(x, p, n, intents[0], flags, &size);
 	k95_cmm_delete(x);
+	/* measured (98 SE's DLL under wine): 0, or ERROR_TAG_NOT_FOUND (2012) when the last profile has no dmdd tag - the
+	 * last of the description lookups for the sequence tag decides */
+	err = k95_prof_tag_data(p[n - 1], 'dmdd', &i) ? 0 : ERROR_TAG_NOT_FOUND;
 	k95_free(p);
 	if (!d)
 		return FALSE;
 	if (out)
 		*out = d;
 	else
-		GlobalFree(d);
-	SetLastError(0);                         /* measured: 98 SE leaves 0 */
+	{
+		HGLOBAL g = GlobalHandle(d);
+		GlobalUnlock(g);
+		GlobalFree(g);
+	}
+	SetLastError(err);
 	return TRUE;
 }
 

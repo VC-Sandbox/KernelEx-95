@@ -11,6 +11,9 @@
  *  verify/k98auxp.c (parity run 1): StiCreateInstance without a suffix makes the Unicode object; a Unicode object
  *  answers QueryInterface(IUnknown) with a separate IUnknown; the ANSI and Unicode objects differ in
  *  GetDeviceInfo/SetDeviceValue; the methods that need the Still Image monitor answer RPC_S_SERVER_UNAVAILABLE.
+ *  Device values (GetDeviceValue/SetDeviceValue) are kept in Services\Class\<device name>\DeviceData as 98 SE's
+ *  STI.DLL keeps them (see device_data). 98 SE's STI also writes a trace file and a Logging key when an object is
+ *  made; that internal log is not copied (no answer depends on it).
  *  Picasa 3's setup plug-in imports StiCreateInstanceW to register itself for camera events.
  */
 #include "../aux95.h"
@@ -111,14 +114,120 @@ static HRESULT WINAPI s_CreateDevice(sti* s, void* name, DWORD mode, void** dev,
 	return STIERR_INVALID_PARAM;
 }
 
+/* device values (measured: 98 SE's STI.DLL called as a black box under wine with Windows 98 reported, its registry
+ * calls watched): a device name is a key under Services\Class (the name is appended as it is); the values live in
+ * its DeviceData subkey, which GetDeviceValue and SetDeviceValue create (KEY_READ | KEY_WRITE) once the device key
+ * opens. A name whose key does not open is ERROR_INVALID_NAME for GetDeviceValue and E_FAIL for the Unicode
+ * object's SetDeviceValue; the ANSI object's SetDeviceValue is E_INVALIDARG without touching the registry. The
+ * value name goes to RegQueryValueExA/RegSetValueExA (converted for the Unicode object) with the caller's type,
+ * data and size, and their error is the answer (HRESULT_FROM_WIN32): a missing value ERROR_FILE_NOT_FOUND, a short
+ * buffer ERROR_MORE_DATA with the size needed. MSCMS keeps device profile lists in the same place. */
+#define CLASS_KEY "System\\CurrentControlSet\\Services\\Class\\"
+
+static char* to_ansi_alloc(sti* s, const void* in)
+{
+	int n;
+	char* a;
+	if (!s->unicode)
+		n = lstrlenA((const char*) in) + 1;
+	else if (!(n = WideCharToMultiByte(CP_ACP, 0, (LPCWSTR) in, -1, NULL, 0, NULL, NULL)))
+		return NULL;
+	if (!(a = (char*) HeapAlloc(GetProcessHeap(), 0, n)))
+		return NULL;
+	if (!s->unicode)
+		lstrcpyA(a, (const char*) in);
+	else if (!WideCharToMultiByte(CP_ACP, 0, (LPCWSTR) in, -1, a, n, NULL, NULL))
+	{
+		HeapFree(GetProcessHeap(), 0, a);
+		return NULL;
+	}
+	return a;
+}
+
+/* the device's DeviceData key: FALSE when the device key does not open; *hr set when DeviceData cannot be made */
+static BOOL device_data(sti* s, const void* name, HKEY* k, HRESULT* hr)
+{
+	char *n, *path;
+	HKEY d;
+	LONG e;
+	*hr = S_OK;
+	*k = NULL;
+	if (!name || !(n = to_ansi_alloc(s, name)))
+		return FALSE;
+	path = (char*) HeapAlloc(GetProcessHeap(), 0, sizeof(CLASS_KEY) + lstrlenA(n) + sizeof("\\DeviceData"));
+	if (!path)
+	{
+		HeapFree(GetProcessHeap(), 0, n);
+		return FALSE;
+	}
+	lstrcpyA(path, CLASS_KEY);
+	lstrcatA(path, n);
+	HeapFree(GetProcessHeap(), 0, n);
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, path, 0, KEY_READ, &d))
+	{
+		HeapFree(GetProcessHeap(), 0, path);
+		return FALSE;
+	}
+	RegCloseKey(d);
+	lstrcatA(path, "\\DeviceData");
+	e = RegCreateKeyExA(HKEY_LOCAL_MACHINE, path, 0, NULL, 0, KEY_READ | KEY_WRITE, NULL, k, NULL);
+	HeapFree(GetProcessHeap(), 0, path);
+	if (e)
+	{
+		*k = NULL;
+		*hr = HRESULT_FROM_WIN32(e);
+	}
+	return TRUE;
+}
+
 static HRESULT WINAPI s_GetDeviceValue(sti* s, void* name, void* value, DWORD* type, BYTE* data, DWORD* cb)
 {
-	return STIERR_INVALID_DEVICE_NAME;
+	HKEY k;
+	HRESULT hr;
+	char* v = NULL;
+	LONG e;
+	if (!device_data(s, name, &k, &hr))
+		return STIERR_INVALID_DEVICE_NAME;
+	if (FAILED(hr))
+		return hr;
+	if (value && !(v = to_ansi_alloc(s, value)))
+	{
+		RegCloseKey(k);
+		return E_OUTOFMEMORY;
+	}
+	/* a buffer without a size: the registry's answer under wine (ERROR_INVALID_PARAMETER), not handed to 95 */
+	if (data && !cb)
+		e = ERROR_INVALID_PARAMETER;
+	else
+		e = RegQueryValueExA(k, v, NULL, type, data, cb);
+	RegCloseKey(k);
+	if (v)
+		HeapFree(GetProcessHeap(), 0, v);
+	return e ? HRESULT_FROM_WIN32(e) : S_OK;
 }
 
 static HRESULT WINAPI s_SetDeviceValue(sti* s, void* name, void* value, DWORD type, BYTE* data, DWORD cb)
 {
-	return s->unicode ? E_FAIL : STIERR_INVALID_PARAM;
+	HKEY k;
+	HRESULT hr;
+	char* v = NULL;
+	LONG e;
+	if (!s->unicode)
+		return STIERR_INVALID_PARAM;
+	if (!device_data(s, name, &k, &hr))
+		return E_FAIL;
+	if (FAILED(hr))
+		return hr;
+	if (value && !(v = to_ansi_alloc(s, value)))
+	{
+		RegCloseKey(k);
+		return E_OUTOFMEMORY;
+	}
+	e = RegSetValueExA(k, v, 0, type, data, cb);
+	RegCloseKey(k);
+	if (v)
+		HeapFree(GetProcessHeap(), 0, v);
+	return e ? HRESULT_FROM_WIN32(e) : S_OK;
 }
 
 /* a program started by the Still Image monitor for an event asks this; no device ever starts one here (98 SE:

@@ -1175,7 +1175,19 @@ so wine gives the same answers as 98 for everything but devices (below).
   Little CMS for matrix, gray and LUT transforms; 98 SE's module works with 8-bit precision inside (sRGB -> sRGB maps
   0x8000 to 0x8080 and 0x1234 to 0x1111) and differs from both by up to about 1/40 in dark colours, more for its
   quirks (98's device link maps black to 0x0B0B; its gamut answers flag primaries that are in gamut). CreateDeviceLinkProfile
-  makes a 'link' profile (desc, cprt, pseq, an A2B0 lut16 of 25 points) of the transform - 98's is of other grids.
+  (round 10) makes 98 SE's layout, measured byte for byte on 35 profile lists with 98 SE's MSCMS under wine (sizes,
+  tag table, header, desc, wtpt, pseq, padding and the A2B0 header equal; verify/k98icm.c [link] on 98 SE: 100856
+  bytes for sRGB + MNB22G18, the same on 95 now): header 'Win ' 2.0 class link, the first profile's colour space and
+  the last one's as PCS, the time, MSFT, the intent, D50, creator 'UJK '; desc ("DeviceLink profile", 114 bytes as
+  98's LCS profile), wtpt D50, cprt 56 bytes (KernelEx's own text; 98's names its colour module's makers), pseq (per
+  profile its header's manufacturer, model and attributes, technology 0, then its own dmnd and dmdd tags copied as
+  they are - the odd bytes in 98's pseq of MNB22G18 are that profile's own tag bytes, not uninitialised memory -, a
+  missing tag as a 90-byte 'desc' with only the ASCII count 1), A2B0 with an identity matrix: lut8 with 256-entry
+  tables, lut16 with 256/1024 entries for BEST_MODE; grid points 128 for one input channel, 32 for three (16 with
+  PROOF_MODE), 16 for four (8 with PROOF_MODE); other channel counts were not measured (5 points). The table entries
+  are KernelEx's: identity tables and its own module's colours (98 shapes its input tables; colour values stay
+  KernelEx's). The buffer is a locked moveable block (98's too); the last error is 0, or ERROR_TAG_NOT_FOUND (2012)
+  when the last profile has no dmdd tag (98's last description lookup).
 - Directories and the registry (98's layout, from its SHELL2.INF and measured): GetColorDirectoryA/W read
   Setup\ICMPath (95's GDI32 names that value too), else SYSTEM\COLOR; Get/SetStandardColorSpaceProfileA/W keep the
   path under ICM\RegisteredProfiles named by the id's four characters (sRGB without a value is the colour directory's
@@ -1235,14 +1247,18 @@ so wine gives the same answers as 98 for everything but devices (below).
   matrix destinations as 8-bit * 257, gray and CMYK-source results as 8-bit * 256 and other LUT results with more
   bits. The full chain (PCS precision, output tables, gamut answers) is not derived; KernelEx keeps its double
   precision module, so colours differ by up to a few 1/255 (more in dark colours and for 98's gamut quirks). 98 SE's
-  device link is desc, wtpt, cprt, pseq, A2B0 as lut8 with 32 grid points, its pseq holding uninitialised bytes;
-  KernelEx's keeps its own layout (lut16, 25 points).
+  device link is desc, wtpt, cprt, pseq, A2B0 as lut8 with 32 grid points; KernelEx makes that layout since round 10
+  (above; the pseq bytes are the source profile's own dmnd/dmdd tags).
 - 95 only: Windows 95's COLOR folder has no "sRGB Color Space Profile.icm" (only its ICM 1.0 monitor profiles):
   reading that standard path when the file is missing gives an sRGB profile of KernelEx's own (IEC 61966-2-1: the
   1024-point curve, the Bradford-adapted D50 primaries ICC publishes), so LCS_sRGB transforms work; nothing is written
   to the system. Windows 95's GDI (ICM 1.0) reads the monitor's ICMProfile as a string (its monitor INFs write
   REG_SZ), so a monitor list of one profile is written as REG_SZ on 95 and longer lists as 98's binary list; both are
-  read. To be measured on 98 SE: a real monitor's device instance id from EnumerateMonitors (98 SE under wine gives
+  read. Kept by the rule (native 95 programs keep 95's behaviour): the monitor's driver key is shared by every
+  program and 95's own GDI32 (GetICMProfile, ICM 1.0) reads ICMProfile there as a string, so a REG_BINARY value
+  would break native colour matching; k98icm's "value ICMProfile type 1 size 12" against 98's "type 3 size 13" is
+  this documented difference. EnumColorProfiles and Disassociate read both forms, so KernelEx programs get 98's
+  answers. To be measured on 98 SE: a real monitor's device instance id from EnumerateMonitors (98 SE under wine gives
   wine's), the monitor association values, CheckColors' gamut answers (98's module is not deterministic enough to
   copy: in gamut primaries are flagged), and what Windows 95's GDI32 does with a REG_BINARY ICMProfile.
 - ICM32 2.0's CM* entry points (15 that 95's ICM32 4.00.408 lacks): not needed and not added. On 98 SE only MSCMS
@@ -1438,7 +1454,16 @@ CreateDevice, E_INVALIDARG (ANSI, buffer untouched) or E_FAIL (Unicode, buffer N
 SetDeviceValue, STIERR_INVALID_DEVICE_NAME from GetDeviceValue, S_OK from RefreshDeviceBus; GetSTILaunchInformation
 is E_FAIL; the methods that need the Still Image monitor answer RPC_S_SERVER_UNAVAILABLE; a registered command line
 gets " /StiDevice:%1 /StiEvent:%2" appended; unregistering an unknown application and an outer unknown give S_OK and
-E_INVALIDARG; Picasa 3's setup plug-in imports it), SENSAPI, POWRPROF (APM standby; the power schemes are read as 98 SE reads them - see the limits below), IPHLPAPI (the TCP/IP tables
+E_INVALIDARG; device values as 98 SE's STI keeps them (round 10, 98 SE's STI.DLL called as a black box under wine
+reporting Windows 98, its registry calls watched, every case answered the same by KernelEx's): a device name is a key
+under `System\CurrentControlSet\Services\Class` (appended as given), GetDeviceValue/SetDeviceValue open it
+(STIERR_INVALID_DEVICE_NAME / E_FAIL when it does not open), create its `DeviceData` subkey and hand the value name
+(ANSI), type, data and size to RegQueryValueExA/RegSetValueExA, whose error is the answer (missing value
+ERROR_FILE_NOT_FOUND, short buffer ERROR_MORE_DATA with the size); the ANSI object's SetDeviceValue is E_INVALIDARG
+without touching the registry - the store KernelEx's MSCMS uses for STI device profile lists, so both agree. Not
+copied: 98's STI writes `Control\StillImage\Logging` and `Sti_Trace.log` in the Windows folder when an object is
+made (its own trace, no answer depends on it), and a data buffer without a size answers E_INVALIDARG without asking
+95's registry (wine's answer; 98 SE's is to be measured: k98auxp "values" lines); Picasa 3's setup plug-in imports it), SENSAPI, POWRPROF (APM standby; the power schemes are read as 98 SE reads them - see the limits below), IPHLPAPI (the TCP/IP tables
 from 95's MSTCP through WsControl, as 98's IPHLPAPI asks for them; DHCP data from the VxD's registry;
 GetAdapterIndex ERROR_NOT_SUPPORTED for every name as on 98 SE, GetRTTAndHopCount with ICMP echoes through 95's
 ICMP.DLL, the last error left alone for a NULL HopCount or MaxHops 0 and IP_REQ_TIMED_OUT for a host that does not
