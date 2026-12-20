@@ -32,6 +32,10 @@
  *          below 128); [msw] DT_END_ELLIPSIS with and without DT_MODIFYSTRING (single line, word break) in one-line
  *          rectangles 40 to 80 pixels wide, for strings with and without tabs (the System font's "and\tthe..."
  *          that fits exactly but is cut one character more with DT_MODIFYSTRING).
+ *  - (round 7, after all the lines above) [pe7] DT_PATH_ELLIPSIS with DT_END_ELLIPSIS or DT_WORD_ELLIPSIS (with and
+ *          without DT_MODIFYSTRING) on word-broken lines without a path separator: the [dt] values and a "pe7rows"
+ *          line with the drawn rows; [mc7] end ellipses with DT_MODIFYSTRING and an explicit count 1-3 units shorter
+ *          than the string, in one-line rectangles 36 to 76 pixels wide (where the "..." may end).
  *  The W strings are the A strings mapped with 98 SE's code page 1252 (80h = U+20AC, 8Eh = U+017D, 9Eh = U+017E;
  *  the other bytes used are ASCII or Latin-1), written out here so that every system gets the same W text.
  *  Run on stock 98 SE (the reference), on 95 with KernelEx (default mode) and with KernelEx off (95's own answers).
@@ -686,6 +690,47 @@ static void rows2_msw(int fi)
 			}
 }
 
+/* [pe7] (round 7) path ellipsis with an end or word ellipsis on word-broken lines without a separator (the drawn
+ * rows follow each [dt]-style line); [mc7] (round 7) DT_MODIFYSTRING end ellipses with an explicit count shorter than
+ * the string. Each line is flushed first: a fault in the system's DrawText costs only the rest of the log. */
+static void pe7_mc7(int fi)
+{
+	static const char* const ps[] = { "Hello world, this is a fairly long line of text for wrapping",
+		"Supercalifragilisticexpialidocious", "a verylongwordthatdoesnotfitinanarrowrectangle end",
+		"andxthere andxthere andxthere" };
+	static const UINT pf[] = { DT_PATH_ELLIPSIS | DT_END_ELLIPSIS | DT_WORDBREAK,
+		DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS | DT_WORDBREAK,
+		DT_PATH_ELLIPSIS | DT_END_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING,
+		DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING,
+		DT_PATH_ELLIPSIS | DT_END_ELLIPSIS | DT_WORDBREAK | DT_RIGHT };
+	static const RECT pr[] = { { 10, 10, 70, 40 }, { 10, 0, 74, 128 } };
+	static const char* const ms[] = { "andxthere", "and\tthere", "Supercalifragilistic", "Tab\there\tand\tthere" };
+	static const UINT mf[] = { DT_END_ELLIPSIS | DT_SINGLELINE, DT_END_ELLIPSIS | DT_SINGLELINE | DT_MODIFYSTRING,
+		DT_END_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING };
+	unsigned i, k, ri;
+	int w, c;
+	char tag[64];
+	for (i = 0; i < sizeof(ps) / sizeof(ps[0]); i++)
+		for (k = 0; k < sizeof(pf) / sizeof(pf[0]); k++)
+			for (ri = 0; ri < sizeof(pr) / sizeof(pr[0]); ri++) {
+				fflush(g);
+				sprintf(tag, "pe7 f%d p%u f%x r%u", fi, i, pf[k], ri);
+				one(tag, 0, ps[i], -1, &pr[ri], pf[k], NULL);
+				fprintf(g, "pe7rows f%d p%u f%x r%u:", fi, i, pf[k], ri);
+				dump_rows();
+			}
+	for (i = 0; i < sizeof(ms) / sizeof(ms[0]); i++)
+		for (c = 1; c <= 3; c++)
+			for (k = 0; k < sizeof(mf) / sizeof(mf[0]); k++)
+				for (w = 36; w <= 76; w += 2) {
+					RECT rc = { 10, 10, 10, 26 };
+					rc.right = 10 + w;
+					fflush(g);
+					sprintf(tag, "mc7 f%d m%u n-%d f%x w%d", fi, i, c, mf[k], w);
+					one(tag, 0, ms[i], (int) strlen(ms[i]) - c, &rc, mf[k], NULL);
+				}
+}
+
 static void setup_dc(void)
 {
 	dc = CreateCompatibleDC(NULL);
@@ -768,6 +813,15 @@ int main(int argc, char** argv)
 		g_quiet = 1;
 		f = setfont(fi);
 		rows2_msw(fi);
+		SelectObject(dc, GetStockObject(SYSTEM_FONT));
+		if (f)
+			DeleteObject(f);
+	}
+	for (fi = 0; fi < 4; fi++) {
+		HFONT f;
+		g_quiet = 1;
+		f = setfont(fi);
+		pe7_mc7(fi);
 		SelectObject(dc, GetStockObject(SYSTEM_FONT));
 		if (f)
 			DeleteObject(f);

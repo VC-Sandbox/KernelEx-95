@@ -3,10 +3,14 @@
  *  KernelEx-95's DrawText layout is built natively on the build host with a stand-in DC: every byte has the width
  *  a k98dtxt log measured for it ([wid] lines, GetTextExtentPoint32A of each byte; the font lines give height,
  *  ascent, external leading and tmAveCharWidth), extents are sums of those widths, and each ExtTextOut and prefix
- *  underline the layout makes is written out as text. For every [dt], [cnt], [ex], [cp] and [rows] case of the
- *  probe one line comes out in the probe's own format (return value, rectangle, uiLengthDrawn, DT_MODIFYSTRING
- *  buffer) with "SIG" and the drawn segments in place of the pixels, so the values can be held against a log line by
- *  line, and the drawn segments against the pixel hashes of a run whose layout is known (a 95 log of the same build).
+ *  underline the layout makes is written out as text. For every [dt], [cnt], [ex], [cp], [rows], [rows2] and [msw]
+ *  case of the probe one line comes out in the probe's own format (return value, rectangle, uiLengthDrawn,
+ *  DT_MODIFYSTRING buffer) with "SIG" and the drawn segments in place of the pixels, so the values can be held against
+ *  a log line by line, and the drawn segments against the pixel hashes of a run whose layout is known (a 95 log of
+ *  the same build). [rows]/[rows2] lines give the return value, DT_CALCRECT's answer and the segments, which can be
+ *  held against the log's drawn rows (line index = (row - rectangle top) / line height). Round 7's [pe7] and [mc7]
+ *  cases come out as [dt]-style lines too ([pe7]'s drawn rows are the log's "pe7rows" lines). tools/dtfuzz.c builds
+ *  on this file.
  *  Replaying 98 SE's log with 98 SE's widths checks the layout rules; replaying a 95 log with 95's widths shows
  *  where a difference comes only from the font files (MS Sans Serif's glyph 80h). Not covered: [map] (MM_LOENGLISH).
  *    gcc -O1 -Itools/dtreplay -Iapilibs/kexbases/k95 -o dtreplay tools/dtreplay.c ; ./dtreplay k98dtxt.log
@@ -147,6 +151,32 @@ int main(int argc, char** argv)
 			sl = 0; sig[0] = 0; r = kDrawTextA(100 + cur, ab, -1, &rc, ff[k]); printf("rows f%d s%d f%x = %d SIG %s", fi, ss[i], ff[k], r, sig);
 			rc = rin; sl = 0; r2 = kDrawTextA(100 + cur, ab, -1, &rc, ff[k] | DT_CALCRECT);
 			printf(" calc %d rc %d,%d,%d,%d\n", r2, rc.left, rc.top, rc.right, rc.bottom); } }
+		{ static const int ss[] = { 15, 2, 17, 22, 9, 8 }; static const UINT ff[] = { DT_WORDBREAK, DT_WORDBREAK | DT_RIGHT, DT_WORDBREAK | DT_CENTER };
+		static const RECT rr[] = { { 10, 0, 70, 128 }, { 10, 10, 70, 40 }, { 10, 0, 74, 128 }, { 10, -80, 74, 128 } };
+		static const char* const ms[] = { "Tab\there\tand\tthere", "and\tthere", "andxthere", "Supercalifragilistic" };
+		static const UINT mf[] = { DT_END_ELLIPSIS | DT_SINGLELINE, DT_END_ELLIPSIS | DT_SINGLELINE | DT_MODIFYSTRING,
+			DT_END_ELLIPSIS | DT_WORDBREAK, DT_END_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING };
+		int w;
+		for (i = 0; i < 6; i++) for (k = 0; k < 3; k++) for (ri = 0; ri < 4; ri++) { RECT rc = rr[ri]; char ab[128]; int r, r2; strcpy(ab, strs[ss[i]]);
+			sl = 0; sig[0] = 0; r = kDrawTextA(100 + cur, ab, -1, &rc, ff[k]); printf("rows2 f%d s%d f%x r%c = %d SIG %s", fi, ss[i], ff[k], 'A' + ri, r, sig);
+			rc = rr[ri]; sl = 0; r2 = kDrawTextA(100 + cur, ab, -1, &rc, ff[k] | DT_CALCRECT);
+			printf(" calc %d rc %d,%d,%d,%d\n", r2, rc.left, rc.top, rc.right, rc.bottom); }
+		for (i = 0; i < 4; i++) for (k = 0; k < 4; k++) for (w = 40; w <= 80; w++) { RECT rc = { 10, 10, 10, 26 }; rc.right = 10 + w;
+			sprintf(tag, "msw f%d m%d f%x w%d", fi, i, mf[k], w); one(tag, 0, ms[i], -1, &rc, mf[k], NULL); } }
+		{ static const char* const ps[] = { "Hello world, this is a fairly long line of text for wrapping", "Supercalifragilisticexpialidocious",
+			"a verylongwordthatdoesnotfitinanarrowrectangle end", "andxthere andxthere andxthere" };
+		static const UINT pf[] = { DT_PATH_ELLIPSIS | DT_END_ELLIPSIS | DT_WORDBREAK, DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS | DT_WORDBREAK,
+			DT_PATH_ELLIPSIS | DT_END_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING, DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING,
+			DT_PATH_ELLIPSIS | DT_END_ELLIPSIS | DT_WORDBREAK | DT_RIGHT };
+		static const RECT pr[] = { { 10, 10, 70, 40 }, { 10, 0, 74, 128 } };
+		static const char* const ms[] = { "andxthere", "and\tthere", "Supercalifragilistic", "Tab\there\tand\tthere" };
+		static const UINT mf[] = { DT_END_ELLIPSIS | DT_SINGLELINE, DT_END_ELLIPSIS | DT_SINGLELINE | DT_MODIFYSTRING,
+			DT_END_ELLIPSIS | DT_WORDBREAK | DT_MODIFYSTRING };
+		int w, c;
+		for (i = 0; i < 4; i++) for (k = 0; k < 5; k++) for (ri = 0; ri < 2; ri++) {
+			sprintf(tag, "pe7 f%d p%d f%x r%d", fi, i, pf[k], ri); one(tag, 0, ps[i], -1, &pr[ri], pf[k], NULL); }
+		for (i = 0; i < 4; i++) for (c = 1; c <= 3; c++) for (k = 0; k < 3; k++) for (w = 36; w <= 76; w += 2) { RECT rc = { 10, 10, 10, 26 };
+			rc.right = 10 + w; sprintf(tag, "mc7 f%d m%d n-%d f%x w%d", fi, i, c, mf[k], w); one(tag, 0, ms[i], (int) strlen(ms[i]) - c, &rc, mf[k], NULL); } }
 	}
 	return 0;
 }

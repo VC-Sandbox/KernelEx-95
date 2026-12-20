@@ -33,6 +33,9 @@
  *    what a left-aligned one does; DT_RIGHT keeps a tab that is the first unit not fitting for the next line;
  *  - DT_EXPANDTABS counts in USER's system font character width when the stock system font is selected;
  *  - the prefix underline after a "..." put in front of a path moves with the text.
+ *  Parity round 7 (log s98g, [rows2] and [msw]): DT_RIGHT keeps a space that does not fit, and the space after a
+ *  word wider than the rectangle, for the next line; with DT_MODIFYSTRING an end ellipsis does not reach past the
+ *  end of the text (it cuts one unit more where "..." would end beyond it, also when that fits exactly).
  *  The file is included by k95_drawtext.c and by the Wine test harness tools/dtexttest.c; it uses no KernelEx
  *  function and stays C and C++.
  */
@@ -226,8 +229,14 @@ static int dte_brk(WCHAR ch, int format)
  * the line as Wine does, but consumes what a left-aligned line consumes (the break unit and one more space or tab
  * after it: Arial "   spaces   around   " in 60 pixels centres " around   "); DT_RIGHT keeps a tab that is itself
  * the first unit that does not fit for the next line (Arial and System "Tab\there\tand\tthere" in 60 pixels: the
- * second line is "\tand", the third "there"); a space there is consumed as before. A tab that is the only unit
- * of the line is consumed: the line must take at least one unit ("\tx" in 0 pixels would loop for ever). */
+ * second line is "\tand", the third "there"). A tab that is the only unit of the line is consumed: the line must
+ * take at least one unit ("\tx" in 0 pixels would loop for ever).
+ * Parity round 7 (k98dtxt [rows2], s98g): the same holds for a space - DT_RIGHT consumes a break unit only when it
+ * fits, and never the space after a word wider than the rectangle. The kept space starts the next line, which
+ * becomes an empty line when the following word does not fit after it: Courier New "...text for wrapping" in 64
+ * pixels draws "text for", an empty line and "wrapping" (98: 9 lines, left-aligned 8), and the path
+ * "C:\Program Files\Some Folder\Sub\file name.txt" in 60 pixels has an empty line after each word wider than
+ * the rectangle (Arial and System 6 lines, the last " name.txt" fits; Courier New 7). */
 static void dte_word_break(dte_ctx* c, WCHAR* str, int* len, int format, int fit, int* used, SIZE* size)
 {
 	WCHAR* p = str + fit;           /* the first unit that does not fit */
@@ -253,7 +262,7 @@ static void dte_word_break(dte_ctx* c, WCHAR* str, int* len, int format, int fit
 		if (!(format & (DT_RIGHT | DT_CENTER)) || !DTE_BRK(*p))
 			p++;
 		next_space = (p - str) < *len && DTE_BRK(*p);
-		if ((format & DT_RIGHT) && p == str + fit && p > str && *p == DTE_TAB)
+		if ((format & DT_RIGHT) && p == str + fit && p > str)
 			next_space = 0;
 		*len = (int) (p - str);
 		*used = *len;
@@ -275,7 +284,7 @@ static void dte_word_break(dte_ctx* c, WCHAR* str, int* len, int format, int fit
 		while (p - str < *len && !DTE_BRK(*p))
 			p++;
 		*used = (int) (p - str);
-		if (p - str < *len)
+		if (p - str < *len && !(format & DT_RIGHT))
 			(*used)++;
 		*len = (int) (p - str);
 	}
@@ -406,7 +415,7 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int off, int* co
 	mod->end_at = mod->path_from = mod->path_to = mod->drawn_end = -1;
 	while (*count)
 	{
-		int seg_i, seg_count, seg_j, j_in_seg, max_seg_width, num_fit, word_broken, line_fits, ellipsified;
+		int seg_i, seg_count, seg_j, j_in_seg, max_seg_width, num_fit, word_broken, line_fits, ellipsified, wb_end;
 		/* leading tabs; with DT_WORDBREAK a tab that would pass the right edge ends the line (98 SE: the tab is
 		 * consumed and not part of the line's width) */
 		if (str[i] == DTE_TAB && (format & DT_EXPANDTABS))
@@ -482,6 +491,7 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int off, int* co
 		max_seg_width = width - plen;
 		dte_fit(c, dest + seg_j, j_in_seg, max_seg_width, &num_fit, &size);
 		word_broken = 0;
+		wb_end = seg_i;
 		line_fits = num_fit >= j_in_seg;
 		if (!line_fits && (format & DT_WORDBREAK) && seg_j > 0)
 		{
@@ -504,6 +514,9 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int off, int* co
 			const WCHAR* s;
 			int used;
 			dte_word_break(c, dest + seg_j, &j_in_seg, format, num_fit, &used, &size);
+			/* the source offset after the broken line, taken before a path ellipsis changes dest (a "..." put in
+			 * front of a line without a separator has no smap entries) */
+			wb_end = j_in_seg ? smap[seg_j + j_in_seg - 1] - off + 1 : seg_i;
 			line_fits = size.cx <= max_seg_width;
 			dte_skip(count, &s, seg_count, str + seg_i, i - seg_i, used, !(format & DT_NOPREFIX));
 			i = (int) (s - str);
@@ -539,8 +552,16 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int off, int* co
 			{
 				/* 98 SE puts the ellipsis into the source text: units of the source (a prefix counts as one) go
 				 * from the end, at least one stays, until the line with "..." after them fits */
-				int src_end = word_broken ? (j_in_seg ? smap[seg_j + j_in_seg - 1] - off + 1 : seg_i) : i;
+				int src_end = word_broken ? wb_end : i;
 				int k = src_end - seg_i, po;
+				/* 98 SE: with DT_MODIFYSTRING the "..." does not reach past the end of the text (System font
+				 * "andxthere" in 64 pixels: "andxthe..." fits exactly but 98 writes and draws "andxth...") */
+				if ((format & DT_MODIFYSTRING) && k > 1 && seg_i + k + 3 > i + *count)
+				{
+					k = i + *count - seg_i - 3;
+					if (k < 1)
+						k = 1;
+				}
 				for (;;)
 				{
 					j_in_seg = dte_prefix_line(str + seg_i, k, off + seg_i, dest + seg_j, smap + seg_j, maxl - seg_j,
