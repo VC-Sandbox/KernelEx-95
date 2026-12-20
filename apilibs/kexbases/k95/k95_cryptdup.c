@@ -29,8 +29,10 @@
  *  (verify/k98cdup.c, parity run 1): CryptDuplicateKey on an RC4 key derived from an MD5 hash succeeds and the copy
  *  decrypts what the original encrypts. Keys from CryptGenKey and CryptGetUserKey (parity round 5, 98 SE duplicates
  *  them all - verify/k98cdup.c [genkey]/[userkey], s98r3): a CryptGetUserKey pair is copied by asking for it again,
- *  a CryptGenKey session key by a SIMPLEBLOB export/import through its container's key exchange pair (dup_generated);
- *  one that is not exportable or lives in a CRYPT_VERIFYCONTEXT handle (no exchange pair), keys whose record broke
+ *  a CryptGenKey session key is made by KernelEx from its own material as a derived key (gen_own, parity round 8)
+ *  and copied as one; a session key the provider had to make itself (gen_own's check failed, other flags, longer
+ *  than 160 bits) by a SIMPLEBLOB export/import through its container's key exchange pair (dup_generated); such a
+ *  key that is not exportable or lives in a CRYPT_VERIFYCONTEXT handle (no exchange pair), keys whose record broke
  *  (more than K95_HLOG_MAX bytes, a key parameter not listed in key_param_size, the hash's record broken) and keys
  *  of a provider without CPDuplicateKey still fail with ERROR_CALL_NOT_IMPLEMENTED. Argument errors for keys as 98 SE
  *  (parity run s98r2): reserved pointer and key handle 0 ERROR_INVALID_PARAMETER, flags NTE_BAD_FLAGS, a NULL
@@ -871,13 +873,6 @@ static void key_made(BOOL r, HCRYPTPROV prov, int kind, ALG_ID alg, DWORD flags,
 	}
 }
 
-K95API("ADVAPI32", BOOL, CryptGenKey, 16, (HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey))
-{
-	BOOL r = CryptGenKey(hProv, Algid, dwFlags, phKey);
-	key_made(r, hProv, KEY_GENERATED, Algid, dwFlags, phKey);
-	return r;
-}
-
 K95API("ADVAPI32", BOOL, CryptGetUserKey, 12, (HCRYPTPROV hProv, DWORD dwKeySpec, HCRYPTKEY* phUserKey))
 {
 	BOOL r = CryptGetUserKey(hProv, dwKeySpec, phUserKey);
@@ -966,6 +961,134 @@ K95API("ADVAPI32", BOOL, CryptDestroyKey, 4, (HCRYPTKEY hKey))
 		LeaveCriticalSection(&p->cs);
 		SetLastError(e);
 	}
+	return r;
+}
+
+/* do two keys answer CryptGetKeyParam alike for every parameter a caller can read (the answer, its error, the length
+ * and the bytes; the salt's bytes only by length when anysalt: both random then)? */
+static BOOL same_key_params(HCRYPTKEY a, HCRYPTKEY b, BOOL anysalt)
+{
+	static const DWORD params[] = { KP_ALGID, KP_BLOCKLEN, KP_KEYLEN, KP_SALT, KP_PERMISSIONS, KP_IV, KP_PADDING,
+		KP_MODE, KP_MODE_BITS, KP_EFFECTIVE_KEYLEN };
+	BYTE va[256], vb[256];
+	int i;
+	for (i = 0 ; i < (int) (sizeof(params) / sizeof(params[0])) ; i++)
+	{
+		DWORD na = sizeof(va), nb = sizeof(vb), ea, eb;
+		BOOL ra, rb;
+		memset(va, 0, sizeof(va));
+		memset(vb, 0, sizeof(vb));
+		SetLastError(0);
+		ra = CryptGetKeyParam(a, params[i], va, &na, 0);
+		ea = GetLastError();
+		SetLastError(0);
+		rb = CryptGetKeyParam(b, params[i], vb, &nb, 0);
+		eb = GetLastError();
+		if (ra != rb || (!ra && ea != eb))
+			return FALSE;
+		if (ra && (na != nb || na > sizeof(va) || (!(anysalt && params[i] == KP_SALT) && memcmp(va, vb, na))))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* does the provider give such a key a random salt without CRYPT_CREATE_SALT? (Wine's base provider does for RC2;
+ * Microsoft documents a zero salt then) - only when the reference key's salt is not all zero and a second key made
+ * alike has another one; then the own key gets a random salt too, else the salts must be equal */
+static BOOL random_salt(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY ref)
+{
+	BYTE a[256], b[256];
+	DWORD na = sizeof(a), nb = sizeof(b), i;
+	HCRYPTKEY ref2;
+	BOOL zero = TRUE, r = FALSE;
+	if (!CryptGetKeyParam(ref, KP_SALT, a, &na, 0) || !na || na > sizeof(a))
+		return FALSE;
+	for (i = 0 ; i < na ; i++)
+		if (a[i])
+			zero = FALSE;
+	if (zero || !CryptGenKey(hProv, Algid, dwFlags, &ref2))
+		return FALSE;
+	r = CryptGetKeyParam(ref2, KP_SALT, b, &nb, 0) && nb == na && memcmp(a, b, na);
+	CryptDestroyKey(ref2);
+	return r;
+}
+
+/* parity round 8 (user decision 2026-12-19): 98 SE duplicates every CryptGenKey session key (verify/k98cdup.c
+ * [genkey], s98r6: a random RC4 key and an exportable RC2 key in a CRYPT_VERIFYCONTEXT handle, the copy decrypts
+ * right). 95's providers cannot copy such a key from outside, so for the programs KernelEx runs the key is made from
+ * material KernelEx keeps: 32 bytes from the provider's CryptGenRandom, hashed with SHA-1 and turned into the key by
+ * the provider's CryptDeriveKey with the caller's algorithm, length and flags (CRYPT_EXPORTABLE as asked - never
+ * added; CRYPT_CREATE_SALT - or a provider whose keys get random salts anyway, seen as two reference keys with
+ * different non-zero salts - as a random salt of the provider's length set with KP_SALT). The key is then a derived
+ * key with a record (the hash's and the salt), which CryptDuplicateKey copies by deriving again - the way 95's
+ * providers already copy derived keys (k98cdup "base: CryptDuplicateKey(RC4)" on u95h, MD5 to RC4 in a
+ * CRYPT_VERIFYCONTEXT handle of the base and the enhanced provider). Proof that nothing a caller sees changes: the
+ * provider makes a key with the caller's own arguments first (the reference, destroyed again), and the own key is
+ * used only if CryptGetKeyParam answers alike for both for every KP_ parameter (algorithm, block and key length,
+ * salt - its length when random -, permissions with CRYPT_EXPORT, IV, padding, mode, mode bits, effective key
+ * length); otherwise, and for keys longer than SHA-1's 160 bits (Triple DES: the hash would hold less randomness
+ * than the key), other flags (CRYPT_USER_PROTECTED, ...), key pairs or any failure, the provider's own CryptGenKey
+ * makes the key as before (copied through dup_generated when it can be) */
+static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey)
+{
+	HCRYPTKEY ref, k = 0;
+	HCRYPTHASH h;
+	BYTE mat[32], salt[256];
+	DWORD bits = 0, n = sizeof(bits), saltn = 0;
+	BOOL ok = FALSE, rnd = (dwFlags & CRYPT_CREATE_SALT) != 0;
+	if (!phKey || IsBadWritePtr(phKey, sizeof(*phKey)) || GET_ALG_CLASS(Algid) != ALG_CLASS_DATA_ENCRYPT ||
+			(dwFlags & 0xffff & ~(CRYPT_EXPORTABLE | CRYPT_CREATE_SALT | CRYPT_NO_SALT)) || !k95_get_proc())
+		return FALSE;
+	if (!CryptGenKey(hProv, Algid, dwFlags, &ref))
+		return FALSE;
+	if (!rnd)
+		rnd = random_salt(hProv, Algid, dwFlags, ref);
+	if (CryptGetKeyParam(ref, KP_KEYLEN, (BYTE*) &bits, &n, 0) && n == sizeof(bits) && bits && bits <= 160 &&
+			CryptGenRandom(hProv, sizeof(mat), mat))
+	{
+		if (k95_CryptCreateHash(hProv, CALG_SHA1, 0, 0, &h))
+		{
+			ok = k95_CryptHashData(h, mat, sizeof(mat), 0) &&
+					k95_CryptDeriveKey(hProv, Algid, h, dwFlags & ~CRYPT_CREATE_SALT, &k);
+			k95_CryptDestroyHash(h);
+		}
+		/* CRYPT_CREATE_SALT (or a provider that makes random salts): a random salt as long as the reference key's
+		 * (the copy gets it through the record) */
+		if (ok && rnd && CryptGetKeyParam(ref, KP_SALT, NULL, &saltn, 0) && saltn)
+			ok = saltn <= sizeof(salt) && CryptGenRandom(hProv, saltn, salt) && k95_CryptSetKeyParam(k, KP_SALT, salt, 0);
+		if (ok)
+		{
+			k95_proc* p = k95_get_proc();
+			k95_klog* l;
+			EnterCriticalSection(&p->cs);
+			l = kfind(p, k);
+			ok = l && !l->broken && l->kind == KEY_DERIVED;      /* a key that cannot be copied: the provider's */
+			LeaveCriticalSection(&p->cs);
+		}
+		ok = ok && same_key_params(ref, k, rnd);
+		if (!ok && k)
+			k95_CryptDestroyKey(k);
+		memset(mat, 0, sizeof(mat));
+		memset(salt, 0, sizeof(salt));
+	}
+	CryptDestroyKey(ref);
+	if (ok)
+		*phKey = k;
+	return ok;
+}
+
+K95API("ADVAPI32", BOOL, CryptGenKey, 16, (HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey))
+{
+	DWORD e0 = GetLastError();
+	BOOL r;
+	if (gen_own(hProv, Algid, dwFlags, phKey))
+	{
+		SetLastError(e0);
+		return TRUE;
+	}
+	SetLastError(e0);
+	r = CryptGenKey(hProv, Algid, dwFlags, phKey);
+	key_made(r, hProv, KEY_GENERATED, Algid, dwFlags, phKey);
 	return r;
 }
 

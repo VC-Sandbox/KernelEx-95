@@ -12,7 +12,9 @@
  *  from CryptGenKey) and [userkey] (a key container "k98cdup probe" made with CRYPT_NEWKEYSET, its key exchange
  *  pair from CryptGetUserKey, an RC4 key made in it and one imported with the pair; the container is deleted
  *  again): duplicate, whether the copy decrypts, argument errors and which check comes first when several are
- *  wrong. These lines come after the earlier ones, so older logs still diff line by line.
+ *  wrong. These lines come after the earlier ones, so older logs still diff line by line. Parity round 8: [genprop]
+ *  lines (after all of those, before "done"): the KP_ parameters of CryptGenKey session keys and their copies for
+ *  RC4/RC2/DES/3DES and several flags, and in a second container whether they export as a SIMPLEBLOB.
  *    k98cdup          (log k98cdup.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98cdup.exe k98cdup.c
  */
@@ -428,6 +430,114 @@ static void prov(const char* name, const char* tag)
 	userkey(name, tag);
 }
 
+/* parity round 8: what a caller sees of CryptGenKey session keys and of their copies (KernelEx-95 now makes them from
+ * material of its own): every KP_ parameter (the salt as its length and whether it is all zero, the copy's salt
+ * compared with the original's), for several algorithms and flags; in a container with a key exchange pair also
+ * whether the key can be exported as a SIMPLEBLOB (CRYPT_EXPORTABLE kept as asked) */
+static void kprops(HCRYPTKEY k, const char* tag, const char* what)
+{
+	static const DWORD params[] = { KP_ALGID, KP_BLOCKLEN, KP_KEYLEN, KP_PERMISSIONS, KP_IV, KP_PADDING, KP_MODE,
+		KP_MODE_BITS, KP_EFFECTIVE_KEYLEN, KP_SALT };
+	BYTE v[256];
+	DWORD i, j, n;
+	BOOL r, zero;
+	fprintf(g, "%s %s:", tag, what);
+	for (i = 0 ; i < sizeof(params) / sizeof(params[0]) ; i++)
+	{
+		n = sizeof(v);
+		memset(v, 0, sizeof(v));
+		SetLastError(0x12345678);
+		r = CryptGetKeyParam(k, params[i], v, &n, 0);
+		if (!r)
+			fprintf(g, " %lu:e%08lx", params[i], GetLastError());
+		else if (params[i] == KP_SALT || params[i] == KP_IV)
+		{
+			for (zero = TRUE, j = 0 ; j < n && j < sizeof(v) ; j++)
+				if (v[j])
+					zero = FALSE;
+			fprintf(g, " %lu:n%lu%s", params[i], n, zero ? "z" : "x");
+		}
+		else
+			fprintf(g, " %lu:%08lx", params[i], n >= 4 ? *(DWORD*) v : 0);
+	}
+	fprintf(g, "\n");
+}
+
+static void genprop1(HCRYPTPROV p, HCRYPTKEY x, const char* tag, ALG_ID alg, DWORD flags)
+{
+	HCRYPTKEY k, d;
+	char what[64];
+	BYTE s1[256], s2[256], blob[512];
+	DWORD n1 = sizeof(s1), n2 = sizeof(s2), n = sizeof(blob);
+	BOOL r;
+	sprintf(what, "[genprop] %04x flags %08lx", (unsigned) alg, flags);
+	SetLastError(0x12345678);
+	if (!CryptGenKey(p, alg, flags, &k))
+	{
+		fprintf(g, "%s %s: CryptGenKey failed %08lx\n", tag, what, GetLastError());
+		return;
+	}
+	kprops(k, tag, what);
+	if (x)
+	{
+		SetLastError(0x12345678);
+		r = CryptExportKey(k, x, SIMPLEBLOB, 0, blob, &n);
+		fprintf(g, "%s %s: SIMPLEBLOB export -> %d error %08lx\n", tag, what, r, r ? 0 : GetLastError());
+	}
+	d = 0;
+	SetLastError(0x12345678);
+	r = dupk ? dupk(k, NULL, 0, &d) : FALSE;
+	fprintf(g, "%s %s: CryptDuplicateKey -> %d error %08lx\n", tag, what, r, r ? 0 : GetLastError());
+	if (r)
+	{
+		strcat(what, " copy");
+		kprops(d, tag, what);
+		r = CryptGetKeyParam(k, KP_SALT, s1, &n1, 0) && CryptGetKeyParam(d, KP_SALT, s2, &n2, 0);
+		fprintf(g, "%s %s: salt %s\n", tag, what, !r ? "not read" : n1 == n2 && !memcmp(s1, s2, n1) ? "= original" :
+			"DIFFERS");
+		CryptDestroyKey(d);
+	}
+	CryptDestroyKey(k);
+}
+
+static void genprops(const char* name, const char* tag)
+{
+	static const ALG_ID algs[] = { CALG_RC4, CALG_RC2, CALG_DES, CALG_3DES_112, CALG_3DES };
+	static const DWORD flags[] = { 0, CRYPT_EXPORTABLE, CRYPT_CREATE_SALT, CRYPT_NO_SALT,
+		CRYPT_EXPORTABLE | CRYPT_CREATE_SALT, 0x00380000, 0x00800000 | CRYPT_EXPORTABLE };
+	static const char cont[] = "k98cdup probe 2";
+	HCRYPTPROV p;
+	HCRYPTKEY x;
+	int i, j;
+	if (!CryptAcquireContextA(&p, NULL, name, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
+	{
+		fprintf(g, "%s [genprop]: CryptAcquireContext failed %08lx\n", tag, GetLastError());
+		return;
+	}
+	for (i = 0 ; i < (int) (sizeof(algs) / sizeof(algs[0])) ; i++)
+		for (j = 0 ; j < (int) (sizeof(flags) / sizeof(flags[0])) ; j++)
+			genprop1(p, 0, tag, algs[i], flags[j]);
+	CryptReleaseContext(p, 0);
+	CryptAcquireContextA(&p, cont, name, PROV_RSA_FULL, CRYPT_DELETEKEYSET);
+	if (!CryptAcquireContextA(&p, cont, name, PROV_RSA_FULL, CRYPT_NEWKEYSET))
+	{
+		fprintf(g, "%s [genprop container]: CryptAcquireContext(NEWKEYSET) failed %08lx\n", tag, GetLastError());
+		return;
+	}
+	if (!CryptGenKey(p, AT_KEYEXCHANGE, 0, &x))
+		fprintf(g, "%s [genprop container]: CryptGenKey(AT_KEYEXCHANGE) failed %08lx\n", tag, GetLastError());
+	else
+	{
+		for (i = 0 ; i < 2 ; i++)
+			for (j = 0 ; j < 2 ; j++)
+				genprop1(p, x, tag, algs[i], flags[j]);
+		CryptDestroyKey(x);
+	}
+	CryptReleaseContext(p, 0);
+	fprintf(g, "%s [genprop container]: deleted -> %d\n", tag,
+		CryptAcquireContextA(&p, cont, name, PROV_RSA_FULL, CRYPT_DELETEKEYSET));
+}
+
 int main(void)
 {
 	char path[MAX_PATH], *s;
@@ -447,6 +557,8 @@ int main(void)
 	{
 		prov(MS_DEF_PROV_A, "base");
 		prov(MS_ENHANCED_PROV_A, "enhanced");
+		genprops(MS_DEF_PROV_A, "base");
+		genprops(MS_ENHANCED_PROV_A, "enhanced");
 	}
 	fprintf(g, "done\n");
 	fclose(g);

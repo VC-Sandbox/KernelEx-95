@@ -239,10 +239,25 @@ CryptGenKey/CryptGetUserKey (parity round 5, measured on 98 SE: `verify/k98cdup.
 duplicates them all. On 95 a key pair from CryptGetUserKey is duplicated by asking for the same pair again (98: "public
 key of the copy = original"), and a session key from CryptGenKey by exporting it as a SIMPLEBLOB with its container's
 key exchange pair and importing it again with that pair (salt as at CryptGenKey, CRYPT_EXPORTABLE/CRYPT_NO_SALT as
-given there, then the recorded parameters and data replayed) - the 98 "[userkey] RC4 in the container" case. Still
-ERROR_CALL_NOT_IMPLEMENTED: a CryptGenKey key that is not exportable or lives in a CRYPT_VERIFYCONTEXT handle (no
-exchange pair: 98's "[genkey] RC4" and "[genkey] RC2 exportable" - copying those on 95 needs CryptGenKey itself to
-make keys KernelEx can rebuild, which is not done: an exponent-one exchange key imported into a CRYPT_VERIFYCONTEXT handle is not measured on 95's providers), a key whose record broke and a provider without
+given there, then the recorded parameters and data replayed) - the 98 "[userkey] RC4 in the container" case.
+Parity round 8 (user decision 2026-12-19: match 98 for 98's "[genkey] RC4" - not exportable - and "[genkey] RC2
+exportable", both in a CRYPT_VERIFYCONTEXT handle): for the programs KernelEx runs, CryptGenKey makes a session key
+(flags CRYPT_EXPORTABLE, CRYPT_CREATE_SALT, CRYPT_NO_SALT and a key length only) from material KernelEx keeps: 32
+bytes from the provider's CryptGenRandom, hashed with SHA-1, made into the key by the provider's CryptDeriveKey with
+the caller's algorithm, length and flags (CRYPT_EXPORTABLE exactly as asked; a random salt of the provider's length
+through KP_SALT for CRYPT_CREATE_SALT, or when the provider's own keys get random salts - two reference keys with
+different non-zero salts). It is then a derived key with a record, which CryptDuplicateKey copies by deriving again,
+as 95's providers already do for derived keys (u95h "base: CryptDuplicateKey(RC4)", base and enhanced, in a
+CRYPT_VERIFYCONTEXT handle). The provider first makes a reference key with the caller's arguments; KernelEx's key is
+used only when CryptGetKeyParam answers alike for both for every KP_ parameter (algorithm, block length, key length,
+salt - its length when random -, permissions including CRYPT_EXPORT, IV, padding, mode, mode bits, effective key
+length), else the provider's CryptGenKey makes the key as before. Not made this way: keys longer than 160 bits
+(Triple DES with three keys: the SHA-1 value would hold less randomness than the key), other flags
+(CRYPT_USER_PROTECTED, ...), key pairs. Under Wine (`tools/cduptest.c`) every [genkey] line equals 98 SE's log, and
+the new [genprop] lines of `verify/k98cdup.c` (every KP_ parameter of CryptGenKey keys of RC4, RC2, DES, 3DES-112 and
+3DES for seven flag sets, their copies, SIMPLEBLOB export in a container) equal Wine's own CryptGenKey for every key;
+only 3DES (192 bits) is not copied. Still ERROR_CALL_NOT_IMPLEMENTED: a key the provider made itself (above) that is
+not exportable or lives in a CRYPT_VERIFYCONTEXT handle, a key whose record broke and a provider without
 CPDuplicateKey. A key pair is not copied either when its container has a new pair of that kind since (the pair asked
 for again then has another public key). A CryptGenKey key without CRYPT_EXPORTABLE and a CryptGetUserKey pair keep no
 data in their records (nothing a copy would need). Argument errors for keys as 98 SE: reserved pointer and key handle 0 ERROR_INVALID_PARAMETER before the
