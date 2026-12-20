@@ -1110,6 +1110,12 @@ sets it again at the next thread switch). A virtual machine cannot show it: QEMU
 on an APM suspend, and clearing CR4 through QEMU's debugger stub under KVM does not reach the virtual CPU (the VxD
 counted no repair).
 
+Fixed after pre-release 1: on the path for a thread switched to without a save area, the hook called a C helper
+(note_noarea) while EDX held the saved CR0, and wrote EDX back to CR0 when CR0.TS had been set. The helper may change
+EDX, so CR0 could become 8 (protected mode and paging off): seen on 95 under KVM as an emulation failure right after
+a restart that started about 50 programs at once (RunOnce). EDX is now saved around the call. ksse and that restart
+pass with the fixed VxD.
+
 Install: copy SSE95.VXD to `C:\WINDOWS\KERNELEX` and import `sse95/sse95.reg` (StaticVxD key), then restart;
 deleting the key turns it off.
 
