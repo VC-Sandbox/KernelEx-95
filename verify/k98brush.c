@@ -2056,6 +2056,80 @@ static void sec_getobj(void)
 	}
 }
 
+/* [wmfhdr] (added in round 7) the WMF dibpattern record of a FillRect field by field: [mfbrush]/[emf] show equal
+ * EMF bits but different WMF record sums for 64x64 DIB section brushes (the WMF sum covers the header, the colour
+ * table and the bits) - which part differs? Logs the record's style/usage, every BITMAPINFOHEADER field, then the
+ * sums of the colour table and of the bits separately */
+static void sec_wmfhdr(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 32, 64, 64, "dibsec32 64" }, { K_DIBSEC, 24, 64, 64, "dibsec24 64" },
+		{ K_DIBSEC, 8, 64, 64, "dibsec8 64" }, { K_DIBSEC, 32, 127, 127, "dibsec32 127" },
+		{ K_DDB, 32, 64, 64, "ddb64" }, { K_DDB, 32, 8, 8, "ddb8x8" }, { K_PACKED, 8, 128, 96, "packed8" },
+		{ K_PACKED, 32, 64, 64, "packed32 64" }, { K_MONO, 1, 16, 16, "mono16" } };
+	unsigned k;
+	LOG("[wmfhdr] WMF dibpattern record fields of a FillRect (added in round 7)\n");
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+	{
+		pbrush b;
+		HDC m;
+		HMETAFILE hw;
+		RECT rc = { 0, 0, 40, 30 };
+		UINT n, off;
+		BYTE* p;
+		int found = 0;
+		make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+		if (!b.br)
+		{
+			LOG("  %-13s no brush (err %lu)\n", br[k].name, b.err);
+			free_brush(&b);
+			continue;
+		}
+		if ((m = CreateMetaFileA(NULL)) == NULL)
+		{
+			LOG("  %-13s CreateMetaFile failed (%lu)\n", br[k].name, GetLastError());
+			free_brush(&b);
+			continue;
+		}
+		FillRect(m, &rc, b.br);
+		hw = CloseMetaFile(m);
+		n = hw ? GetMetaFileBitsEx(hw, 0, NULL) : 0;
+		p = n ? (BYTE*) malloc(n) : NULL;
+		if (p && GetMetaFileBitsEx(hw, n, p))
+			for (off = ((METAHEADER*) p)->mtHeaderSize * 2 ; off + 6 <= n ; )
+			{
+				DWORD sz = *(DWORD*) (p + off) * 2;
+				WORD fn = *(WORD*) (p + off + 4);
+				if (sz < 6 || off + sz > n || fn == 0)
+					break;
+				if (fn == 0x0142 && sz >= 10 + sizeof(BITMAPINFOHEADER))
+				{
+					const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) (p + off + 10);
+					DWORD ncol = bh->biBitCount <= 8 ? (bh->biClrUsed ? bh->biClrUsed : 1u << bh->biBitCount) : 0;
+					DWORD hdr = bh->biSize + ncol * (*(WORD*) (p + off + 8) == DIB_PAL_COLORS ? 2 : 4);
+					if (bh->biCompression == BI_BITFIELDS)
+						hdr += 12;
+					LOG("  %-13s style %u usage %u size %lu %ldx%ld planes %u bpp %u comp %lu image %lu ppm %ld,%ld "
+						"used %lu important %lu record %lu colours %lu sum %08lx bits %lu sum %08lx\n", br[k].name,
+						*(WORD*) (p + off + 6), *(WORD*) (p + off + 8), bh->biSize, bh->biWidth, bh->biHeight,
+						bh->biPlanes, bh->biBitCount, bh->biCompression, bh->biSizeImage, bh->biXPelsPerMeter,
+						bh->biYPelsPerMeter, bh->biClrUsed, bh->biClrImportant, sz, ncol,
+						hdr - bh->biSize <= sz - 10 - bh->biSize ? bytes_sum(p + off + 10 + bh->biSize, hdr - bh->biSize) : 0,
+						hdr < sz - 10 ? sz - 10 - hdr : 0, hdr < sz - 10 ? bytes_sum(p + off + 10 + hdr, sz - 10 - hdr) : 0);
+					found = 1;
+					break;
+				}
+				off += sz;
+			}
+		if (!found)
+			LOG("  %-13s no dibpattern record (metafile %u bytes)\n", br[k].name, n);
+		free(p);
+		if (hw)
+			DeleteMetaFile(hw);
+		free_brush(&b);
+	}
+}
+
 /* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
  * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
  * the file's size and checksum. Equal files need the same driver on both systems. */
@@ -2163,6 +2237,7 @@ int main(int argc, char** argv)
 	sec_mfbrush();
 	sec_window3();
 	sec_getobj();
+	sec_wmfhdr();
 	if (argc >= 3)
 		sec_printer(argv[2]);
 	LOG("done\n");

@@ -729,6 +729,148 @@ static void r6_case(unsigned t, unsigned c)
 	dib_free(&d);
 }
 
+/* [r7pix] (round 7): what [r6pix] showed but could not pin down - one line per case:
+ *  "dith y0".."dith y15": 98 SE draws GradientFill into 16- and 8-bit DIB sections dithered to the 6x6x6 cube
+ *    ([r6pix] RECT_H row 10: 16-bit pixels are cube colours, the same cube entries as the 8-bit target). For each
+ *    pixel x = 0..15 of row y of a 16x16 rectangle at 0,0, filled 256 times with one grey (all three channels c << 8,
+ *    c = 0..255, both vertices the same colour), the five values of c where R, G and B step up a cube level
+ *    (R:G:B, "-" = no step) - the dither threshold of each pixel;
+ *  "dith shifted": the same for row 3 of a 16x16 rectangle at 5,3 (x 5..20): is the dither tied to the bitmap or to
+ *    the rectangle?;
+ *  "dith low ff": row 0 with the grey c << 8 | 0xff: do the low 8 bits of the colour count?;
+ *  "mono rows": TransparentBlt from the monochrome source to 8,6 as [r6pix] "mono source pixels", destination rows 5-8
+ *    and 29-30, x 6-42, one character per pixel (k = background kept, 0 = black, w = white, ? = other), then the
+ *    source rows 0-1 (x 0-31);
+ *  "mono rows at 0,0": the same blend to 0,0, destination rows 0-2 and 23-24, x 0-34. */
+static const char* const g_r7_cases[] = { "dith y0", "dith y1", "dith y2", "dith y3", "dith y4", "dith y5", "dith y6",
+	"dith y7", "dith y8", "dith y9", "dith y10", "dith y11", "dith y12", "dith y13", "dith y14", "dith y15",
+	"dith shifted", "dith low ff", "mono rows", "mono rows at 0,0" };
+
+/* the cube level (0..5) of channel ch (0 R, 1 G, 2 B) of a raw pixel, -1 = not a cube value */
+static int cube_level(int bpp, DWORD v, int ch)
+{
+	static const int l5[32] = { 0, -1, -1, -1, -1, -1, 1, -1, -1, -1, -1, -1, 2, -1, -1, -1, -1, -1, -1, 3, -1, -1,
+		-1, -1, -1, 4, -1, -1, -1, -1, -1, 5 };
+	unsigned c;
+	switch (bpp)
+	{
+	case 16: return l5[(v >> (ch == 0 ? 10 : ch == 1 ? 5 : 0)) & 31];
+	case 8: return v < 216 ? (int) (ch == 0 ? v % 6 : ch == 1 ? (v / 6) % 6 : v / 36) : -1;
+	default:
+		c = (v >> (ch == 0 ? 16 : ch == 1 ? 8 : 0)) & 255;
+		return c % 51 ? -1 : (int) (c / 51);
+	}
+}
+
+static void r7_case(unsigned t, unsigned c)
+{
+	dib d, bg;
+	char line[4096];
+	int x, y, i;
+	BOOL r = 1;
+	line[0] = 0;
+	if (!dib_new(&d, DW, DH, g_bpps[t]) || !dib_new(&bg, DW, DH, g_bpps[t]))
+	{
+		LOG("  dib%-2d %-16s -> no target DIB section\n", g_bpps[t], g_r7_cases[c]);
+		dib_free(&d);
+		dib_free(&bg);
+		return;
+	}
+	background(&d);
+	background(&bg);
+	if (c <= 17)
+	{
+		/* thr[x][ch][k]: the first c where channel ch of pixel x reaches level k + 1 (256 = never) */
+		int thr[16][3][5], lev[16][3];
+		int x0 = c == 16 ? 5 : 0, y0 = c == 16 ? 3 : 0, row = c < 16 ? (int) c : y0;
+		int g, ch, k;
+		TRIVERTEX v[2];
+		GRADIENT_RECT gr = { 0, 1 };
+		for (x = 0 ; x < 16 ; x++)
+			for (ch = 0 ; ch < 3 ; ch++)
+			{
+				lev[x][ch] = 0;
+				for (k = 0 ; k < 5 ; k++)
+					thr[x][ch][k] = 256;
+			}
+		for (g = 0 ; g < 256 ; g++)
+		{
+			COLOR16 cv = (COLOR16) (g << 8 | (c == 17 ? 0xff : 0));
+			ZeroMemory(v, sizeof(v));
+			v[0].x = x0; v[0].y = y0; v[1].x = x0 + 16; v[1].y = y0 + 16;
+			v[0].Red = v[0].Green = v[0].Blue = v[1].Red = v[1].Green = v[1].Blue = cv;
+			r &= GradientFill(d.dc, v, 2, &gr, 1, GRADIENT_FILL_RECT_H);
+			GdiFlush();
+			for (x = 0 ; x < 16 ; x++)
+				for (ch = 0 ; ch < 3 ; ch++)
+				{
+					int l = cube_level(g_bpps[t], raw_px(&d, x0 + x, row), ch);
+					if (l < 0)
+						l = -100;
+					while (lev[x][ch] < l && lev[x][ch] < 5)
+						thr[x][ch][lev[x][ch]++] = g;
+					if (l == -100)
+						lev[x][ch] = 99;   /* not a cube value: logged as "?" below */
+				}
+		}
+		for (x = 0 ; x < 16 ; x++)
+		{
+			strcat(line, " ");
+			for (ch = 0 ; ch < 3 ; ch++)
+			{
+				if (lev[x][ch] == 99)
+				{
+					strcat(line, ch ? ":?" : "?");
+					continue;
+				}
+				if (ch)
+					strcat(line, ":");
+				for (k = 0 ; k < 5 ; k++)
+					if (thr[x][ch][k] < 256)
+						sprintf(line + strlen(line), "%s%d", k ? "," : "", thr[x][ch][k]);
+					else
+						strcat(line, k ? ",-" : "-");
+			}
+		}
+	}
+	else
+	{
+		/* c 18: blend to 8,6; c 19: to 0,0 */
+		static const int rows18[] = { 5, 6, 7, 8, 29, 30 }, rows19[] = { 0, 1, 2, 23, 24 };
+		const int* rows = c == 18 ? rows18 : rows19;
+		int nrows = c == 18 ? 6 : 5, xa = c == 18 ? 6 : 0, xb = c == 18 ? 42 : 34;
+		dib s;
+		dib_new(&s, SW, SH, 1);
+		source_any(&s);
+		r = TransparentBlt(d.dc, c == 18 ? 8 : 0, c == 18 ? 6 : 0, SW, SH, s.dc, 0, 0, SW, SH, RGB(255, 255, 255));
+		GdiFlush();
+		for (i = 0 ; i < nrows ; i++)
+		{
+			y = rows[i];
+			sprintf(line + strlen(line), " %d:", y);
+			for (x = xa ; x <= xb ; x++)
+			{
+				DWORD now = raw_px(&d, x, y);
+				COLORREF cr = GetPixel(d.dc, x, y);
+				char* e = line + strlen(line);
+				e[0] = now == raw_px(&bg, x, y) ? 'k' : cr == 0 ? '0' : cr == 0xFFFFFF ? 'w' : '?';
+				e[1] = 0;
+			}
+		}
+		strcat(line, " src");
+		for (y = 0 ; y < 2 ; y++)
+		{
+			sprintf(line + strlen(line), " %d:", y);
+			for (x = 0 ; x < SW ; x++)
+				sprintf(line + strlen(line), "%lu", raw_px(&s, x, y));
+		}
+		dib_free(&s);
+	}
+	LOG("  dib%-2d %-16s -> %d%s\n", g_bpps[t], g_r7_cases[c], r, line);
+	dib_free(&bg);
+	dib_free(&d);
+}
+
 /********************************* children *********************************/
 
 struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
@@ -743,6 +885,7 @@ static const struct sec_t g_secs[] = {
 	{ 'f', g_first_cases, sizeof(g_first_cases) / sizeof(g_first_cases[0]), 40, first_case },
 	{ 'p', g_tpix_cases, sizeof(g_tpix_cases) / sizeof(g_tpix_cases[0]), 36, tpix_case },
 	{ 'r', g_r6_cases, sizeof(g_r6_cases) / sizeof(g_r6_cases[0]), 20, r6_case },
+	{ 'q', g_r7_cases, sizeof(g_r7_cases) / sizeof(g_r7_cases[0]), 16, r7_case },
 };
 #define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
 #define CHILD_WAIT 30000
@@ -980,6 +1123,9 @@ int main(int argc, char** argv)
 	LOG("[r6pix] raw pixels for what the checksums cannot settle (added in round 6)\n");
 	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
 		run_cases('r', t, 0, sec_find('r')->n);
+	LOG("[r7pix] dither thresholds of GradientFill, TransparentBlt from a monochrome source (added in round 7)\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		run_cases('q', t, 0, sec_find('q')->n);
 	LOG("done\n");
 	fclose(g);
 	return 0;

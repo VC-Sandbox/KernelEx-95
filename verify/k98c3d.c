@@ -147,30 +147,10 @@ static void ctlcolor(void)
 	}
 }
 
-static void wndprocs(void)
+/* the COMBOBOX lines (rounds 5 and 6), USER only (no CTL3D32 call): also run when CTL3D32 does not load (95 with
+ * KernelEx disabled for the EXE - round 7: tells whether 95's own USER sets last error 0 there, or KernelEx) */
+static void combo_lines(void)
 {
-	static const struct { const char* name; const char* cls; } p[] = { { "BtnWndProc3d", "BUTTON" },
-		{ "EditWndProc3d", "EDIT" }, { "ListWndProc3d", "LISTBOX" }, { "ComboWndProc3d", "COMBOBOX" },
-		{ "StaticWndProc3d", "STATIC" } };
-	HWND hw[5];
-	int i;
-	hw[0] = btn; hw[1] = edit; hw[2] = list; hw[3] = combo; hw[4] = stat;
-	for (i = 0 ; i < 5 ; i++)
-	{
-		WNDPROC f = (WNDPROC) fn(p[i].name);
-		if (f)
-		{
-			LRESULT r1, r2;
-			PRE();
-			r1 = f(hw[i], WM_GETDLGCODE, 0, 0);
-			r2 = CallWindowProcA(class_proc(p[i].cls), hw[i], WM_GETDLGCODE, 0, 0);
-			fprintf(g, "%s(own control, WM_GETDLGCODE) -> %08lx (%lu), class procedure %08lx\n", p[i].name, (DWORD) r1, LE(),
-				(DWORD) r2);
-			PRE();
-			r1 = f(hw[i], WM_GETTEXTLENGTH, 0, 0);
-			fprintf(g, "%s(own control, WM_GETTEXTLENGTH) -> %ld (%lu)\n", p[i].name, (long) r1, LE());
-		}
-	}
 	/* round 5: does the system's own COMBOBOX procedure (no CTL3D32 in between) leave the last error alone for
 	 * WM_GETTEXTLENGTH? Tells whether a 95/98 difference in ComboWndProc3d comes from CTL3D32 or from USER */
 	{
@@ -227,6 +207,33 @@ static void wndprocs(void)
 			DestroyWindow(c);
 		}
 	}
+}
+
+static void wndprocs(void)
+{
+	static const struct { const char* name; const char* cls; } p[] = { { "BtnWndProc3d", "BUTTON" },
+		{ "EditWndProc3d", "EDIT" }, { "ListWndProc3d", "LISTBOX" }, { "ComboWndProc3d", "COMBOBOX" },
+		{ "StaticWndProc3d", "STATIC" } };
+	HWND hw[5];
+	int i;
+	hw[0] = btn; hw[1] = edit; hw[2] = list; hw[3] = combo; hw[4] = stat;
+	for (i = 0 ; i < 5 ; i++)
+	{
+		WNDPROC f = (WNDPROC) fn(p[i].name);
+		if (f)
+		{
+			LRESULT r1, r2;
+			PRE();
+			r1 = f(hw[i], WM_GETDLGCODE, 0, 0);
+			r2 = CallWindowProcA(class_proc(p[i].cls), hw[i], WM_GETDLGCODE, 0, 0);
+			fprintf(g, "%s(own control, WM_GETDLGCODE) -> %08lx (%lu), class procedure %08lx\n", p[i].name, (DWORD) r1, LE(),
+				(DWORD) r2);
+			PRE();
+			r1 = f(hw[i], WM_GETTEXTLENGTH, 0, 0);
+			fprintf(g, "%s(own control, WM_GETTEXTLENGTH) -> %ld (%lu)\n", p[i].name, (long) r1, LE());
+		}
+	}
+	combo_lines();
 	{
 		WNDPROC f = (WNDPROC) fn("Ctl3dDlgProc");
 		if (f)
@@ -310,6 +317,14 @@ int main(void)
 	fprintf(g, "LoadLibrary(CTL3D32.DLL) -> %s\n", c3d ? "loaded" : "NULL");
 	if (!c3d)
 	{
+		/* round 7: the COMBOBOX lines without CTL3D32 (new lines; the CTL3D32 lines are not reached) */
+		dlg = make_dialog();
+		combo = GetDlgItem(dlg, 104);
+		fprintf(g, "[nc3d] dialog %s, combo %d\n", dlg ? "created" : "NULL", !!combo);
+		if (dlg && combo)
+			combo_lines();
+		if (dlg)
+			DestroyWindow(dlg);
 		fclose(g);
 		return 2;
 	}
