@@ -10,7 +10,10 @@
  *  deliberately replace Windows 95's own - always stay. Stub entries replace a function the Windows 95 DLL exports
  *  only as a "not implemented" stub (VirtualUnlock, RegNotifyChangeKeyValue, SHELL32's RealShellExecuteA, ...):
  *  they stay while the installed DLL's export still is such a stub, and go when an update made it real (Internet
- *  Explorer 4's shell update brings SHELL32 4.72).
+ *  Explorer 4's shell update brings SHELL32 4.72). Update-stub entries ('u', CFGMGR32) stand in for the exports a
+ *  Microsoft copy of a DLL Windows 95 lacks has only as "return a CONFIGRET" stubs (CFGMGR32 4.10.1422: every _Ex
+ *  and W form is "mov eax,2Ch / ret N"): kept while such a copy is installed and exports the name as a stub or not
+ *  at all, dropped without one (aux95's own copy then answers).
  *  The export names are read from the file (nothing is loaded): sections, export directory, name table.
  */
 
@@ -183,6 +186,25 @@ static BOOL exports_stub(const k95_exports* e, const char* name)
 			|| (c[0] == 0x33 && c[1] == 0xc0 && c[2] == 0xc2);
 }
 
+/* exports_stub, or a "not implemented" CONFIGRET stub of a Microsoft CFGMGR32 copy: "mov eax,2Ch / ret N" or
+ * "mov ax,2Ch / ret N" (CFGMGR32 4.10.1422 installed by an update), or the same with 34h (CR_CALL_NOT_IMPLEMENTED) */
+static BOOL exports_update_stub(const k95_exports* e, const char* name)
+{
+	int i = exports_find(e, name);
+	DWORD off;
+	const BYTE* c;
+	if (exports_stub(e, name))
+		return TRUE;
+	if (i < 0 || !e->ordinals || !e->funcs || e->ordinals[i] >= e->nfuncs)
+		return FALSE;
+	off = rva_to_offset(e, e->funcs[e->ordinals[i]]);
+	if (!off || off > e->size - 16)
+		return FALSE;
+	c = e->file + off;
+	return (c[0] == 0xb8 && (c[1] == 0x2c || c[1] == 0x34) && !c[2] && !c[3] && !c[4] && c[5] == 0xc2 && !c[7])
+			|| (c[0] == 0x66 && c[1] == 0xb8 && (c[2] == 0x2c || c[2] == 0x34) && !c[3] && c[4] == 0xc2 && !c[6]);
+}
+
 /* fill dst (room for max) with the k95 tables, each keeping its override entries, the stub entries whose export
  * the installed DLL still has as a stub and the fill-ins the installed DLL lacks; returns the number of tables */
 extern "C" int k95_fit_tables(apilib_api_table* dst, int max)
@@ -201,7 +223,8 @@ extern "C" int k95_fit_tables(apilib_api_table* dst, int max)
 		for (int i = 0 ; i < src->named_apis_count && used < k95_kept_apis_size ; i++)
 		{
 			if (kinds[i] == 'o' || (kinds[i] == 's' && (!have || exports_stub(&e, src->named_apis[i].name)))
-					|| (kinds[i] == 'f' && have && !exports_has(&e, src->named_apis[i].name)))
+					|| (kinds[i] == 'f' && have && !exports_has(&e, src->named_apis[i].name))
+					|| (kinds[i] == 'u' && have && exports_update_stub(&e, src->named_apis[i].name)))
 				k95_kept_apis[used++] = src->named_apis[i];
 		}
 		if (have)

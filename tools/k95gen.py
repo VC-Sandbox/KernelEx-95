@@ -86,9 +86,19 @@ def stub_zero(code):
         return code[3] // 4
     return None
 
-def kind(e95, nm):
+# K95API functions of an OPTIONAL DLL that stand in for "not implemented" stubs of a copy Microsoft's updates
+# install on Windows 95 ('u': kept only while such a copy is installed and exports the name as a stub or not at
+# all - e.g. CFGMGR32 4.10.1422, whose _Ex forms only return 2Ch) or that adjust that copy's real function ('o').
+# aux95's own copy has them all, so neither kind is used without an installed copy.
+OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o'})}
+
+def kind(e95, nm, dll=None):
     """'f' fill-in (only 98 has it), 's' replaces a 'not implemented' stub the Windows 95 DLL exports (kept only while
-    the installed DLL's export is still such a stub), 'o' replaces a real Windows 95 function (always kept)"""
+    the installed DLL's export is still such a stub), 'o' replaces a real Windows 95 function (always kept),
+    'u' see OPTIONAL_OWN"""
+    if dll in OPTIONAL_OWN:
+        default, special = OPTIONAL_OWN[dll]
+        return special.get(nm, default)
     if nm not in e95:
         return 'f'
     va, code, fwd = e95[nm]
@@ -237,8 +247,10 @@ def main():
                 lines.append('\tDECL_API("%s", %s),' % (nm, fn))
             lines.append('};')
             lines.append('/* per entry: o = override (95 has it too), s = replaces 95\'s "not implemented" stub (dropped once the installed')
-            lines.append(' * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */')
-            lines.append('static const char k95_%s_kinds[] = "%s";' % (modident(dll), ''.join(kind(e95, nm) for nm, fn in sorted(entries))))
+            lines.append(' * DLL has a real function), f = fill-in (dropped while the installed DLL has it)%s */'
+                         % (', u = stands in for a stub of an installed Microsoft copy (dropped without one)'
+                            if dll in OPTIONAL_OWN else ''))
+            lines.append('static const char k95_%s_kinds[] = "%s";' % (modident(dll), ''.join(kind(e95, nm, dll if nm in own else None) for nm, fn in sorted(entries))))
             lines.append('')
             tables.append(dll); total += len(entries)
     lines.append('static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };')
