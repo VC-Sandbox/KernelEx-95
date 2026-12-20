@@ -2533,6 +2533,146 @@ static void sec_mfround10(void)
 	ReleaseDC(NULL, scr);
 }
 
+/* (added in round 11) raw pixels for what [mfplay] and [mfbrush] could not settle:
+ *  [mfplay24]: the [mfplay] WMF (FillRect, then PatBlt PATINVERT 100,50 300x200) played with the viewport origin at
+ *  37,23 and the EMF (with SetBrushOrgEx 5,3 before the PatBlt) through EnumEnhMetaFile at 37,23, for 24-bit
+ *  patterns (98 SE: the 24-bit DIB section's sums differ from the 32-bit one's, a 24-bit style-3 DDB record's sum
+ *  from both; a FillRect + PatBlt of the same colours gives the 32-bit sums) and the 32-bit DIB section as the
+ *  reference: the 32-bit target pixels (hex, the fourth byte included) of row 30 x 40..47 (FillRect only), row 73
+ *  x 137..152 (the first PATINVERT row) and row 150 x 300..307;
+ *  [dib8raw]: Rectangle with the NULL pen (16-bit GDI's 8x8 brush) of DDB brushes on the 8-bit DIB target (98 SE draws
+ *  them in other colours than 95 and than its packed and DIB-section brushes of the same pixels: [dib8brush],
+ *  [mfbrush]): the colours GetPixel answers for x 0..15 of rows 0..7, after the colours of the 8x8 corner of the
+ *  pattern itself. */
+static void mf24_line(const char* name, const char* how, target* t)
+{
+	static const int rows[3][2] = { { 30, 40 }, { 73, 137 }, { 150, 300 } };
+	char line[1024];
+	int i, x;
+	line[0] = 0;
+	read_dc(t->dc, &g_out);
+	for (i = 0 ; i < 3 ; i++)
+	{
+		int n = i == 1 ? 16 : 8;
+		sprintf(line + strlen(line), " %d:", rows[i][0]);
+		for (x = 0 ; x < n ; x++)
+			sprintf(line + strlen(line), " %08lx", g_out.px[rows[i][0] * TW + rows[i][1] + x]);
+	}
+	LOG("  %-13s %-28s%s\n", name, how, line);
+}
+
+static int CALLBACK mf24_cb(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, int n, LPARAM lp)
+{
+	(void) lp;
+	PlayEnhMetaFileRecord(dc, ht, r, n);
+	return 1;
+}
+
+static void sec_round11(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 24, 64, 64, "dibsec24 64" }, { K_DDB, 32, 64, 64, "ddb64" }, { K_DIBSEC, 32, 64, 64, "dibsec32 64" },
+		{ K_DDB, 32, 8, 8, "ddb8x8" } };
+	static const struct { int kind, bpp, w, h; const char* name; } br8[] = {
+		{ K_DDB, 32, 8, 8, "ddb32 8x8" }, { K_DDB, 32, 64, 64, "ddb64" }, { K_PACKED, 32, 8, 8, "packed32 8x8" } };
+	unsigned k;
+	target t;
+	HDC scr = GetDC(NULL);
+	RECT fr;
+	fr.left = fr.top = 0;
+	fr.right = MulDiv(TW, GetDeviceCaps(scr, HORZSIZE) * 100, GetDeviceCaps(scr, HORZRES));
+	fr.bottom = MulDiv(TH, GetDeviceCaps(scr, VERTSIZE) * 100, GetDeviceCaps(scr, VERTRES));
+	LOG("[mfplay24] metafile playback of 24-bit patterns, raw pixels (added in round 11)\n");
+	if (target_new(&t, T_DIB32))
+	{
+		for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+		{
+			pbrush b;
+			HDC m;
+			HENHMETAFILE he;
+			HMETAFILE hw;
+			RECT r = { 0, 0, TW, TH }, off = { 37, 23, TW + 37, TH + 23 };
+			make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+			if (!b.br)
+			{
+				LOG("  %-13s no brush\n", br[k].name);
+				free_brush(&b);
+				continue;
+			}
+			if ((m = CreateMetaFileA(NULL)) != NULL)
+			{
+				FillRect(m, &r, b.br);
+				SelectObject(m, b.br);
+				PatBlt(m, 100, 50, 300, 200, PATINVERT);
+				SelectObject(m, GetStockObject(WHITE_BRUSH));
+				hw = CloseMetaFile(m);
+				BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+				SetViewportOrgEx(t.dc, 37, 23, NULL);
+				PlayMetaFile(t.dc, hw);
+				SetViewportOrgEx(t.dc, 0, 0, NULL);
+				mf24_line(br[k].name, "wmf PlayMetaFile vporg 37,23", &t);
+				DeleteMetaFile(hw);
+			}
+			if ((m = CreateEnhMetaFileA(scr, NULL, &fr, NULL)) != NULL)
+			{
+				FillRect(m, &r, b.br);
+				SelectObject(m, b.br);
+				SetBrushOrgEx(m, 5, 3, NULL);
+				PatBlt(m, 100, 50, 300, 200, PATINVERT);
+				SelectObject(m, GetStockObject(WHITE_BRUSH));
+				he = CloseEnhMetaFile(m);
+				BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+				EnumEnhMetaFile(t.dc, he, mf24_cb, NULL, &off);
+				mf24_line(br[k].name, "emf EnumEnhMetaFile at 37,23", &t);
+				DeleteEnhMetaFile(he);
+			}
+			free_brush(&b);
+		}
+		target_free(&t);
+	}
+	LOG("[dib8raw] Rectangle (NULL pen) with DDB brushes on the 8-bit DIB target, colours (added in round 11)\n");
+	if (target_new(&t, T_DIB8))
+	{
+		for (k = 0 ; k < sizeof(br8) / sizeof(br8[0]) ; k++)
+		{
+			pbrush b;
+			char line[2048];
+			int x, y;
+			HGDIOBJ op, ob;
+			make_brush(&b, br8[k].kind, br8[k].w, br8[k].h, br8[k].bpp);
+			if (!b.br)
+			{
+				LOG("  %-13s no brush\n", br8[k].name);
+				free_brush(&b);
+				continue;
+			}
+			strcpy(line, " pattern");
+			for (y = 0 ; y < 8 ; y++)
+				for (x = 0 ; x < 8 ; x++)
+					sprintf(line + strlen(line), " %06lx", b.tile.px[y * b.w + x] & 0xffffff);
+			LOG("  %-13s%s\n", br8[k].name, line);
+			BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+			op = SelectObject(t.dc, GetStockObject(NULL_PEN));
+			ob = SelectObject(t.dc, b.br);
+			Rectangle(t.dc, 0, 0, 41, 25);
+			SelectObject(t.dc, ob);
+			SelectObject(t.dc, op);
+			GdiFlush();
+			line[0] = 0;
+			for (y = 0 ; y < 8 ; y++)
+			{
+				sprintf(line + strlen(line), " %d:", y);
+				for (x = 0 ; x < 16 ; x++)
+					sprintf(line + strlen(line), " %06lx", px_rgb(GetPixel(t.dc, x, y)));
+			}
+			LOG("  %-13s%s\n", br8[k].name, line);
+			free_brush(&b);
+		}
+		target_free(&t);
+	}
+	ReleaseDC(NULL, scr);
+}
+
 /* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
  * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
  * the file's size and checksum. Equal files need the same driver on both systems. */
@@ -2645,6 +2785,7 @@ int main(int argc, char** argv)
 	sec_wmfhdr();   /* added in round 7: after every older line */
 	sec_wmfbits();  /* added in round 8: after every older line */
 	sec_mfround10(); /* added in round 10: [emfhdr] [wmfsize] [wmfpad] [mfplay], after every older line */
+	sec_round11();   /* added in round 11: [mfplay24] [dib8raw], after every older line */
 	LOG("done\n");
 	fclose(g);
 	return 0;
