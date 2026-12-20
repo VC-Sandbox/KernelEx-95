@@ -108,6 +108,11 @@ static HBRUSH sim_dib(const void* p, UINT usage)
 	}
 	if (bi->bmiHeader.biWidth <= 8 && abs(bi->bmiHeader.biHeight) <= 8)
 		return CreateDIBPatternBrushPt(p, usage);
+#ifdef K95SIM_WHOLE
+	/* -DK95SIM_WHOLE: the whole packed DIB, as real 95 records it in metafiles (wine then also draws it whole in
+	 * shapes, where 95 draws 8x8: only the metafile lines mean anything in this build) */
+	return CreateDIBPatternBrushPt(p, usage);
+#endif
 	c = (BYTE*) malloc(head + dib_stride(8, bi->bmiHeader.biBitCount) * 8);
 	dib_crop(bi, head, c, 8, 8);
 	h = CreateDIBPatternBrushPt(c, usage);
@@ -188,5 +193,16 @@ static HWND WINAPI h_CreateWindowExA(DWORD ex, LPCSTR cls, LPCSTR name, DWORD st
 #define DefWindowProcA k95_DefWindowProcA
 #define DefWindowProcW h_DefWindowProcW
 #define CreateWindowExA h_CreateWindowExA
+/* the metafile functions (k95_brush.c "metafile records" / "metafile playback") */
+#define CreateEnhMetaFileA k95_CreateEnhMetaFileA
+#define CreateMetaFileA k95_CreateMetaFileA
+#define CloseEnhMetaFile k95_CloseEnhMetaFile
+#define CloseMetaFile k95_CloseMetaFile
+#define PlayEnhMetaFile k95_PlayEnhMetaFile
+#define PlayMetaFile k95_PlayMetaFile
+#define EnumEnhMetaFile k95_EnumEnhMetaFile
+#define EnumMetaFile k95_EnumMetaFile
+#define PlayEnhMetaFileRecord k95_PlayEnhMetaFileRecord
+#define PlayMetaFileRecord k95_PlayMetaFileRecord
 
 #include "../verify/k98brush.c"

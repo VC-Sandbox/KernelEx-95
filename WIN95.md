@@ -473,6 +473,46 @@ brush of a 32-bit DIB section and of a 32-bit DDB is a full-size 32-bit packed c
 0xFFFF bytes, checked before the copy is made: [pklimit] 127x127 made, 128x128 refused), so 95 records the whole
 pattern as 98 does; larger ones keep the 8x8 corner. 16- and 24-bit DDBs (screens of those depths) keep 95's own
 brush: 98 measured only the 32-bit DDB of its 32-bit test screen (review). New sections [mfbrush] and [window3] measure what this round left to 95.
+Parity round 10 (**metafile records and playback of large pattern brushes**, k95_brush.c "metafile records" /
+"metafile playback"; KernelEx programs only - native programs and 95's own metafile code are untouched). Proven from
+s98r7/u95i k98brush: 98 SE records the whole pattern of every brush (EMF: EMR_CREATEDIBPATTERNBRUSHPT usage 0 - DIB
+sections at their depth, 32-bit DDBs as 32-bit DIBs, packed DIBs as given -, EMR_CREATEMONOBRUSH 16x16/1 for a 16x16
+monochrome DDB; WMF: style 5 for DIB sections and packed DIBs, the DIB area the brush's packed copy rounded like the
+memory block holding it - 32 bytes for 16424 ... 262184 bytes, 4096 for 1472908 -, style 3 at 24 bits without
+rounding for 32-bit DDBs, style 3 at 1 bit for monochrome DDBs) and plays FillRect/PatBlt records with the whole
+pattern (shapes and regions 8x8); 95 records its 16-bit brush (the 8x8 corner for everything over 0xFFFF bytes, an
+8x8 mono record for mono16, style 5/32 for KernelEx's DDB copies, shifted rows plus 12 bytes of other memory in
+style 3 records of its own 32-bit DDB brushes) and plays every pattern record 8x8, 98's own metafiles and its own
+128x96 record included. Now: (1) the real brushes whose 95 record differs from 98's are made from a packed DIB that
+carries a tag in its pixels-per-metre fields (a per-process value and a brush number; 95 copies the header into its
+records as it is, as the [wmfhdr] fields set in round 8 showed): DIB sections and packed DIBs 95 refuses (their
+8x8 corner), every 32-bit DDB of 8x8 and more (full-size packed copy up to 0xFFFF bytes, else the 8x8 corner - so a
+128x128 DDB now also draws through a 32-bit packed 8x8 brush; an 8x8 32-bit DDB's brush is a 32-bit packed copy of
+it, drawn as 95's own); CloseEnhMetaFile / CloseMetaFile replace each tagged record whose pixels are that brush's
+with 98's record of the whole pattern (EMF same handle index, iUsage 0 or the program's colour use, ppm 0; WMF style,
+usage, header, colours, bits and 98's DIB-area rounding, extra bytes 0 where 98 has left-over memory) and clear any
+other tag; a monochrome brush's 8x8 EMF record is replaced when its pixels (either polarity) match exactly one live
+large monochrome brush (else the one deleted last), keeping 95's header and colour table; the metafile is rebuilt
+(SetEnhMetaFileBits / SetMetaFileBitsEx) and returned instead - a file metafile made with CreateEnhMetaFileA /
+CreateMetaFileA is written again and reopened (W calls go through the Unicode layer to 95's A function unseen: such
+file metafiles keep 95's records in the file, the returned handle has 98's). Deleted tagged brushes are kept as
+their pattern (last 8) for metafiles closed later. (2) PlayEnhMetaFile / PlayMetaFile (only for metafiles that have
+a brush record larger than 8x8 and a display, memory or metafile DC), PlayEnhMetaFileRecord / PlayMetaFileRecord
+(what EnumEnhMetaFile / EnumMetaFile callbacks play) make such brush records with KernelEx's constructors into the
+slot 95 would use, and draw FillRect / PatBlt records (EMR_BITBLT/EMR_STRETCHBLT, META_PATBLT; ROP with pattern, no
+source) on display and memory DCs with the whole pattern through the FillRect fill, on exactly the area 95 draws:
+the record is played twice with DSTINVERT (the second restores every pixel) and the changed pixels are the area,
+whatever mapping 95's playback applies. Brushes made are deleted at their delete record, the end-of-file record and
+after the enumeration. Build-machine test (tools/k95brushtest.c under wine, -DK95SIM_WHOLE for 95's full-size
+records): [emf]/[wmf]/[pklimit]/[mfbrush] records of dibsec753, packed32 128..753, dibsec32 128, ddb 128, ddb64,
+ddb8x8 equal 98's (record sizes too; WMF sums of style-5 records differ only by 98's left-over bytes) and every
+FillRect/PatBlt playback line equals 98's. Not changed: 1-, 4- and 16-bit DIB sections over 0xFFFF bytes, palette,
+16- and 24-bit DDBs (98 not measured); the dib8 colours of DDB brushes (98 maps DDB brushes on 8-bit DIBs in its own
+way; 95's DDB brush and the packed copy both differ); W-created file metafiles (above). Measurements added
+(k98brush, after [wmfbits]): [emfhdr] (EMF brush record fields), [wmfsize] (where 98's 32-byte rounding becomes 4096:
+KernelEx uses 4096 from 1 MB on, not measured between 262184 and 1472908 bytes), [wmfpad] (the row padding bytes of
+98's style-3 24-bit records - KernelEx writes 0; ddb 127's WMF sum differs only if 98's are not 0) and [mfplay]
+(playback scaled, offset and through Enum callbacks).
 
 **UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
 KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the
