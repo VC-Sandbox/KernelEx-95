@@ -894,7 +894,10 @@ text and the rest of the format is still 95's, so day numbers, years and genitiv
 is the one 95's own "dddd" picks for the date. 'heap after-all 0418 / 041B' (98 SE 1, 95 0): no heap room for the
 node, so IsValidLocale answered from each system's own registry - 98 SE's `Nls\Locale` names Romanian and Slovak,
 95's has both empty (0411 0412 0401: empty on both, 0 on both; 0810 0C0C 0416 0421 042D 0436: named on both, 1 on
-both). Native 95 answers 0 too; that is the machine's registry, not a function, and stays.
+both). Native 95 answers 0 too; that is the machine's registry, not a function, and stays. Language-neutral LCIDs
+(0002 ... 001F): round 12's code-page fallback made IsValidLocale(LCID_INSTALLED) 1 for them on 95 (u95n: 16 "valid
+00xx sup 0 inst 1" lines), because 95's GetLocaleInfoA answers a neutral LCID with the language's default locale;
+98 SE and native 95 refuse them in every k98loc log, so the fallback now skips sublanguage 0 and language 0.
 The W format
 functions and EnumSystemLocalesW are served by MSLU from 95's data. The k98loc log of 95 with KernelEx has 12706 lines
 against 98's 6839 because KernelEx's GetLocaleInfoW answers on 95 (5924 W lines, one per A line), while stock 98 SE

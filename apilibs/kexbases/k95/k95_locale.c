@@ -389,7 +389,10 @@ K95API("KERNEL32", BOOL, IsValidLocale, 8, (LCID Locale, DWORD dwFlags))
 			return FALSE;
 		if (is_added(id))
 			return dwFlags == LCID_SUPPORTED || k95_IsValidLocale(inst_donor(id), LCID_INSTALLED);
-		if (!r && dwFlags == LCID_INSTALLED)
+		/* not for a language-neutral LCID (sublanguage 0, e.g. 0013, or language 0): 95's GetLocaleInfoA answers it
+		 * with the language's default locale, but it is no locale - 98 SE and native 95 refuse it (no "valid 00xx"
+		 * line in any k98loc log of either), while round 12's fallback had made 0002 ... 001F "inst 1" on 95 (u95n) */
+		if (!r && dwFlags == LCID_INSTALLED && PRIMARYLANGID(id) && SUBLANGID(id))
 		{
 			DWORD e = GetLastError();
 			UINT cp = ansi_cp(id);
