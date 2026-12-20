@@ -341,18 +341,28 @@ static const apilib_named_api k95_user32_named_apis[] =
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_user32_kinds[] = "fffffooooooofoofoffofooooooffffffffffffoffooooffffffffffffooofffffffffffffofoffffffffff";
 
+extern "C" void k95sym_CloseEnhMetaFile(void) __asm__("_k95_CloseEnhMetaFile@4");
+extern "C" void k95sym_CloseMetaFile(void) __asm__("_k95_CloseMetaFile@4");
 extern "C" void k95sym_ColorCorrectPalette(void) __asm__("_k95_ColorCorrectPalette@16");
 extern "C" void k95sym_CreateBrushIndirect(void) __asm__("_k95_CreateBrushIndirect@4");
 extern "C" void k95sym_CreateDIBPatternBrush(void) __asm__("_k95_CreateDIBPatternBrush@8");
 extern "C" void k95sym_CreateDIBPatternBrushPt(void) __asm__("_k95_CreateDIBPatternBrushPt@8");
+extern "C" void k95sym_CreateEnhMetaFileA(void) __asm__("_k95_CreateEnhMetaFileA@16");
+extern "C" void k95sym_CreateMetaFileA(void) __asm__("_k95_CreateMetaFileA@4");
 extern "C" void k95sym_CreatePatternBrush(void) __asm__("_k95_CreatePatternBrush@4");
 UNIMPL_FUNC(GDI32_EnableEUDC, 0x01); /* as on Windows 98 */
+extern "C" void k95sym_EnumEnhMetaFile(void) __asm__("_k95_EnumEnhMetaFile@20");
+extern "C" void k95sym_EnumMetaFile(void) __asm__("_k95_EnumMetaFile@16");
 extern "C" void k95sym_GetCharWidthA(void) __asm__("_k95_GetCharWidthA@16");
 UNIMPL_FUNC(GDI32_GetLayout, 0x01); /* as on Windows 98 */
 extern "C" void k95sym_GetObjectA(void) __asm__("_k95_GetObjectA@12");
 extern "C" void k95sym_GetTextExtentExPointA(void) __asm__("_k95_GetTextExtentExPointA@28");
 extern "C" void k95sym_GetTextExtentPointA(void) __asm__("_k95_GetTextExtentPointA@16");
 extern "C" void k95sym_PatBlt(void) __asm__("_k95_PatBlt@24");
+extern "C" void k95sym_PlayEnhMetaFile(void) __asm__("_k95_PlayEnhMetaFile@12");
+extern "C" void k95sym_PlayEnhMetaFileRecord(void) __asm__("_k95_PlayEnhMetaFileRecord@16");
+extern "C" void k95sym_PlayMetaFile(void) __asm__("_k95_PlayMetaFile@8");
+extern "C" void k95sym_PlayMetaFileRecord(void) __asm__("_k95_PlayMetaFileRecord@16");
 extern "C" void k95sym_SetICMMode(void) __asm__("_k95_SetICMMode@8");
 UNIMPL_FUNC(GDI32_SetLayout, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetMagicColors(void) __asm__("_k95_SetMagicColors@12");
@@ -360,18 +370,28 @@ extern "C" void k95sym_TextOutA(void) __asm__("_k95_TextOutA@20");
 
 static const apilib_named_api k95_gdi32_named_apis[] =
 {
+	DECL_API("CloseEnhMetaFile", k95sym_CloseEnhMetaFile),
+	DECL_API("CloseMetaFile", k95sym_CloseMetaFile),
 	DECL_API("ColorCorrectPalette", k95sym_ColorCorrectPalette),
 	DECL_API("CreateBrushIndirect", k95sym_CreateBrushIndirect),
 	DECL_API("CreateDIBPatternBrush", k95sym_CreateDIBPatternBrush),
 	DECL_API("CreateDIBPatternBrushPt", k95sym_CreateDIBPatternBrushPt),
+	DECL_API("CreateEnhMetaFileA", k95sym_CreateEnhMetaFileA),
+	DECL_API("CreateMetaFileA", k95sym_CreateMetaFileA),
 	DECL_API("CreatePatternBrush", k95sym_CreatePatternBrush),
 	DECL_API("EnableEUDC", GDI32_EnableEUDC_stub),
+	DECL_API("EnumEnhMetaFile", k95sym_EnumEnhMetaFile),
+	DECL_API("EnumMetaFile", k95sym_EnumMetaFile),
 	DECL_API("GetCharWidthA", k95sym_GetCharWidthA),
 	DECL_API("GetLayout", GDI32_GetLayout_stub),
 	DECL_API("GetObjectA", k95sym_GetObjectA),
 	DECL_API("GetTextExtentExPointA", k95sym_GetTextExtentExPointA),
 	DECL_API("GetTextExtentPointA", k95sym_GetTextExtentPointA),
 	DECL_API("PatBlt", k95sym_PatBlt),
+	DECL_API("PlayEnhMetaFile", k95sym_PlayEnhMetaFile),
+	DECL_API("PlayEnhMetaFileRecord", k95sym_PlayEnhMetaFileRecord),
+	DECL_API("PlayMetaFile", k95sym_PlayMetaFile),
+	DECL_API("PlayMetaFileRecord", k95sym_PlayMetaFileRecord),
 	DECL_API("SetICMMode", k95sym_SetICMMode),
 	DECL_API("SetLayout", GDI32_SetLayout_stub),
 	DECL_API("SetMagicColors", k95sym_SetMagicColors),
@@ -379,7 +399,7 @@ static const apilib_named_api k95_gdi32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_gdi32_kinds[] = "foooofofoooooffo";
+static const char k95_gdi32_kinds[] = "oofoooooofooofoooooooooffo";
 
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameA, 0x05); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameW, 0x05); /* as on Windows 98 */
@@ -2116,9 +2136,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[969];
-apilib_named_api k95_kept_apis[969];
-extern "C" const int k95_kept_apis_size = 969;
+extern "C" apilib_named_api k95_kept_apis[979];
+apilib_named_api k95_kept_apis[979];
+extern "C" const int k95_kept_apis_size = 979;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2255,16 +2275,26 @@ extern "C" const int k95_kept_apis_size = 969;
  *   USER32.UserIsSystemResumeAutomatic: k95/*.c
  *   USER32.UserSetDeviceHoldState: k95/*.c
  *   USER32.UserTickleTimer: k95/*.c
+ *   GDI32.CloseEnhMetaFile: k95/*.c
+ *   GDI32.CloseMetaFile: k95/*.c
  *   GDI32.ColorCorrectPalette: k95/*.c
  *   GDI32.CreateBrushIndirect: k95/*.c
  *   GDI32.CreateDIBPatternBrush: k95/*.c
  *   GDI32.CreateDIBPatternBrushPt: k95/*.c
+ *   GDI32.CreateEnhMetaFileA: k95/*.c
+ *   GDI32.CreateMetaFileA: k95/*.c
  *   GDI32.CreatePatternBrush: k95/*.c
+ *   GDI32.EnumEnhMetaFile: k95/*.c
+ *   GDI32.EnumMetaFile: k95/*.c
  *   GDI32.GetCharWidthA: k95/*.c
  *   GDI32.GetObjectA: k95/*.c
  *   GDI32.GetTextExtentExPointA: k95/*.c
  *   GDI32.GetTextExtentPointA: k95/*.c
  *   GDI32.PatBlt: k95/*.c
+ *   GDI32.PlayEnhMetaFile: k95/*.c
+ *   GDI32.PlayEnhMetaFileRecord: k95/*.c
+ *   GDI32.PlayMetaFile: k95/*.c
+ *   GDI32.PlayMetaFileRecord: k95/*.c
  *   GDI32.SetICMMode: k95/*.c
  *   GDI32.SetMagicColors: k95/*.c
  *   GDI32.TextOutA: k95/*.c
