@@ -1080,8 +1080,10 @@ extern "C" BOOL WINAPI k95imp_GetCPInfoExA(UINT, DWORD, LPCPINFOEXA) __asm__("_G
 K95API("KERNEL32", BOOL, GetCPInfoExA, 12, (UINT CodePage, DWORD dwFlags, LPCPINFOEXA lpCPInfoEx))
 {
 	UINT cp = CodePage == CP_ACP ? GetACP() : CodePage == CP_OEMCP ? GetOEMCP() : CodePage;
+	DWORD err = GetLastError();   /* IsValidCodePage sets 8 when the shared NLS heap is full; 98 keeps the error */
 	if (k95_cp_ours(cp) && !IsValidCodePage(cp))
 	{
+		SetLastError(err);
 		if (!lpCPInfoEx)
 		{
 			SetLastError(ERROR_INVALID_PARAMETER);
