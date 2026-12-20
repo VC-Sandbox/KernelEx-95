@@ -397,6 +397,10 @@ out:
 
 static LRESULT CALLBACK gc_hook(int code, WPARAM wp, LPARAM lp)
 {
+	/* the hook is KernelEx's, not the program's: the caller's last error stays as it was (TlsGetValue sets it to 0
+	 * on 95 - k98tlsc - so every SendMessage of a thread with this hook left 0: k98c3d's COMBOBOX WM_GETTEXTLENGTH
+	 * lines, where 98 SE, which has no such hook, leaves the last error alone) */
+	DWORD e = GetLastError();
 	k95_proc* p = k95_peek_proc();
 	HHOOK hook = p && p->gc_tls_hook ? (HHOOK) TlsGetValue(p->gc_tls_hook - 1) : NULL;
 	if (code == HC_ACTION && lp)
@@ -414,18 +418,33 @@ static LRESULT CALLBACK gc_hook(int code, WPARAM wp, LPARAM lp)
 			break;
 		}
 	}
+	SetLastError(e);
 	return CallNextHookEx(hook, code, wp, lp);
 }
 
 /* the calling thread's hook: installed once while gradient captions are on; when they were off, checked again only
  * after k95_gradcap_changed */
+static void gc_thread(void);
+
+/* the caller's last error stays as it was (TlsGetValue sets it to 0 on 95; 98 SE's dialog and message box calls
+ * have nothing in front of them) */
 extern "C" void k95_gradcap_thread(void)
+{
+	DWORD e;
+	if (!k95_is_win95())
+		return;
+	e = GetLastError();
+	gc_thread();
+	SetLastError(e);
+}
+
+static void gc_thread(void)
 {
 	k95_proc* p;
 	HDC sdc;
 	HHOOK h;
 	int bpp;
-	if (!k95_is_win95() || !(p = k95_get_proc()))
+	if (!(p = k95_get_proc()))
 		return;
 	if (!p->gc_tls_gen)
 	{
@@ -571,7 +590,12 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	memset(pc, 0xFF, n * 4);
 	GdiFlush();
 	ret = DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
+	/* and over the target's own pixels: what 95 writes into a pixel can depend on what was there (k98capt [drawa]
+	 * 002d: the icon's last column takes alpha 50/40/20 over a 0x77 fill, as 95's and 98's own DrawCaption give, but
+	 * 00 over the 00 and ff fills), so a painted pixel that keeps 95's colour is taken from this drawing */
 	SelectObject(mdc, bt);
+	GdiFlush();
+	DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
 	GdiFlush();
 	/* 98 SE: the icon area is the rectangle's height wide (with or without DC_ICON), none with DC_SMALLCAP; the
 	 * gradient runs to the right edge */
@@ -582,11 +606,11 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	{
 		DWORD a = po[x], b = pc[x];
 		if (a != b)
-			continue;                 /* not painted by DrawCaption: the target's pixel */
+			continue;                 /* not painted by DrawCaption: the target's pixel (95 drew nothing there) */
 		if ((a & 0xFFFFFF) == c0dib)
 			pt[x] = grad[x % w];
-		else
-			pt[x] = a;
+		else if ((pt[x] & 0xFFFFFF) != (a & 0xFFFFFF))
+			pt[x] = a;                /* not expected: the colour drawn over the fills wins */
 	}
 	GdiFlush();
 	BitBlt(hdc, lprc->left, lprc->top, w, h, mdc, 0, 0, SRCCOPY);

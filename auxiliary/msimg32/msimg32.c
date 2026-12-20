@@ -115,9 +115,10 @@ typedef struct
 /* RGB of pixel x of a row of d's format (8-bit: through d's colour table) */
 static DWORD k95dib_rowrgb(const k95dib* d, const BYTE* row, int x)
 {
-	if ( d->bpp == 8 )
+	if ( d->bpp <= 8 )
 	{
-		const RGBQUAD* q = &d->pal[row[x] < d->npal ? row[x] : 0];
+		int i = d->bpp == 1 ? (row[x >> 3] >> (7 - (x & 7))) & 1 : row[x];
+		const RGBQUAD* q = &d->pal[i < d->npal ? i : 0];
 		return RGB(q->rgbRed, q->rgbGreen, q->rgbBlue);
 	}
 	row += x * (d->bpp / 8);
@@ -162,7 +163,7 @@ static BOOL k95dib_order(HDC dc, k95dib* d)
 	d->bih.biCompression = BI_RGB;
 	d->bih.biSizeImage = 0;
 	d->bih.biXPelsPerMeter = d->bih.biYPelsPerMeter = 0;
-	d->bih.biClrUsed = d->bpp == 8 ? (DWORD) d->npal : 0;
+	d->bih.biClrUsed = d->bpp <= 8 ? (DWORD) d->npal : 0;
 	d->bih.biClrImportant = 0;
 	bm = CreateDIBSection(dc, (BITMAPINFO*) &d->bih, DIB_RGB_COLORS, (void**) &tmp, NULL, 0);
 	tdc = bm ? CreateCompatibleDC(dc) : NULL;
@@ -194,7 +195,8 @@ static BOOL k95dib_order(HDC dc, k95dib* d)
 	return ok;
 }
 
-static BOOL k95dib_open(HDC dc, k95dib* d)
+/* mono: a 1-bit DIB section is taken as well (a TransparentBlt source only: k95dib_get reads it, nothing writes it) */
+static BOOL k95dib_open_any(HDC dc, k95dib* d, BOOL mono)
 {
 	HGDIOBJ h;
 	DIBSECTION ds;
@@ -206,7 +208,8 @@ static BOOL k95dib_open(HDC dc, k95dib* d)
 		return FALSE;
 	ZeroMemory(&ds, sizeof(ds));
 	if ( GetObject(h, sizeof(ds), &ds) != (int) sizeof(ds) || !ds.dsBm.bmBits || ds.dsBmih.biCompression != BI_RGB
-		|| (ds.dsBmih.biBitCount != 8 && ds.dsBmih.biBitCount != 24 && ds.dsBmih.biBitCount != 32)
+		|| (ds.dsBmih.biBitCount != 8 && ds.dsBmih.biBitCount != 24 && ds.dsBmih.biBitCount != 32
+			&& !(mono && ds.dsBmih.biBitCount == 1))
 		|| ds.dsBm.bmWidth <= 0 || ds.dsBm.bmHeight <= 0 )
 		return FALSE;
 	d->bits = (BYTE*) ds.dsBm.bmBits;
@@ -214,7 +217,7 @@ static BOOL k95dib_open(HDC dc, k95dib* d)
 	d->h = ds.dsBm.bmHeight;
 	d->bpp = ds.dsBmih.biBitCount;
 	d->stride = ((d->w * d->bpp + 31) / 32) * 4;
-	if ( d->bpp == 8 && (d->npal = (int) GetDIBColorTable(dc, 0, 256, d->pal)) <= 0 )
+	if ( d->bpp <= 8 && (d->npal = (int) GetDIBColorTable(dc, 0, 256, d->pal)) <= 0 )
 		return FALSE;
 	GdiFlush();
 	d->topdown = ds.dsBmih.biHeight < 0;
@@ -231,6 +234,11 @@ static BOOL k95dib_open(HDC dc, k95dib* d)
 	else
 		d->cliprect = GetRgnBox(d->clip, &d->clipbox) == SIMPLEREGION;
 	return TRUE;
+}
+
+static BOOL k95dib_open(HDC dc, k95dib* d)
+{
+	return k95dib_open_any(dc, d, FALSE);
 }
 
 static void k95dib_close(k95dib* d)
@@ -258,7 +266,16 @@ static BYTE* k95dib_px(const k95dib* d, int x, int y)
 /* the colour of a pixel (inside the bitmap) as R, G, B (and the fourth byte of a 32-bit pixel) */
 static void k95dib_get(const k95dib* d, int x, int y, BYTE* rgba)
 {
-	const BYTE* p = k95dib_px(d, x, y);
+	const BYTE* p;
+	if ( d->bpp == 1 )
+	{
+		const BYTE* row = d->bits + (LONG) (d->topdown ? y : d->h - 1 - y) * d->stride;
+		int i = (row[x >> 3] >> (7 - (x & 7))) & 1;
+		const RGBQUAD* q = &d->pal[i < d->npal ? i : 0];
+		rgba[0] = q->rgbRed; rgba[1] = q->rgbGreen; rgba[2] = q->rgbBlue; rgba[3] = 0;
+		return;
+	}
+	p = k95dib_px(d, x, y);
 	if ( d->bpp == 8 )
 	{
 		const RGBQUAD* q = &d->pal[*p < d->npal ? *p : 0];
@@ -380,7 +397,8 @@ static void k95_alpha_resample(HDC dstdc, RGBQUAD* dst, int wd, int hd, HDC hdcS
 	DeleteDC(dc);
 }
 
-/* win95 port (round 6): TransparentBlt between two DIB sections (8, 24 or 32 bits per pixel) straight on the bits,
+/* win95 port (round 6): TransparentBlt between two DIB sections (8, 24 or 32 bits per pixel; round 7: also from a
+ * black and white 1-bit one) straight on the bits,
  * as 98 SE's MSIMG32 does: a source pixel whose R, G, B equal the transparent colour is left out, every other one
  * is written in its exact colour (an 8-bit destination: k95dib_index). 98's repeatable answers this reproduces
  * (verify/k98img.c, checksums recomputed offline): "stretch x2" into 32- and 24-bit DIB sections from a 32-bit
@@ -408,13 +426,19 @@ static BOOL k95_transparent_dib(HDC hdcDest, int xd, int yd, int wd, int hd, HDC
 		return FALSE;
 	if ( !k95dib_open(hdcDest, &d) )
 		return FALSE;
-	if ( !k95dib_open(hdcSrc, &s) )
+	if ( !k95dib_open_any(hdcSrc, &s, TRUE) )
 	{
 		k95dib_close(&d);
 		return FALSE;
 	}
 	/* one bitmap as source and destination (overlapping copies): the GDI route below works on copies */
 	if ( sr.right > s.w || sr.bottom > s.h || s.bits == d.bits )
+		goto done;
+	/* a 1-bit source only with a black (0) and white (1) colour table: there the colour table and the DC colours
+	 * the GDI route maps the bits with (text colour black, background white) give the same colours; the GDI route
+	 * into an 8-bit DIB section works on colour table indexes (SRCAND/SRCPAINT) and drew a white source pixel
+	 * that is the transparent colour as 33ffff (k98img [r6pix] "dib8 mono source pixels", round 6 on 95) */
+	if ( s.bpp == 1 && (s.npal != 2 || (*(DWORD*) &s.pal[0] & 0xFFFFFF) || (*(DWORD*) &s.pal[1] & 0xFFFFFF) != 0xFFFFFF) )
 		goto done;
 	if ( d.bpp == 8 )
 	{
@@ -680,16 +704,16 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
  *  FIXME: we don't support the Alpha channel properly
  */
 /* win95 port (round 6): one channel of a GRADIENT_RECT column (or row) i of n, as 98 SE's MSIMG32 steps it: a step of
- * ((c2 - c1) << 8) / n in 1/256 of the 16-bit value, value (c1 << 8) + step * i, the top 8 of its 24 bits. Matches
- * 98's repeatable checksums (verify/k98img.c [gradient] RECT_H, RECT_V, two RECT_H, upper-left below-right, low colour
- * bits 0x80, width 1, MM_ANISOTROPIC x2, RECT_V with alpha; [gradient2] two RECT_H, the second out of range - 32- and
- * 24-bit DIB sections, recomputed offline); 4.5.2's (c1 * (n - i) + c2 * i) / n >> 8 does not. Three other fixed-point
- * forms (floor instead of truncation, 16 fraction bits) give the same checksums and differ in about 0.4% of other
- * values - not settled by 98's data yet. */
+ * ((c2 - c1) << 16) / n (truncated) in 1/65536 of the 16-bit value, value (c1 << 16) + step * i, the top 8 of its 32
+ * bits. Matches 98's repeatable checksums (verify/k98img.c [gradient] RECT_H, RECT_V, two RECT_H, upper-left
+ * below-right, low colour bits 0x80, width 1, MM_ANISOTROPIC x2, RECT_V with alpha; [gradient2] two RECT_H, the second
+ * out of range - 32- and 24-bit DIB sections, recomputed offline) and, round 7, [r6pix] "gfix" (16 rectangles of
+ * pseudo-random colours and widths: 98's sums for 32 and 24 bits; round 6's 8 fraction bits gave other sums there).
+ * A floored step gives the same sums in every measured case (not told apart). */
 static BYTE k95_grad_step(COLOR16 c1, COLOR16 c2, int i, int n)
 {
-	LONG step = ((LONG) c2 - (LONG) c1) * 256 / n;
-	return (BYTE) ((((LONG) c1 << 8) + step * i) >> 16);
+	LONGLONG step = ((LONGLONG) c2 - (LONGLONG) c1) * 65536 / n;
+	return (BYTE) ((((LONGLONG) c1 << 16) + step * i) >> 24);
 }
 
 /* win95 port (round 6): one GRADIENT_RECT as 98 SE draws it: the two vertices go to device units first (98's
@@ -819,6 +843,127 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 	if ( saved )
 		RestoreDC(hdc, -1);
 	SetLastError(err);
+}
+
+/* win95 port (round 7): one GRADIENT_TRIANGLE as 98 SE draws it into a 24- or 32-bit DIB section, derived from
+ * verify/k98img.c [r6pix] "gtri rows" (98's first and last pixel of every row and their colours) and checked against
+ * 98's checksums of [gradient] TRIANGLE, TRIANGLE partly outside and [gradient2] "two TRIANGLEs, the first
+ * degenerate" (32 and 24 bits, recomputed offline): row y (y from the top vertex to the bottom one, the bottom one's
+ * row left out) covers the pixels x with xl <= x < xr, xl and xr the exact crossings of the row with the triangle's
+ * edges (an edge counts for the rows top <= y < bottom of it), and each pixel takes the exact barycentric mix of the
+ * three 16-bit vertex colours at (x, y), rounded to the nearest, top 8 bits. The alpha byte of a 32-bit pixel is
+ * mixed the same way (98's triangles with an alpha are not measured; its rectangles write the alpha byte). Only an
+ * MM_TEXT-like DC (device units = logical units at the vertices) and vertices within +-2^20 (exact 64-bit sums);
+ * FALSE = not drawn here (the caller draws it as before). The caller has rejected a degenerate triangle. */
+static BOOL k95_grad_tri(HDC hdc, const TRIVERTEX* t0, const TRIVERTEX* t1, const TRIVERTEX* t2)
+{
+	const TRIVERTEX* v[3];
+	POINT pt[3];
+	k95dib d;
+	LONGLONG den;
+	LONG ymin, ymax, y;
+	int k;
+	DWORD err = GetLastError();     /* the helper calls leave the last error as 98 leaves it */
+	v[0] = t0; v[1] = t1; v[2] = t2;
+	for (k = 0 ; k < 3 ; k++)
+	{
+		if ( v[k]->x > 0x100000 || v[k]->x < -0x100000 || v[k]->y > 0x100000 || v[k]->y < -0x100000 )
+			return FALSE;
+		pt[k].x = v[k]->x; pt[k].y = v[k]->y;
+	}
+	if ( GetObjectType(hdc) != OBJ_MEMDC || !LPtoDP(hdc, pt, 3) )
+	{
+		SetLastError(err);
+		return FALSE;
+	}
+	for (k = 0 ; k < 3 ; k++)
+		if ( pt[k].x != v[k]->x || pt[k].y != v[k]->y )
+		{
+			SetLastError(err);
+			return FALSE;
+		}
+	if ( !k95dib_open(hdc, &d) || d.bpp < 24 )
+	{
+		k95dib_close(&d);
+		SetLastError(err);
+		return FALSE;
+	}
+	den = ((LONGLONG) v[1]->x - v[0]->x) * ((LONGLONG) v[2]->y - v[0]->y)
+		- ((LONGLONG) v[2]->x - v[0]->x) * ((LONGLONG) v[1]->y - v[0]->y);
+	if ( !den )
+	{
+		k95dib_close(&d);
+		SetLastError(err);
+		return FALSE;
+	}
+	GdiFlush();
+	ymin = min(min(v[0]->y, v[1]->y), v[2]->y);
+	ymax = max(max(v[0]->y, v[1]->y), v[2]->y);
+	for (y = max(ymin, 0) ; y < ymax && y < d.h ; y++)
+	{
+		LONG xs[3];
+		int nx = 0, e;
+		LONG xl, xr, x;
+		for (e = 0 ; e < 3 ; e++)
+		{
+			const TRIVERTEX *p = v[e], *q = v[(e + 1) % 3];
+			LONGLONG num, dy;
+			if ( !((p->y <= y && y < q->y) || (q->y <= y && y < p->y)) )
+				continue;
+			/* x = p.x + (y - p.y) * (q.x - p.x) / (q.y - p.y), rounded up */
+			dy = (LONGLONG) q->y - p->y;
+			num = (LONGLONG) p->x * dy + ((LONGLONG) y - p->y) * ((LONGLONG) q->x - p->x);
+			if ( dy < 0 )
+			{
+				dy = -dy;
+				num = -num;
+			}
+			xs[nx++] = (LONG) (num >= 0 ? (num + dy - 1) / dy : -((-num) / dy));
+		}
+		if ( nx < 2 )
+			continue;
+		xl = min(xs[0], xs[1]);
+		xr = max(xs[0], xs[1]);
+		if ( xl < 0 )
+			xl = 0;
+		if ( xr > d.w )
+			xr = d.w;
+		for (x = xl ; x < xr ; x++)
+		{
+			LONGLONG n1, n2, n0, dd = den;
+			BYTE c[4];
+			int ch;
+			if ( !k95dib_visible(&d, x, y) )
+				continue;
+			n1 = ((LONGLONG) x - v[0]->x) * ((LONGLONG) v[2]->y - v[0]->y)
+				- ((LONGLONG) v[2]->x - v[0]->x) * ((LONGLONG) y - v[0]->y);
+			n2 = ((LONGLONG) v[1]->x - v[0]->x) * ((LONGLONG) y - v[0]->y)
+				- ((LONGLONG) x - v[0]->x) * ((LONGLONG) v[1]->y - v[0]->y);
+			n0 = dd - n1 - n2;
+			if ( dd < 0 )
+			{
+				dd = -dd; n0 = -n0; n1 = -n1; n2 = -n2;
+			}
+			for (ch = 0 ; ch < 4 ; ch++)
+			{
+				LONGLONG num, val;
+				LONG c0 = ch == 0 ? v[0]->Red : ch == 1 ? v[0]->Green : ch == 2 ? v[0]->Blue : v[0]->Alpha;
+				LONG c1 = ch == 0 ? v[1]->Red : ch == 1 ? v[1]->Green : ch == 2 ? v[1]->Blue : v[1]->Alpha;
+				LONG c2 = ch == 0 ? v[2]->Red : ch == 1 ? v[2]->Green : ch == 2 ? v[2]->Blue : v[2]->Alpha;
+				/* floor(num / dd + 1/2) = floor((2 num + dd) / (2 dd)); num >= 0 inside the triangle */
+				num = n0 * c0 + n1 * c1 + n2 * c2;
+				num = 2 * num + dd;
+				val = num >= 0 ? num / (2 * dd) : 0;
+				if ( val > 0xffff )
+					val = 0xffff;
+				c[ch] = (BYTE) (val >> 8);
+			}
+			k95dib_put(&d, x, y, c, NULL);
+		}
+	}
+	k95dib_close(&d);
+	SetLastError(err);
+	return TRUE;
 }
 
 BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
@@ -1001,6 +1146,9 @@ BOOL WINAPI GradientFill_NEW( HDC hdc, TRIVERTEX *vert_array, ULONG nvert,
               tri_answer = ((LONGLONG) v2->x - v1->x) * ((LONGLONG) v3->y - v1->y)
                 != ((LONGLONG) v3->x - v1->x) * ((LONGLONG) v2->y - v1->y);
               if ( !tri_answer )
+                continue;
+              /* round 7: 98's rasterisation and colours on the bits of a 24- or 32-bit DIB section */
+              if ( k95_grad_tri(hdc, v1, v2, v3) )
                 continue;
             }
           
