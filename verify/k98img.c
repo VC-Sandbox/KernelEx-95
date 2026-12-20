@@ -1128,6 +1128,62 @@ static void r10_case(unsigned t, unsigned c)
 	dib_free(&d);
 }
 
+/* [r11pix] (round 11): 98 SE's TransparentBlt from a monochrome source ([r8pix]) shows the source shifted one pixel
+ * right and a transparency that depends on whole source bytes, not on single pixels: a white pixel among black ones
+ * is transparent (with the pixel before it) only in the first byte of a row (x 0..7) and drawn white in later bytes;
+ * among white ones, a black pixel is not drawn at all, and only byte value 0xbf (x = 9, 17, 25) leaves one white
+ * pixel. One line per case: byte b (0 or 1) of source row 0 set to every value 0..255, the rest of the 32x24 source
+ * all black (0) or all white (1), white transparent, blend to 0,0; for each value "vv:" and destination row 0 from
+ * x 8b-1 to 8b+9 (k kept, 0 black, w white, ? other; x -1 printed as '-'): the full byte table settles the rule. */
+static const char* const g_r11_cases[] = { "mono byte0 on black", "mono byte0 on white", "mono byte1 on black",
+	"mono byte1 on white" };
+
+static void r11_case(unsigned t, unsigned c)
+{
+	static char line[12000];
+	dib d, bg, s;
+	int x, y, k, b = c >= 2, v = c & 1;
+	BOOL r = 1;
+	line[0] = 0;
+	if (!dib_new(&d, DW, DH, g_bpps[t]) || !dib_new(&bg, DW, DH, g_bpps[t]) || !dib_new(&s, SW, SH, 1))
+	{
+		LOG("  dib%-2d %-19s -> no DIB section\n", g_bpps[t], g_r11_cases[c]);
+		dib_free(&d);
+		dib_free(&bg);
+		dib_free(&s);
+		return;
+	}
+	background(&bg);
+	for (k = 0 ; k < 256 ; k++)
+	{
+		GdiFlush();
+		for (y = 0 ; y < SH ; y++)
+			for (x = 0 ; x < SW ; x++)
+				mono_set(&s, x, y, v);
+		s.px[b] = (BYTE) k;                   /* row 0 (the section is top-down), byte b */
+		memcpy(d.px, bg.px, d.stride * d.h);
+		r &= TransparentBlt(d.dc, 0, 0, SW, SH, s.dc, 0, 0, SW, SH, RGB(255, 255, 255));
+		GdiFlush();
+		sprintf(line + strlen(line), " %02x:", k);
+		for (x = 8 * b - 1 ; x <= 8 * b + 9 ; x++)
+		{
+			char* e = line + strlen(line);
+			if (x < 0)
+				e[0] = '-';
+			else
+			{
+				COLORREF cr = GetPixel(d.dc, x, 0);
+				e[0] = raw_px(&d, x, 0) == raw_px(&bg, x, 0) ? 'k' : cr == 0 ? '0' : cr == 0xFFFFFF ? 'w' : '?';
+			}
+			e[1] = 0;
+		}
+	}
+	LOG("  dib%-2d %-19s -> %d%s\n", g_bpps[t], g_r11_cases[c], r, line);
+	dib_free(&s);
+	dib_free(&bg);
+	dib_free(&d);
+}
+
 /********************************* children *********************************/
 
 struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
@@ -1145,6 +1201,7 @@ static const struct sec_t g_secs[] = {
 	{ 'q', g_r7_cases, sizeof(g_r7_cases) / sizeof(g_r7_cases[0]), 16, r7_case },
 	{ 'w', g_r8_cases, sizeof(g_r8_cases) / sizeof(g_r8_cases[0]), 21, r8_case },
 	{ 'x', g_r10_cases, sizeof(g_r10_cases) / sizeof(g_r10_cases[0]), 18, r10_case },
+	{ 'y', g_r11_cases, sizeof(g_r11_cases) / sizeof(g_r11_cases[0]), 19, r11_case },
 };
 #define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
 #define CHILD_WAIT 30000
@@ -1395,6 +1452,10 @@ int main(int argc, char** argv)
 	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
 		for (c = 0 ; c < sec_find('x')->n ; c++)
 			run_cases('x', t, c, c + 1);
+	LOG("[r11pix] TransparentBlt from a monochrome source, byte tables (added in round 11)\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		for (c = 0 ; c < sec_find('y')->n ; c++)
+			run_cases('y', t, c, c + 1);
 	LOG("done\n");
 	fclose(g);
 	return 0;
