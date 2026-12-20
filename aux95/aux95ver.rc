@@ -1,0 +1,19 @@
+/*
+ *  KernelEx - Windows 95 port (GPL v2)
+ *
+ *  The version resource of an aux95 DLL: the fixed file information (numbers and flags only, no strings) of
+ *  Windows 98 SE's DLL of the same name, so GetFileVersionInfo/VerQueryValue("\\") answer as on 98 SE for programs
+ *  that check the version. Makefile.clang passes the values (read from Windows 98 SE's files: AUX95_VER_<dll>).
+ */
+#include <winver.h>
+
+1 VERSIONINFO
+FILEVERSION K95V1, K95V2, K95V3, K95V4
+PRODUCTVERSION K95V1, K95V2, K95V3, K95V4
+FILEFLAGSMASK 0x3fL
+FILEFLAGS K95FLAGS
+FILEOS K95OS
+FILETYPE K95TYPE
+FILESUBTYPE 0x0L
+BEGIN
+END

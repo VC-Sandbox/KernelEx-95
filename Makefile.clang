@@ -360,6 +360,18 @@ $(OUT)/obj/aux95/oleacc/oleacc.tlb: aux95/oleacc/oleacc.idl
 $(OUT)/obj/aux95/oleacc/oleacc.res.o: aux95/oleacc/oleacc.rc $(OUT)/obj/aux95/oleacc/oleacc.tlb
 	@mkdir -p $(dir $@); $(WINDRES) -I $(OUT)/obj/aux95/oleacc $< -o $@
 $(OUT)/aux95/oleacc.dll: $(OUT)/obj/aux95/oleacc/oleacc.res.o
+# the fixed file version of Windows 98 SE's DLL of the same name (aux95/aux95ver.rc; numbers and flags only, read
+# from 98 SE's files: version, FILEFLAGS, FILEOS, FILETYPE) for the DLLs whose version the parity probes compare
+AUX95_VER_powrprof = 5 0 910 1900 0x8L 0x40004L 0x2L
+AUX95_VER_hid = 4 10 0 2222 0x0L 0x40004L 0x2L
+AUX95_VER_sti = 4 10 0 1998 0x0L 0x10001L 0x1L
+AUX95_VER_NAMES = K95V1 K95V2 K95V3 K95V4 K95FLAGS K95OS K95TYPE
+define AUX95_VER_RULE
+$(OUT)/obj/aux95/$(1)/ver.res.o: aux95/aux95ver.rc Makefile.clang
+	@mkdir -p $$(dir $$@); $$(WINDRES) $$(join $$(addsuffix =,$$(addprefix -D,$$(AUX95_VER_NAMES))),$$(AUX95_VER_$(1))) $$< -o $$@
+$(OUT)/aux95/$(1).dll: $(OUT)/obj/aux95/$(1)/ver.res.o
+endef
+$(foreach d,powrprof hid sti,$(eval $(call AUX95_VER_RULE,$(d))))
 aux95: $(AUX95_DLLS)
 .PHONY: aux95
 
