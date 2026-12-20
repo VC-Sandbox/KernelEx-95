@@ -383,6 +383,16 @@ static void t_powrprof(void)
 	}
 	dump_key(HKEY_CURRENT_USER, "Control Panel\\PowerCfg", 0);
 	dump_key(HKEY_LOCAL_MACHINE, "Software\\Microsoft\\Windows\\CurrentVersion\\Controls Folder\\PowerCfg", 0);
+	{
+		/* added round 11 (machine state, not an answer to compare): what APM tells the system, for
+		   GetPwrCapabilities' ApmPresent/SystemS1 and CallNtPowerInformation(5) (SYSTEM_BATTERY_STATE) */
+		SYSTEM_POWER_STATUS ps;
+		BOOL ok;
+		memset(&ps, 0x55, sizeof(ps));
+		ok = GetSystemPowerStatus(&ps);
+		P(" info: GetSystemPowerStatus = %d AC %u flag %u percent %u life %ld full %ld", ok, ps.ACLineStatus,
+		  ps.BatteryFlag, ps.BatteryLifePercent, (long) ps.BatteryLifeTime, (long) ps.BatteryFullLifeTime);
+	}
 }
 
 /******************************** USP10 ********************************/
@@ -592,7 +602,16 @@ static void sti_value_get(sti_obj* s, BOOL w, const char* what, const void* dev,
 	DWORD type = 0x5555, cb = cb0;
 	HRESULT hr;
 	memset(data, 0xcc, sizeof(data));
+	/* guarded (round 11): 98 SE's ANSI object faults on "ICMProfile, size 3" (s98l k98auxp.fault.txt), which ended
+	   the probe there; now that case prints "fault" and the rest is measured. Lines without a fault are unchanged. */
+	if (setjmp(jb))
+	{
+		P("  values GetDeviceValue(%s) = fault", what);
+		return;
+	}
+	guarded = 1;
 	hr = s->v->GetDeviceValue(s, (void*) dev, (void*) val, &type, nodata ? NULL : data, nocb ? NULL : &cb);
+	guarded = 0;
 	P("  values GetDeviceValue(%s) = %08lx type %lu cb %lu data %02x%02x%02x%02x%02x%02x%02x%02x", what, hr, type, cb,
 	  data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]);
 }
