@@ -17,6 +17,9 @@
  *               of the RGB bytes only, then per row of the first 24 columns the alpha bytes and the RGB pixels
  *               (run-length), the alpha of every row and the RGB of every row (run-length, whole width) - settles
  *               where [draw] 002d's checksum differs when left/middle/right are equal
+ *    [drawb]    (round 8b, after every older line) the alpha of the icon's last column in 95's own DrawCaption 000d
+ *               alone, after DrawCaption into another DIB over 00/ff fills (with and without the icon), and after
+ *               BitBlt row runs beginning next to it
  *    [title]    the probe's own active title bar: left, middle and right pixel (gradient on 98, solid on 95)
  *  The colour depth is printed first: 98 draws no gradient at 256 colours or fewer.
  *    k98capt > k98capt.log
@@ -326,6 +329,82 @@ static void draw_alpha(HWND hwnd)
 	DeleteDC(dc);
 }
 
+/* round 8b: what decides the alpha byte of the icon's last column (column 17, rows 3-14) in 95's own DrawCaption
+ * 000d over the 0x77 fill (the flags without DC_GRADIENT, so KernelEx passes them straight to 95's): case 0 alone;
+ * case 1 right after the same DrawCaption into another 32-bit DIB over a 00 and then an ff fill; case 2 the same
+ * with flags 0009 (no icon) in the other DIB; case 3 alone, then a BitBlt of one row run at column 18-199 of every
+ * row from a zero-filled 32-bit DIB. Printed: the alpha of columns 16 and 17 for rows 3-14 */
+static void draw_order(HWND hwnd)
+{
+	BITMAPINFO bi;
+	DWORD *bits, *obits, *zbits;
+	HDC dc = CreateCompatibleDC(NULL), odc = CreateCompatibleDC(NULL), zdc = CreateCompatibleDC(NULL);
+	HBITMAP bmp, obmp, zbmp, old, oold, zold;
+	int c, y, w = 200, h = 18;
+	memset(&bi, 0, sizeof(bi));
+	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+	bi.bmiHeader.biWidth = w;
+	bi.bmiHeader.biHeight = -h;
+	bi.bmiHeader.biPlanes = 1;
+	bi.bmiHeader.biBitCount = 32;
+	bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void**) &bits, NULL, 0);
+	obmp = CreateDIBSection(odc, &bi, DIB_RGB_COLORS, (void**) &obits, NULL, 0);
+	zbmp = CreateDIBSection(zdc, &bi, DIB_RGB_COLORS, (void**) &zbits, NULL, 0);
+	if (!bmp || !obmp || !zbmp)
+	{
+		printf("[drawb] no DIB section\n");
+		if (bmp) DeleteObject(bmp);
+		if (obmp) DeleteObject(obmp);
+		if (zbmp) DeleteObject(zbmp);
+		DeleteDC(dc);
+		DeleteDC(odc);
+		DeleteDC(zdc);
+		return;
+	}
+	old = (HBITMAP) SelectObject(dc, bmp);
+	oold = (HBITMAP) SelectObject(odc, obmp);
+	zold = (HBITMAP) SelectObject(zdc, zbmp);
+	memset(zbits, 0, w * h * 4);
+	for (c = 0; c < 4; c++)
+	{
+		RECT r = { 0, 0, w, h };
+		BOOL ret;
+		if (c == 1 || c == 2)
+		{
+			UINT f = c == 1 ? DC_ACTIVE | DC_TEXT | DC_ICON : DC_ACTIVE | DC_TEXT;
+			memset(obits, 0x00, w * h * 4);
+			GdiFlush();
+			DrawCaption(hwnd, odc, &r, f);
+			memset(obits, 0xFF, w * h * 4);
+			GdiFlush();
+			DrawCaption(hwnd, odc, &r, f);
+		}
+		memset(bits, 0x77, w * h * 4);
+		GdiFlush();
+		ret = DrawCaption(hwnd, dc, &r, DC_ACTIVE | DC_TEXT | DC_ICON);
+		GdiFlush();
+		if (c == 3)
+		{
+			for (y = 0; y < h; y++)
+				BitBlt(dc, 18, y, w - 18, 1, zdc, 18, y, SRCCOPY);
+			GdiFlush();
+		}
+		printf("[drawb] case %d ret %d col16/17 alpha:", c, ret);
+		for (y = 3; y <= 14; y++)
+			printf(" %02lx/%02lx", bits[y * w + 16] >> 24, bits[y * w + 17] >> 24);
+		printf("\n");
+	}
+	SelectObject(dc, old);
+	SelectObject(odc, oold);
+	SelectObject(zdc, zold);
+	DeleteObject(bmp);
+	DeleteObject(obmp);
+	DeleteObject(zbmp);
+	DeleteDC(dc);
+	DeleteDC(odc);
+	DeleteDC(zdc);
+}
+
 static void title(HWND hwnd)
 {
 	RECT wr;
@@ -405,6 +484,7 @@ int main(void)
 	title(hwnd);
 	draw(hwnd);   /* last: Wine 9 faults in DrawCaption(DC_GRADIENT) of an inactive caption */
 	draw_alpha(hwnd);   /* round 6: new lines after every older one */
+	draw_order(hwnd);   /* round 8b: after every older line */
 	DestroyWindow(hwnd);
 	printf("done\n");
 	return 0;
