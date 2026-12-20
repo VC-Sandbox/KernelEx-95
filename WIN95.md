@@ -2302,7 +2302,8 @@ shares; "decision" - recorded user decisions (dates in this file).
 **Summary.** 68 logs. 17 identical: k98c3d, k98cab (both time out in the same fault box: a same-on-both line),
 k98cab_qbad0-3, k98desk, k98desk_install, k98gdi, k98grad, k98k32i, k98mwmo, k98stes_seq, k98uspf, k98uspf_real,
 k98uspt, k98uspt_corpus. 11 on one side only, all accounted for: the restart probes k98dirn_setup, k98ronc,
-k98ronc_setup run in their own boots and are identical there (s98g / u95g); k98stes_hold/none/sys are compared as
+k98ronc_setup run in their own boots (s98g / u95g): k98dirn, k98dirn_setup and k98ronc_setup are identical there, k98ronc
+differs only in the order of its HKCU [ran] lines (row below); k98stes_hold/none/sys are compared as
 s98x / u95e (below); k98stub_install equals 95's u95x run but for the k98stub lines below; k98addr is 98's SETUPX
 DWORD (decision: SETUPX keeps 95's REG_BINARY); k98auxp_args is 98-only reference data (export argument bytes; 98's
 probe faults after "done"); k98ks: 98 SE not run (no log); k98img_off: both fail (98's own MSIMG32 faults; native 95
@@ -2320,8 +2321,15 @@ Open items, each with what settles it: (1) k98img mono TransparentBlt - deriving
 s98z's [r7pix]/[r8pix]/[r11pix] (repeatable: s98l = s98z; drawn colour always the source pixel to the left - proven
 over 1128 measured pixels; transparency not local - no window of up to 5 source pixels with the byte position, and
 no one- or two-pixel scan state, fits) - if the rule needs it, a two-byte table (byte 0 and byte 1 varied together)
-on 98 SE; (2) IPHLPAPI 4.00.1500's stub exports on the 95 machine - copy that DLL from the 95u disk into the private
-reference set, list its ERROR_NOT_SUPPORTED stubs per export and stand in for them as for CFGMGR32 4.10.1422;
+on 98 SE; (2) IPHLPAPI 4.00.1500's stub exports on the 95 machine - the DLL is in the private reference set (all95u,
+FileVersion 4.00.1500.1); its "push 32h / pop eax / ret N" stubs are AddIPAddress, CreateProxyArpEntry,
+DeleteIPAddress, DeleteProxyArpEntry, FlushIpNetTableFromStack, GetAdapterIndex, GetAdaptersInfo,
+GetBestInterfaceFromStack, GetIgmpList, GetInterfaceInfo, GetNetworkParams, GetPerAdapterInfo, IpReleaseAddress,
+IpRenewAddress, NTPTimeToNTFileTime, NTTimeToNTPTime, NhpAllocateAndGetInterfaceInfoFromStack,
+NhpGetInterfaceIndexFromStack, NotifyAddrChange, NotifyRouteChange, SendARP, SetBlockRoutes and SetRouteWithRef
+(GetRTTAndHopCount is a real function there: its last error 0 for a silent host comes from inside it). Standing in
+for these as for CFGMGR32 4.10.1422 needs aux95's TDI/registry code built into kexbases as 'u' entries and the
+stub pattern added to k95_tables.c exports_update_stub - a package of its own;
 (3) the Z: box - native `SUBST Z: C:\WINDOWS` and `SUBST Z: /D` on 95 with Explorer running (KernelEx not involved)
 tells 95's own Explorer behaviour from KernelEx's; (4) ksse - one 98 SE run under KVM (every 98 SE reference so far
 ran under TCG). Round-14 fixes to confirm on 95: k98auxp (r12 CM_Get_Child lines err 0, GetPwrCapabilities /
@@ -2338,7 +2346,7 @@ CallNtPowerInformation(4) and (12) bytes), k98u32n (UserTickleTimer = the low wo
 | k98auxp | CallNtPowerInformation(12) 0 with 82, 0, -15, 0 / STATUS_NOT_IMPLEMENTED | the same 16 bytes in every 98 run, same power state and scheme | fixed in round 14 for that state; to be measured |
 | k98auxp | PowerCfg keys dumped / "none"; "info r12:" NTKERN key subkeys / none | 95 has neither PowerCfg key (POWRPROF reads 98's setup values then: equal ReadPwrScheme lines) nor NTKERN | machine |
 | k98auxp | STI ANSI GetDeviceValue: 98 "fault" in 2 of 6 calls (different calls in its two objects) / KernelEx's answers | 98's ANSI GetDeviceValue faults reading; which call faults changes between objects | 98 fault, not copied |
-| k98auxp | IPHLPAPI file version line, GetInterfaceInfo 2 / 0 adapters, its two GetAdapterIndex lines, GetRTTAndHopCount(192.0.2.1) last error 11010 / 0 | the 95 machine has Microsoft's IPHLPAPI 4.00.1500 in SYSTEM (no version resource read by the probe), whose functions are ERROR_NOT_SUPPORTED stubs; KnownDLLs95 yields to an installed DLL; aux95's copy gives 98's answers (p95) | open: plan (2) above |
+| k98auxp | IPHLPAPI file version line, GetInterfaceInfo 2 / 0 adapters, its two GetAdapterIndex lines, GetRTTAndHopCount(192.0.2.1) last error 11010 / 0 | the 95 machine has Microsoft's IPHLPAPI 4.00.1500 in SYSTEM (file version 5.0.1717.2 / 4.0.1500.1), whose GetInterfaceInfo and GetAdapterIndex are ERROR_NOT_SUPPORTED stubs and whose real GetRTTAndHopCount leaves the last error 0; KnownDLLs95 yields to an installed DLL; aux95's copy gives 98's answers (p95) | open: plan (2) above |
 | k98brush | GetObject(W) 0 / 12 ([create], [small], [small2], [getobj]); DefWindowProcW "no window" / drawn ([window], [window2]) | stock 98 has no GetObjectW / DefWindowProcW | by design |
 | k98brush | [invalid] 38 FillRect(dc, NULL, pattern) changed 4096 / 0; [invalid3] 53 a new CreateCompatibleBitmap's pixels (9e9e9e / 9f9f9f) | FillRect(dc, NULL) changes 0, 3904 or 4096 pixels in different 98 runs (KernelEx: 0); the new bitmap holds old memory on both | machine memory / 98 noise, not copied |
 | k98brush | [invalid] 34, [invalid2] 47: CreateBrushIndirect(NULL) LOGBRUSH and PatBlt colour | 98 reads a LOGBRUSH at address 0 (s98m 650000, s98z 450000) | 98 uninitialised, not copied |
@@ -2396,6 +2404,8 @@ CallNtPowerInformation(4) and (12) bytes), k98u32n (UserTickleTimer = the low wo
 | ksse | SSE/x87 check counts, thread churn time | timing of the run | noise |
 | k98stes_none, k98stes_sys (s98x / u95e) | saver timeout 840 / 900; saver start 65 s / 60 or 120 s in `none` | each machine's setting; 95 USER's own countdown (it varies between 95 runs) | machine / native 95 |
 | k98stes_none, _sys (s98z) | SPI_GETSCREENSAVERRUNNING 1 with no saver window | 98's answer is USER's own flag; KernelEx answers by the saver window | documented (known difference, SPI 114 above) |
+| k98ronc (s98g / u95g, also s98z / u95z) | order of the HKCU "[ran]" lines and their "K98 values left" counts | the same set of values runs and is deleted on both; the order is the order the started programs reach the registry, and it differs between 98 runs too (s98f, s98g, s98z: three different orders) | timing noise |
+| k98gdi, k98c3d ("info:" lines only) | screen/memDC ICM profile name; [icm2] modules loaded by the first ICM call (98: MSCMS.DLL ICM32.DLL / 95: ICM32.DLL); CTL3D32 module path | each system's installed default profile; 98's GDI loads its ICM 2 engine (MSCMS), 95's GDI its ICM 1 engine (ICM32) - shared system component; KnownDLLs95 folder | machine / 95 component / kept, documented |
 | k98addr (s98z / u95x) | SETUPX AddReg dword: REG_DWORD 4 bytes / REG_BINARY with the INF byte count | 95's 16-bit SETUPX | decision 2026-12-19 (leave as is) |
 
 ## DirectX 9 on Windows 95
