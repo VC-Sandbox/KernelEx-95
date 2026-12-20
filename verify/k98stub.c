@@ -676,8 +676,8 @@ static void t_common(int internal)
 }
 
 /* added round 12: the drive letters and their types (GetDriveTypeA) at a point of the run, kept for one line at the
- * end - 95's Explorer showed "Z:\\ is not accessible" after this probe in several runs (98 SE never did), the probe
- * never names Z: itself */
+ * end - 95's Explorer showed "Z:\\ is not accessible" after this probe in several runs (98 SE never did); t_ddd's
+ * SUBST drive "X:" is the last free letter, Z: on a machine without higher drives */
 static char drives_line[4][160];
 static void drives_at(int k)
 {
