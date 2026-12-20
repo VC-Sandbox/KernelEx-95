@@ -36,6 +36,7 @@ typedef struct
 	DWORD access;                              /* PROFILE_READ / PROFILE_READWRITE */
 	HANDLE file;                               /* a profile file opened for writing, else INVALID_HANDLE_VALUE */
 	BOOL dirty;                                /* changed since it was opened (written back on close) */
+	BOOL k95_edited;                           /* the tag table was edited (no size field check against the image) */
 } K95PROF;
 
 /* a tag of a profile */

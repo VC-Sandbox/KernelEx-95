@@ -461,6 +461,7 @@ X95 BOOL WINAPI x95_GetPS2ColorRenderingDictionary(HPROFILE h, DWORD intent, PBY
 {
 	K95PROF* p = k95_prof_from_handle(h);
 	PSOUT o = { NULL, 0, 0, FALSE };
+	DWORD le;
 	if (!p)
 		return FALSE;
 	if (!size || intent > 3)
@@ -473,11 +474,15 @@ X95 BOOL WINAPI x95_GetPS2ColorRenderingDictionary(HPROFILE h, DWORD intent, PBY
 		SetLastError(ERROR_INVALID_PROFILE);
 		return FALSE;
 	}
+	le = GetLastError();
 	if (!own_ps(p, 'psd0' + intent, &o) && !crd(h, p, intent, &o))
 	{
 		k95_free(o.b);
 		return FALSE;
 	}
+	/* measured: 98 SE leaves the last error as it was after a dictionary it made (the transforms built for it
+	 * here set their own) */
+	SetLastError(le);
 	return answer(&o, buf, size, binary);
 }
 

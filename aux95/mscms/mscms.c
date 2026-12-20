@@ -18,9 +18,8 @@
  *  ERROR_INVALID_PROFILE; a memory profile is checked at once and copied - the caller's buffer is never changed).
  *  The header's own size field is the profile's size (GetColorProfileFromHandle, the file written on close).
  *  A header is usable while the image has 132 bytes, the size field is at least 132 and the signature is "acsp".
- *  Edits (SetColorProfileElementSize/Reference) rebuild the profile with its tags in order; the byte layout after
- *  edits differs from 98 SE's, which moves data in place (measured: removing a tag can leave a broken table entry
- *  there - not copied).
+ *  Edits (SetColorProfileElementSize/Reference, SetColorProfileElement on a shared tag) move the bytes in place
+ *  as 98 SE does (described before set_size).
  */
 #include "mscms.h"
 #include <string.h>
@@ -465,6 +464,16 @@ static void copy_out(const K95PROF* p, BYTE* buf, DWORD n)
 		memset(buf + k, 0, n - k);
 }
 
+/* n bytes of the image from off; bytes past the image (only an edited profile has entries reaching there) as zeros */
+static void img_read(const K95PROF* p, DWORD off, DWORD n, BYTE* buf)
+{
+	DWORD k = off < p->size ? p->size - off : 0;
+	if (k > n)
+		k = n;
+	memcpy(buf, p->data + off, k);
+	memset(buf + k, 0, n - k);
+}
+
 static DWORD header_size(const K95PROF* p)
 {
 	return p->size >= 4 ? be32(p->data) : 0;
@@ -691,7 +700,7 @@ X95 BOOL WINAPI x95_GetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset
 		SetLastError(ERROR_TAG_NOT_FOUND);
 		return FALSE;
 	}
-	if (t.off > p->size || t.len > p->size - t.off)
+	if ((t.off > p->size || t.len > p->size - t.off) && !p->k95_edited)
 	{
 		SetLastError(ERROR_INVALID_PROFILE);
 		return FALSE;
@@ -703,7 +712,7 @@ X95 BOOL WINAPI x95_GetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset
 		SetLastError(ERROR_INSUFFICIENT_BUFFER);
 		return FALSE;
 	}
-	if (offset > t.len)
+	if (offset >= t.len)                       /* measured: the offset of the end too */
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -712,7 +721,7 @@ X95 BOOL WINAPI x95_GetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset
 	n = t.len - offset;
 	if (n > *size)
 		n = *size;
-	memcpy(buf, p->data + t.off + offset, n);
+	img_read(p, t.off + offset, n, (BYTE*) buf);
 	*size = n;
 	return TRUE;
 }
@@ -736,6 +745,8 @@ static K95PROF* writable(HPROFILE h)
 	return p;
 }
 
+static BOOL set_size(K95PROF* p, TAGTYPE tag, DWORD size);
+
 X95 BOOL WINAPI x95_SetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset, PDWORD size, PVOID buf)
 {
 	K95PROF* p;
@@ -749,17 +760,30 @@ X95 BOOL WINAPI x95_SetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset
 	}
 	if (!(p = writable(h)))
 		return FALSE;
+	if (!p->k95_edited && be32(p->data) > p->size)
+	{
+		SetLastError(ERROR_INVALID_PROFILE);
+		return FALSE;
+	}
 	if (!find_entry(p, tag, &t))
 	{
 		SetLastError(ERROR_TAG_NOT_FOUND);
 		return FALSE;
 	}
-	if (t.off > p->size || t.len > p->size - t.off)
+	if ((t.off > p->size || t.len > p->size - t.off) && !p->k95_edited)
 	{
 		SetLastError(ERROR_INVALID_PROFILE);
 		return FALSE;
 	}
-	if (offset > t.len)
+	/* a shared tag: 98 SE first resizes the tag with the swapped name (see the edits below), then writes into the
+	 * shared data */
+	if (shared(p, &t))
+	{
+		if (!set_size(p, (tag >> 24) | (tag >> 8 & 0xff00) | (tag << 8 & 0xff0000) | (tag << 24), t.len))
+			return FALSE;
+		find_entry(p, tag, &t);
+	}
+	if (offset >= t.len)                       /* measured: the offset of the end too */
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -767,196 +791,239 @@ X95 BOOL WINAPI x95_SetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset
 	n = t.len - offset;
 	if (n > *size)
 		n = *size;
-	memcpy(p->data + t.off + offset, buf, n);
+	if (t.off + offset < p->size)              /* in an edited profile: dropped past the image (see set_size) */
+		memcpy(p->data + t.off + offset, buf, n < p->size - (t.off + offset) ? n : p->size - (t.off + offset));
 	*size = n;
 	p->dirty = TRUE;
 	return TRUE;
 }
 
-/* edits that change the tag table: the profile is rebuilt from a list of tags (data shared where it was) */
-typedef struct { DWORD sig; const BYTE* d; DWORD len; int group; BYTE* own; } EDIT;
+/* Edits that change the tag table work on the bytes in place, as Windows 98 SE's MSCMS does (measured as a black
+ * box with verify/k98icm.c [edit] and single-step edit sequences; T is the header's size field, R4 rounds up to 4):
+ * - a new tag (SetColorProfileElementSize of a missing tag): its table entry is added at the end of the table, the
+ *   data behind the table moves 12 bytes up, every offset grows by 12; its zeroed data starts at R4(T + 12); T
+ *   becomes that offset plus the size (not rounded).
+ * - SetColorProfileElementReference: the entry is added the same way with the other tag's (moved) offset and size;
+ *   T becomes R4(T) + 12.
+ * - resizing a tag no other entry shares: the data behind it moves by R4(new) - R4(old), so do the offsets behind
+ *   it and T; its size becomes the new one.
+ * - resizing a shared tag: it gets a new zeroed block of the new size at R4(T), T = its end, but its table entry
+ *   keeps the old size.
+ * - removing (size 0) a tag no other entry shares: its R4(size) bytes and its entry go, T = R4(T) - R4(size) - 12;
+ *   removing a shared tag removes only its entry, T - 12.
+ * - SetColorProfileElement on a shared tag first resizes a tag named with the bytes of the tag swapped ('rTRC' ->
+ *   'CRTr') to the tag's size (added when missing), then writes into the shared data.
+ * An entry can be left pointing past T this way (a shared tag shrunk, the last tag grown within its padding); 98 SE
+ * then reads and writes past its buffer. Here, in an edited profile, the bytes past the image read as zeros and
+ * writes there are dropped (the closest safe answer; 98's buffer gave zeros under wine). Before the first edit, a size field larger than the image is
+ * ERROR_INVALID_PROFILE, as on 98 SE; a size field inside the tag table (98 SE faults) is ERROR_INVALID_PROFILE. */
+#define R4(x) (((x) + 3) & ~3)
 
-static BOOL rebuild(K95PROF* p, EDIT* e, DWORD n)
+/* the image holds at least n bytes (zeros added) */
+static BOOL img_need(K95PROF* p, DWORD n)
 {
-	DWORD i, j, size = 132 + 12 * n, *off;
 	BYTE* d;
-	off = (DWORD*) k95_alloc(n * sizeof(DWORD) + 4);
-	if (!off)
-		return FALSE;
-	for (i = 0 ; i < n ; i++)
-		if (e[i].group == (int) i)
-		{
-			size = (size + 3) & ~3;
-			off[i] = size;
-			size += e[i].len;
-		}
-	size = (size + 3) & ~3;
-	if (!(d = (BYTE*) k95_alloc(size)))
+	if (n <= p->size)
+		return TRUE;
+	if (n > 0x40000000 || !(d = (BYTE*) k95_realloc(p->data, n)))
 	{
-		k95_free(off);
+		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 		return FALSE;
 	}
-	memcpy(d, p->data, 128);
-	put32(d, size);
-	put32(d + 128, n);
-	for (i = 0 ; i < n ; i++)
-	{
-		j = e[i].group;
-		put32(d + 132 + 12 * i, e[i].sig);
-		put32(d + 136 + 12 * i, off[j]);
-		put32(d + 140 + 12 * i, e[j].len);
-		if (j == i && e[i].len && e[i].d)
-			memcpy(d + off[i], e[i].d, e[i].len);
-	}
-	k95_free(off);
-	k95_free(p->data);
+	memset(d + p->size, 0, n - p->size);
 	p->data = d;
-	p->size = size;
-	p->dirty = TRUE;
+	p->size = n;
 	return TRUE;
 }
 
-/* the tag list of a profile, with room for one more */
-static EDIT* edit_list(const K95PROF* p, DWORD* n)
+/* the size field and the tag count of a profile about to be edited; FALSE (error set) when it cannot be */
+static BOOL edit_begin(K95PROF* p, DWORD* t, DWORD* n)
 {
-	DWORD c = k95_prof_count(p), i, k;
-	EDIT* e;
-	if (c > (p->size - 132) / 12)
-		c = (p->size - 132) / 12;
-	if (!(e = (EDIT*) k95_alloc((c + 1) * sizeof(EDIT))))
-		return NULL;
-	for (i = 0 ; i < c ; i++)
+	*t = be32(p->data);
+	*n = k95_prof_count(p);
+	if ((!p->k95_edited && *t > p->size) || *n > (*t - 132) / 12)
 	{
-		const BYTE* t = p->data + 132 + 12 * i;
-		DWORD off = be32(t + 4), len = be32(t + 8);
-		e[i].sig = be32(t);
-		if (off > p->size || len > p->size - off)
-			off = len = 0;
-		e[i].d = p->data + off;
-		e[i].len = len;
-		e[i].group = i;
-		for (k = 0 ; k < i ; k++)
-			if (e[k].d == e[i].d && e[k].len == len && len)
-			{
-				e[i].group = k;
-				break;
-			}
+		SetLastError(ERROR_INVALID_PROFILE);
+		return FALSE;
 	}
-	*n = c;
-	return e;
+	return img_need(p, *t);
 }
 
-static int edit_find(const EDIT* e, DWORD n, DWORD sig)
+/* the end of an edit: the new size field, zeros past it */
+static BOOL edit_end(K95PROF* p, DWORD t)
+{
+	put32(p->data, t);
+	p->k95_edited = TRUE;
+	p->dirty = TRUE;
+	if (!img_need(p, t))
+		return FALSE;
+	memset(p->data + t, 0, p->size - t);
+	return TRUE;
+}
+
+/* every table entry's offset moves by delta (only those above "above" when that is not ~0) */
+static void edit_shift(K95PROF* p, DWORD n, DWORD above, DWORD delta)
 {
 	DWORD i;
 	for (i = 0 ; i < n ; i++)
-		if (e[i].sig == sig)
+	{
+		BYTE* e = p->data + 132 + 12 * i;
+		DWORD o = be32(e + 4);
+		if (above == ~0u || o > above)
+			put32(e + 4, o + delta);
+	}
+}
+
+static int entry_index(const K95PROF* p, DWORD n, DWORD sig)
+{
+	DWORD i;
+	for (i = 0 ; i < n ; i++)
+		if (be32(p->data + 132 + 12 * i) == sig)
 			return i;
 	return -1;
 }
 
-/* entry i stops sharing: the first other member of its group becomes the group's owner */
-static void edit_unshare(EDIT* e, DWORD n, DWORD i)
+/* a new table entry (sig, offset, size) at the end of the table; the data behind it moves up 12 bytes */
+static BOOL edit_add_entry(K95PROF* p, DWORD t, DWORD n, DWORD sig, DWORD off, DWORD len, DWORD need)
 {
-	DWORD k;
-	int owner = -1;
-	for (k = 0 ; k < n ; k++)
-		if (k != i && e[k].group == e[i].group)
+	DWORD tend = 132 + 12 * n;
+	if (!img_need(p, need > t + 12 ? need : t + 12))
+		return FALSE;
+	memmove(p->data + tend + 12, p->data + tend, t - tend);
+	edit_shift(p, n, ~0u, 12);
+	put32(p->data + tend, sig);
+	put32(p->data + tend + 4, off);
+	put32(p->data + tend + 8, len);
+	put32(p->data + 128, n + 1);
+	return TRUE;
+}
+
+static BOOL set_size(K95PROF* p, TAGTYPE tag, DWORD size)
+{
+	DWORD t, n, o, l, tend;
+	K95TAG tg;
+	int i;
+	BYTE* e;
+	if (!edit_begin(p, &t, &n))
+		return FALSE;
+	i = entry_index(p, n, tag);
+	if (i < 0)
+	{
+		DWORD off = R4(t + 12);
+		if (!size)
 		{
-			if (owner < 0)
-				owner = k;
-			e[k].group = owner;
+			SetLastError(ERROR_TAG_NOT_FOUND);
+			return FALSE;
 		}
-	e[i].group = i;
+		if (size > 0x40000000 || !edit_add_entry(p, t, n, tag, off, size, off + size))
+		{
+			SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+			return FALSE;
+		}
+		memset(p->data + t + 12, 0, off + size - (t + 12));
+		return edit_end(p, off + size);
+	}
+	e = p->data + 132 + 12 * i;
+	tg.sig = tag;
+	tg.off = o = be32(e + 4);
+	l = be32(e + 8);
+	tend = 132 + 12 * n;
+	if (o > 0x40000000 || l > 0x40000000)
+	{
+		SetLastError(ERROR_INVALID_PROFILE);
+		return FALSE;
+	}
+	if (shared(p, &tg))
+	{
+		if (!size)
+		{
+			/* only the entry goes */
+			memmove(e, e + 12, t - (132 + 12 * (i + 1)));
+			put32(p->data + 128, n - 1);
+			edit_shift(p, n - 1, ~0u, (DWORD) -12);
+			return edit_end(p, t - 12);
+		}
+		else
+		{
+			DWORD off = R4(t);
+			if (size > 0x40000000 || !img_need(p, off + size))
+				return FALSE;
+			memset(p->data + t, 0, off + size - t);
+			put32(p->data + 132 + 12 * i + 4, off);
+			return edit_end(p, off + size);
+		}
+	}
+	if (!size)
+	{
+		DWORD t4 = R4(t), l4 = R4(l), src = o + l4, nt;
+		if (t4 < l4 + 12 || t4 - l4 - 12 < tend - 12 || !img_need(p, t4))
+		{
+			SetLastError(ERROR_INVALID_PROFILE);
+			return FALSE;
+		}
+		if (t4 > src)                          /* o < src, both below 2^31 */
+			memmove(p->data + o, p->data + src, t4 - src);
+		edit_shift(p, n, o, (DWORD) -(LONG) l4);
+		nt = t4 - l4;
+		e = p->data + 132 + 12 * i;
+		memmove(e, e + 12, nt - (132 + 12 * (i + 1)));
+		put32(p->data + 128, n - 1);
+		edit_shift(p, n - 1, ~0u, (DWORD) -12);
+		return edit_end(p, nt - 12);
+	}
+	else
+	{
+		DWORD l4 = R4(l), s4 = R4(size), src = o + l4, dst = o + s4, cnt = t > src ? t - src : 0, nt = t + s4 - l4;
+		if (size > 0x40000000 || t + s4 < l4 || nt < tend)
+		{
+			SetLastError(ERROR_INVALID_PROFILE);
+			return FALSE;
+		}
+		if ((cnt && !img_need(p, dst + cnt)) || !img_need(p, nt))
+			return FALSE;
+		memmove(p->data + dst, p->data + src, cnt);
+		if (s4 > l4 && src < p->size)
+			memset(p->data + src, 0, s4 - l4 < p->size - src ? s4 - l4 : p->size - src);
+		edit_shift(p, n, o, s4 - l4);
+		put32(p->data + 132 + 12 * i + 8, size);
+		return edit_end(p, nt);
+	}
 }
 
 X95 BOOL WINAPI x95_SetColorProfileElementSize(HPROFILE h, TAGTYPE tag, DWORD size)
 {
 	K95PROF* p = writable(h);
-	EDIT* e;
-	DWORD n, k;
-	int i;
-	BOOL ok;
-	BYTE* nd = NULL;
 	if (!p)
 		return FALSE;
-	if (!(e = edit_list(p, &n)))
-		return FALSE;
-	i = edit_find(e, n, tag);
-	if (i < 0 && !size)
-	{
-		k95_free(e);
-		SetLastError(ERROR_TAG_NOT_FOUND);
-		return FALSE;
-	}
-	if (!size)
-	{
-		/* remove the entry */
-		edit_unshare(e, n, i);
-		for (k = i ; k + 1 < n ; k++)
-			e[k] = e[k + 1];
-		n--;
-		for (k = 0 ; k < n ; k++)
-			if (e[k].group > i)
-				e[k].group--;
-	}
-	else
-	{
-		if (!(nd = (BYTE*) k95_alloc(size)))
-		{
-			k95_free(e);
-			return FALSE;
-		}
-		if (i < 0)
-		{
-			i = n++;
-			e[i].sig = tag;
-		}
-		else
-		{
-			memcpy(nd, e[i].d, e[i].len < size ? e[i].len : size);
-			edit_unshare(e, n, i);
-		}
-		e[i].d = nd;
-		e[i].len = size;
-		e[i].group = i;
-	}
-	ok = rebuild(p, e, n);
-	k95_free(nd);
-	k95_free(e);
-	return ok;
+	return set_size(p, tag, size);
 }
 
 X95 BOOL WINAPI x95_SetColorProfileElementReference(HPROFILE h, TAGTYPE tag, TAGTYPE ref)
 {
 	K95PROF* p = writable(h);
-	EDIT* e;
-	DWORD n;
+	DWORD t, n;
 	int r;
-	BOOL ok;
 	if (!p)
 		return FALSE;
-	if (!(e = edit_list(p, &n)))
+	if (!edit_begin(p, &t, &n))
 		return FALSE;
-	if (edit_find(e, n, tag) >= 0)
+	if (entry_index(p, n, tag) >= 0)
 	{
-		k95_free(e);
 		SetLastError(ERROR_DUPLICATE_TAG);
 		return FALSE;
 	}
-	if ((r = edit_find(e, n, ref)) < 0)
+	if ((r = entry_index(p, n, ref)) < 0)
 	{
-		k95_free(e);
 		SetLastError(ERROR_TAG_NOT_FOUND);
 		return FALSE;
 	}
-	e[n].sig = tag;
-	e[n].d = e[r].d;
-	e[n].len = e[r].len;
-	e[n].group = e[r].group;
-	ok = rebuild(p, e, n + 1);
-	k95_free(e);
-	return ok;
+	{
+		const BYTE* e = p->data + 132 + 12 * r;
+		if (!edit_add_entry(p, t, n, tag, be32(e + 4) + 12, be32(e + 8), R4(t) + 12))
+			return FALSE;
+	}
+	memset(p->data + t + 12, 0, R4(t) - t);
+	return edit_end(p, R4(t) + 12);                /* measured: the size field rounded up first */
 }
 
 /******************************** a profile from a LOGCOLORSPACE ********************************/
