@@ -213,6 +213,44 @@ static void t_cfgmgr(void)
 		P(" CM_Get_Version_Ex %s: %04x (CM_Get_Version %04x)", verx ? "present" : "missing", verx ? verx(0) : 0,
 				ver ? ver() : 0);
 	}
+	{
+		/* added round 11 (review): the machine handle in other _Ex forms and a W form (98 SE's file: _Ex = "machine ?
+		   CR_CALL_NOT_IMPLEMENTED : plain", W forms only CR_CALL_NOT_IMPLEMENTED; CFGMGR32 4.10.1422: 2Ch) */
+		static const char* ex[] = { "CM_Get_Child_Ex", "CM_Get_Device_ID_List_Size_ExA", "CM_Delete_Class_Key_Ex",
+			"CM_Get_Device_ID_List_SizeW", "CM_Connect_MachineA", NULL };
+		DWORD a[4], guid[4] = { 0, 0, 0, 0 };
+		ULONG len = 0;
+		for (i = 0 ; ex[i] ; i++)
+		{
+			FARPROC f = fn(m, ex[i]);
+			if (!f)
+			{
+				P(" r11: %s missing", ex[i]);
+				continue;
+			}
+			c = 0;
+			a[0] = i == 1 || i == 3 ? (DWORD) &len : i == 4 ? 0 : (DWORD) &c;
+			a[1] = i == 0 ? root : 0;
+			a[2] = 0;
+			a[3] = 0x1234;
+			if (i == 2)
+			{
+				/* (GUID*, flags, machine): never called without a machine (it would delete a class key) */
+				a[0] = (DWORD) guid; a[1] = 0; a[2] = 0x1234;
+				P(" r11: %s(machine 0x1234) = %s", ex[i], gc(f, 3, a, 0xffffffff));
+				continue;
+			}
+			if (i == 3 || i == 4)
+			{
+				a[0] = i == 3 ? (DWORD) &len : 0; a[1] = i == 4 ? (DWORD) &c : 0;
+				P(" r11: %s = %s", ex[i], gc(f, i == 3 ? 3 : 2, a, 0xffffffff));
+				continue;
+			}
+			P(" r11: %s(machine 0x1234) = %s", ex[i], gc(f, 4, a, 0xffffffff));
+			a[3] = 0;
+			P(" r11: %s(no machine) = %s", ex[i], gc(f, 4, a, 0xffffffff));
+		}
+	}
 }
 
 /******************************** POWRPROF ********************************/
