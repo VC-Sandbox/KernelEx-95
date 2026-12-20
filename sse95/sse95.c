@@ -313,9 +313,11 @@ static void __declspec(naked) on_switch(void)
 	fresh:
 		/* a thread without an area: clean registers, nothing of the old thread */
 		inc stat_noarea
+		push edx                        /* CR0 as it was: note_noarea is C code and may change EDX */
 		push ebx
 		call note_noarea
 		add esp, 4
+		pop edx
 		xorps xmm0, xmm0
 		xorps xmm1, xmm1
 		xorps xmm2, xmm2
