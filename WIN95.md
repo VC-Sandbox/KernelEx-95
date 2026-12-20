@@ -2569,13 +2569,15 @@ leaves nothing behind). On Windows 95 it adds:
   CABINET, USP10, STI) in the KernelEx folder, each listed under `HKLM\Software\KernelEx\KnownDLLs95` - KernelEx loads them
   only for programs it runs, nothing is put into SYSTEM;
 - SSE95.VXD, and on the Default configuration page a check box for it (off by default; the setup remembers it);
-- a page "Microsoft updates for Windows 95" after the Default configuration page: which of Microsoft's free updates
-  for Windows 95 the computer lacks, in install order with Microsoft's names (DCOM95 1.3, Windows Sockets 2,
+- a page "Microsoft updates for Windows 95" after the Default configuration page: a checklist of Microsoft's free
+  updates for Windows 95, each marked [X] installed (with the version found) or [  ] missing, in install order with
+  Microsoft's names (DCOM95 1.3, Windows Sockets 2,
   Internet Explorer 5.5 SP2 with its SHDOCVW/COMCTL32 5.81/CRYPT32/HTML Help, Windows Installer 2.0, the VB 5 and VC 6
   run-times, Jet 4.0 SP8, MDAC 2.6 SP2, DirectX 8.0a, TAPI 2.1, Dial-Up Networking 1.4, WMI Core 1.5, the CD's
   Multilanguage Support, the euro font update, the Tahoma and Verdana fonts, MSLU). Each check is a file version
   (the DirectX version from the registry, CP_1251.NLS for the Multilanguage Support, ARIAL.TTF's size for the euro
-  fonts). It never blocks and downloads nothing; the page is skipped when nothing is missing, and the list is also
+  fonts). It never blocks and downloads nothing; the page is shown on every Windows 95 install (also when nothing is
+  missing), and the checklist is also
   written to `UPDATES95.TXT` in the KernelEx folder and to the details log (also in silent mode). Not yet run on a
   Windows 95 machine; its logic ran under Wine. Thresholds that are reasoned rather than taken from a measured
   package: TAPI32/RASAPI32 4.10 (98 SE's own versions; 95 has 4.00), WMI (`WBEM\wbemcore.dll`); the Windows 95 year

@@ -172,17 +172,23 @@ FunctionEnd
 ;Windows 95 only: which of Microsoft's free updates for Windows 95 are missing. KernelEx-95 makes Windows 95 do
 ;what Windows 98 SE does, but parts of that are Microsoft components KernelEx must not include: these come from
 ;Microsoft's own updates for Windows 95 (the "Route A" set, see WIN95.md). The check never blocks and downloads
-;nothing; it lists what is missing, in install order, on a setup page and in $INSTDIR\UPDATES95.TXT (silent setup:
-;only the file and the details log). Each line: file and minimum version -> the Microsoft package.
+;nothing; it lists every update in install order with a mark - [X] installed (with the version found) or [ ] missing -
+;on a setup page and in $INSTDIR\UPDATES95.TXT (silent setup: only the file and the details log).
 
 ;K95_ADD text: one missing update. The list goes to a file line by line ($PLUGINSDIR\upd95.txt): with nearly
 ;everything missing (a plain Windows 95) it is longer than an NSIS variable can hold (NSIS_MAX_STRLEN 1024)
 !macro K95_ADD TEXT
-  FileWrite $UPD95_FILE "- ${TEXT}$\r$\n"
+  FileWrite $UPD95_FILE "[  ]  ${TEXT}  - missing$\r$\n"
   IntOp $UPD95_COUNT $UPD95_COUNT + 1
 !macroend
 
-;K95_NEEDFILE file major minor build text: listed when the file has no version resource or an older one
+;K95_HAVE text found: one installed update ("found" is the version or what was found)
+!macro K95_HAVE TEXT FOUND
+  FileWrite $UPD95_FILE "[X]  ${TEXT}  - installed${FOUND}$\r$\n"
+!macroend
+
+;K95_NEEDFILE file major minor build text: [ ] when the file has no version resource or an older one, else [X] with
+;the version found
 !macro K95_NEEDFILE FILE MAJ MIN BLD TEXT
   ClearErrors
   GetDllVersion "${FILE}" $R0 $R1
@@ -206,6 +212,9 @@ FunctionEnd
   ${EndIf}
   ${If} $R5 == 1
     !insertmacro K95_ADD "${TEXT}"
+  ${Else}
+    IntOp $R0 $R1 & 0x0000FFFF
+    !insertmacro K95_HAVE "${TEXT}" " ($R2.$R3.$R4.$R0)"
   ${EndIf}
 !macroend
 
@@ -251,6 +260,8 @@ Function K95CheckUpdates
   ${EndIf}
   ${If} $R5 == 1
     !insertmacro K95_ADD "DirectX 8.0a (the last DirectX for Windows 95) - this system: $R0"
+  ${Else}
+    !insertmacro K95_HAVE "DirectX 8.0a (the last DirectX for Windows 95)" " ($R0)"
   ${EndIf}
   ;components Windows 98 SE has that the set above does not bring (versions: Windows 98 SE's own)
   !insertmacro K95_NEEDFILE "$SYSDIR\tapi32.dll" 4 10 0 "TAPI 2.1 for Windows 95 (tapi2195.exe) - TAPI32.DLL 2.1"
@@ -260,6 +271,8 @@ Function K95CheckUpdates
   ;itself for the programs it runs; the fonts are Microsoft's)
   ${IfNot} ${FileExists} "$SYSDIR\CP_1251.NLS"
     !insertmacro K95_ADD "Multilanguage Support from the Windows 95 CD (Control Panel, Add/Remove Programs, Windows Setup) - Central European, Cyrillic and Greek fonts"
+  ${Else}
+    !insertmacro K95_HAVE "Multilanguage Support from the Windows 95 CD - Central European, Cyrillic and Greek fonts" ""
   ${EndIf}
   ;95's own ARIAL.TTF (65,412 bytes, 1996) has no euro sign; the euro-enabled one (as on 98 SE: 273,020) is larger
   StrCpy $R5 0
@@ -274,17 +287,25 @@ Function K95CheckUpdates
   ${EndIf}
   ${If} $R5 == 1
     !insertmacro K95_ADD "Microsoft's euro currency update for Windows 95 - fonts with the euro sign (ARIAL.TTF has none)"
+  ${Else}
+    !insertmacro K95_HAVE "Microsoft's euro currency update for Windows 95 - fonts with the euro sign" ""
   ${EndIf}
   ;Tahoma and Verdana: Windows 98 SE has both, Windows 95 has neither (also not with the updates above). KernelEx
   ;must not add or substitute fonts (a font is visible to every program on Windows 95); Microsoft gave both away
   ${IfNot} ${FileExists} "$FONTS\TAHOMA.TTF"
     !insertmacro K95_ADD "Tahoma font (Microsoft; Windows 98 SE has it, Windows 95 and its updates do not)"
+  ${Else}
+    !insertmacro K95_HAVE "Tahoma font (Microsoft; Windows 98 SE has it, Windows 95 and its updates do not)" ""
   ${EndIf}
   ${IfNot} ${FileExists} "$FONTS\VERDANA.TTF"
     !insertmacro K95_ADD "Verdana font (Microsoft's Core fonts for the Web: verdan32.exe)"
+  ${Else}
+    !insertmacro K95_HAVE "Verdana font (Microsoft's Core fonts for the Web: verdan32.exe)" ""
   ${EndIf}
   ${IfNot} ${FileExists} "$SYSDIR\unicows.dll"
     !insertmacro K95_ADD "Microsoft Layer for Unicode (unicows.exe) - UNICOWS.DLL"
+  ${Else}
+    !insertmacro K95_HAVE "Microsoft Layer for Unicode (unicows.exe) - UNICOWS.DLL" ""
   ${EndIf}
   FileClose $UPD95_FILE
   Pop $R5
@@ -306,13 +327,11 @@ Function K95LogUpdates
   ${If} ${Errors}
     StrCpy $R0 ""
   ${Else}
-    FileWrite $R0 "KernelEx ${VERSION} on Windows 95: Microsoft updates for Windows 95 that this computer lacks$\r$\n"
-    FileWrite $R0 "(install them in this order; KernelEx works without them, programs that need them do not):$\r$\n$\r$\n"
-    ${If} $UPD95_COUNT == 0
-      FileWrite $R0 "none - every checked update is installed.$\r$\n"
-    ${EndIf}
+    FileWrite $R0 "KernelEx ${VERSION} on Windows 95: Microsoft's free updates for Windows 95 for what Windows 98 SE can do$\r$\n"
+    FileWrite $R0 "[X] = installed, [  ] = missing ($UPD95_COUNT missing). Install the missing ones in this order;$\r$\n"
+    FileWrite $R0 "KernelEx works without them, programs that need them do not.$\r$\n$\r$\n"
   ${EndIf}
-  DetailPrint "Microsoft updates for Windows 95 missing: $UPD95_COUNT (list: $INSTDIR\UPDATES95.TXT)"
+  DetailPrint "Microsoft updates for Windows 95 missing: $UPD95_COUNT (checklist: $INSTDIR\UPDATES95.TXT)"
   ;each line into the file and the details log (silent setup too)
   ClearErrors
   FileOpen $R1 "$PLUGINSDIR\upd95.txt" r
@@ -344,13 +363,10 @@ Function PageUpdates95
     Abort
   ${EndIf}
   Call K95CheckUpdates
-  ${If} $UPD95_COUNT == 0
-    Abort
-  ${EndIf}
   nsDialogs::Create /NOUNLOAD 1018
   Pop $0
-  !insertmacro MUI_HEADER_TEXT "Microsoft updates for Windows 95" "Updates this computer lacks for what Windows 98 SE can do."
-  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 52 "Some of what Windows 98 SE has comes from Microsoft's own free updates for Windows 95, which KernelEx does not include. These are missing here; install them in this order (KernelEx works without them, but programs that need them will not). The list is also in $INSTDIR\UPDATES95.TXT."
+  !insertmacro MUI_HEADER_TEXT "Microsoft updates for Windows 95" "[X] installed, [  ] missing: $UPD95_COUNT missing on this computer."
+  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 52 "Parts of what Windows 98 SE has come from Microsoft's free updates for Windows 95, which KernelEx does not include. [X] = installed (version found), [  ] = missing: install the missing ones in this order. This list is also saved as UPDATES95.TXT in the KernelEx folder."
   Pop $R0
   nsDialogs::CreateItem /NOUNLOAD EDIT ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_AUTOVSCROLL} ${WS_EX_CLIENTEDGE} 0 56 100% -56 ""
   Pop $R0
