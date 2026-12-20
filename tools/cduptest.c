@@ -8,6 +8,17 @@
  *    i686-w64-mingw32-g++ -O1 -fpermissive -w -static -o cduptest.exe tools/cduptest.c -ladvapi32
  *    i686-w64-mingw32-gcc -O1 -o k98cdup.exe verify/k98cdup.c -ladvapi32
  *    (each EXE in its own folder) wine k98cdup.exe; wine cduptest.exe; diff the two k98cdup.log
+ *  Wine's own provider is not the one a Windows system has (its base provider takes DES and 56-bit keys, as
+ *  Windows 2000's). To compare with a real system's log, run both EXEs with that system's own provider DLLs, taken
+ *  from the user's own installation (never committed): in a scratch WINEPREFIX copy its RSABASE.DLL (and RSAENH.DLL)
+ *  to system32 under those names - their DllMain opens "rsabase.dll" by name, so another name or folder fails with
+ *  NTE_PROVIDER_DLL_FAIL -, set the base provider's "Image Path" to C:\windows\system32\rsabase.dll and run with
+ *  WINEDLLOVERRIDES="rsabase,rsaenh=n". Key containers of those DLLs do not work under Wine (NEWKEYSET 80090020), so
+ *  the [userkey] and [genprop container] lines are not comparable; every other key line is. Round 8b: with 98 SE's
+ *  RSABASE.DLL 5.0.1877.3 cduptest.exe gives every base [genprop]/[genkey] line of 98 SE's log s98r7, with the 95
+ *  system's 5.0.1877.7/RSAENH 5.0.1877.8 every [genprop]/[genkey] line of 95's log u95i, and k98cdup.exe (the
+ *  providers alone, no KernelEx) the same key lines - only the duplicates differ (Wine's ADVAPI32 has
+ *  CryptDuplicateKey, 95's has not).
  */
 #include <windows.h>
 

@@ -15,6 +15,8 @@
  *  wrong. These lines come after the earlier ones, so older logs still diff line by line. Parity round 8: [genprop]
  *  lines (after all of those, before "done"): the KP_ parameters of CryptGenKey session keys and their copies for
  *  RC4/RC2/DES/3DES and several flags, and in a second container whether they export as a SIMPLEBLOB.
+ *  Parity round 8b: [provider] lines (before "done"): each provider's image from the registry and its file version -
+ *  the base provider's limits (56-bit RC2/RC4, DES) depend on the RSABASE.DLL version installed, not on KernelEx.
  *    k98cdup          (log k98cdup.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98cdup.exe k98cdup.c
  */
@@ -22,6 +24,7 @@
 #include <wincrypt.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 typedef BOOL (WINAPI *duph_t)(HCRYPTHASH, DWORD*, DWORD, HCRYPTHASH*);
 typedef BOOL (WINAPI *dupk_t)(HCRYPTKEY, DWORD*, DWORD, HCRYPTKEY*);
@@ -538,6 +541,51 @@ static void genprops(const char* name, const char* tag)
 		CryptAcquireContextA(&p, cont, name, PROV_RSA_FULL, CRYPT_DELETEKEYSET));
 }
 
+/* parity round 8b: which provider DLL answered (its image from the registry, its file version), so that a [genprop]
+ * difference between two systems can be told apart from a different provider version */
+typedef DWORD (WINAPI *gfvis_t)(LPCSTR, LPDWORD);
+typedef BOOL (WINAPI *gfvi_t)(LPCSTR, DWORD, DWORD, LPVOID);
+typedef BOOL (WINAPI *vqv_t)(LPCVOID, LPCSTR, LPVOID*, PUINT);
+
+static void provinfo(const char* name, const char* tag)
+{
+	char key[256], img[MAX_PATH], exp[MAX_PATH], full[MAX_PATH], *fp;
+	HKEY k;
+	DWORD n = sizeof(img), type, sz, dummy;
+	HMODULE v = LoadLibraryA("VERSION.DLL");
+	gfvis_t gfvis = v ? (gfvis_t) GetProcAddress(v, "GetFileVersionInfoSizeA") : NULL;
+	gfvi_t gfvi = v ? (gfvi_t) GetProcAddress(v, "GetFileVersionInfoA") : NULL;
+	vqv_t vqv = v ? (vqv_t) GetProcAddress(v, "VerQueryValueA") : NULL;
+	VS_FIXEDFILEINFO* ffi;
+	UINT fn;
+	BYTE* buf;
+	sprintf(key, "SOFTWARE\\Microsoft\\Cryptography\\Defaults\\Provider\\%s", name);
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, key, 0, KEY_READ, &k))
+	{
+		fprintf(g, "%s [provider]: not registered\n", tag);
+		return;
+	}
+	img[0] = 0;
+	if (RegQueryValueExA(k, "Image Path", NULL, &type, (BYTE*) img, &n))
+		img[0] = 0;
+	RegCloseKey(k);
+	img[sizeof(img) - 1] = 0;
+	if (!ExpandEnvironmentStringsA(img, exp, sizeof(exp)))
+		strcpy(exp, img);
+	fp = strrchr(exp, '\\');
+	fprintf(g, "%s [provider]: image %s", tag, fp ? fp + 1 : exp);
+	if (!SearchPathA(NULL, exp, NULL, sizeof(full), full, &fp))
+		strcpy(full, exp);
+	sz = gfvis && gfvi && vqv ? gfvis(full, &dummy) : 0;
+	buf = sz ? (BYTE*) malloc(sz) : NULL;
+	if (buf && gfvi(full, 0, sz, buf) && vqv(buf, "\\", (LPVOID*) &ffi, &fn) && fn >= sizeof(*ffi))
+		fprintf(g, " version %lu.%lu.%lu.%lu\n", ffi->dwFileVersionMS >> 16, ffi->dwFileVersionMS & 0xffff,
+			ffi->dwFileVersionLS >> 16, ffi->dwFileVersionLS & 0xffff);
+	else
+		fprintf(g, " version not read\n");
+	free(buf);
+}
+
 int main(void)
 {
 	char path[MAX_PATH], *s;
@@ -560,6 +608,8 @@ int main(void)
 		genprops(MS_DEF_PROV_A, "base");
 		genprops(MS_ENHANCED_PROV_A, "enhanced");
 	}
+	provinfo(MS_DEF_PROV_A, "base");
+	provinfo(MS_ENHANCED_PROV_A, "enhanced");
 	fprintf(g, "done\n");
 	fclose(g);
 	return 0;
