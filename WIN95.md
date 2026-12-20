@@ -1205,10 +1205,15 @@ so wine gives the same answers as 98 for everything but devices (below).
   resizes a tag named by the tag's bytes swapped ('rTRC' -> 'CRTr', added when missing) to the tag's size and
   then writes into the shared data; before the first edit a size field larger than the profile is
   ERROR_INVALID_PROFILE. Not copied (closest safe answer): 98 SE reads and writes past its buffer for entries such
-  edits leave reaching past the size field - KernelEx keeps the image long enough and those bytes read as zeros
-  (98's buffer gave zeros under wine); a size field inside the tag table makes 98 SE fault - ERROR_INVALID_PROFILE
-  here; 98 SE's realloc can leave the data of SetColorProfileElement on a shared tag at the old place (seen once
-  under wine, heap-dependent; real 98 SE wrote it into the shared data in k98icm) and a new tag's block inside
+  edits leave reaching past the size field - KernelEx keeps the image long enough, bytes never written there read
+  as zeros (98's buffer gave zeros under wine) and SetColorProfileElement's bytes there read back as on 98 SE (the
+  image grows; 98 SE's write overruns its heap block); a size field inside the tag table makes 98 SE fault -
+  ERROR_INVALID_PROFILE here; when SetColorProfileElement on a shared tag adds the swapped tag, 98 SE's write can
+  land 12 bytes before the tag, at its offset before the new table entry, in the tag before it (review, a 400-sequence
+  random edit run under wine with 98's DLL: 39 sequences, mostly the first edit of a freshly opened memory profile;
+  the same call after earlier edits wrote into the shared data - it follows the buffer's history, not the call,
+  so it is taken as a write through a pointer from before the buffer grew (not copied); in k98icm [edit] on real 98 SE and under wine the bytes before the tag stayed intact, and
+  [edit2] step 1 shows where real 98 SE writes) and a new tag's block inside
   an old, larger buffer keeps that buffer's bytes - here the data always goes to the shared data and new blocks
   are zero. CreateProfileFromLogColorSpaceA/W gives 98's 538-byte profile byte for byte (endpoints scaled to D50 by
   D50 / the endpoints' sum with MulDiv and rounding, 98's D50 white, gammas, intent mapping, 'Win ' CMM, creator

@@ -746,6 +746,7 @@ static K95PROF* writable(HPROFILE h)
 }
 
 static BOOL set_size(K95PROF* p, TAGTYPE tag, DWORD size);
+static BOOL img_need(K95PROF* p, DWORD n);
 
 X95 BOOL WINAPI x95_SetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset, PDWORD size, PVOID buf)
 {
@@ -791,7 +792,15 @@ X95 BOOL WINAPI x95_SetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset
 	n = t.len - offset;
 	if (n > *size)
 		n = *size;
-	if (t.off + offset < p->size)              /* in an edited profile: dropped past the image (see set_size) */
+	/* in an edited profile an entry can reach past the size field (see set_size): 98 SE writes there and reads the
+	 * bytes back, so the image grows to hold them (never past what an image may hold; dropped beyond that) */
+	if (t.off <= 0x40000000 && offset <= 0x40000000 && t.off + offset + n > p->size)
+	{
+		DWORD le = GetLastError();
+		img_need(p, t.off + offset + n);
+		SetLastError(le);
+	}
+	if (t.off + offset < p->size)
 		memcpy(p->data + t.off + offset, buf, n < p->size - (t.off + offset) ? n : p->size - (t.off + offset));
 	*size = n;
 	p->dirty = TRUE;
@@ -814,8 +823,10 @@ X95 BOOL WINAPI x95_SetColorProfileElement(HPROFILE h, TAGTYPE tag, DWORD offset
  * - SetColorProfileElement on a shared tag first resizes a tag named with the bytes of the tag swapped ('rTRC' ->
  *   'CRTr') to the tag's size (added when missing), then writes into the shared data.
  * An entry can be left pointing past T this way (a shared tag shrunk, the last tag grown within its padding); 98 SE
- * then reads and writes past its buffer. Here, in an edited profile, the bytes past the image read as zeros and
- * writes there are dropped (the closest safe answer; 98's buffer gave zeros under wine). Before the first edit, a size field larger than the image is
+ * then reads and writes past its buffer. Here, in an edited profile, bytes never written past the image read as
+ * zeros (98's buffer gave zeros under wine) and SetColorProfileElement grows the image so what it writes there reads
+ * back, as on 98 SE (the closest safe answer: 98 SE's write itself overruns its heap block). Before the first edit,
+ * a size field larger than the image is
  * ERROR_INVALID_PROFILE, as on 98 SE; a size field inside the tag table (98 SE faults) is ERROR_INVALID_PROFILE. */
 #define R4(x) (((x) + 3) & ~3)
 
