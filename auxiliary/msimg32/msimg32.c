@@ -726,13 +726,21 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	 * 0,0" and "clipped, per-pixel SCA 255" (16-bit, every one of 98's repeatable answers); 95's GDI conversion of
 	 * the BitBlt route gave other bits. Only where the destination rectangle is not scaled by the DC's mapping;
 	 * otherwise (98's MM_ANISOTROPIC answer is not repeatable on 32-, 24- and 16-bit targets) as before. */
-	if ( w95 && k95dib_open_any(hdcDest, &d16, K95DIB_16) )
+	/* only a 16-bit DIB section is opened: k95dib_open_any's row order test (SaveDC, BitBlt, RestoreDC on the
+	 * destination DC) is not run for the other depths, which keep the BitBlt route; the last error stays as it was */
+	if ( w95 && dc_dib_bpp(hdcDest) == 16 )
 	{
-		if ( d16.bpp == 16 && k95_rect_to_dev(hdcDest, nXOriginDest, nYOriginDest, nWidthDest, nHeightDest, &dr16)
-			&& dr16.right - dr16.left == nWidthDest && dr16.bottom - dr16.top == nHeightDest )
-			own16 = TRUE;
-		else
-			k95dib_close(&d16);
+		DWORD e = GetLastError();
+		if ( k95dib_open_any(hdcDest, &d16, K95DIB_16) )
+		{
+			if ( d16.bpp == 16
+				&& k95_rect_to_dev(hdcDest, nXOriginDest, nYOriginDest, nWidthDest, nHeightDest, &dr16)
+				&& dr16.right - dr16.left == nWidthDest && dr16.bottom - dr16.top == nHeightDest )
+				own16 = TRUE;
+			else
+				k95dib_close(&d16);
+		}
+		SetLastError(e);
 	}
 	if ( own16 )
 	{
@@ -808,6 +816,7 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	if ( own16 )
 	{
 		int i, j;
+		DWORD e = GetLastError();
 		GdiFlush();
 		for (j = 0 ; j < nHeightDest ; j++)
 		{
@@ -824,6 +833,7 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 			}
 		}
 		k95dib_close(&d16);
+		SetLastError(e);
 	}
 	else
 		BitBlt(hdcDest,nXOriginDest,nYOriginDest,nWidthDest,nHeightDest,dstDC,0,0,SRCCOPY);
