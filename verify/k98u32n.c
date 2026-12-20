@@ -13,6 +13,10 @@
  *  synthetic mouse move and a Shift press (98 SE's value moves with time: which clock it is).
  *  Parity round 7 (appended): "clock: GetTickCount ..." - the uptime itself, so runs in several boots show whether
  *  98 SE's offset to GetTickCount (131072 in s98g) is the same in every boot and what happens below that uptime.
+ *  Parity round 11 (appended): "clock late:" - in both measured boots GetTickCount was between 131072 and 196607 at
+ *  the probe, so "GetTickCount - 131072" and "the low 16 bits of GetTickCount" gave the same values. The probe now
+ *  waits until GetTickCount has passed 200000 ms (at most 75 s; a run after that uptime does not wait) and prints
+ *  UserTickleTimer(0/1) against GetTickCount once more, which tells the two apart.
  *    k98u32n           (log k98u32n.log in the current directory)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98u32n.exe k98u32n.c -luser32
  */
@@ -96,6 +100,21 @@ static void clock_probe(void)
 	P("clock: UserTickleTimer(1) = %lu", tickle(1));
 	t3 = GetTickCount(); r3 = tickle(0);
 	P("clock: GetTickCount %lu, UserTickleTimer(0) %lu, GetTickCount - it = %ld", t3, r3, (long) (t3 - r3));
+}
+
+/* round 11: the same past 200000 ms of uptime (above 196607 the low word of GetTickCount wraps) */
+static void clock_late(void)
+{
+	DWORD t, r0, r1;
+	int n = 0;
+	while (GetTickCount() < 200000 && n < 750)
+	{
+		Sleep(100);
+		n++;
+	}
+	t = GetTickCount(); r0 = tickle(0); r1 = tickle(1);
+	P("clock late: waited %d ms; GetTickCount %lu, UserTickleTimer(0) %lu, (1) %lu, GetTickCount - it = %ld, low word %lu",
+		n * 100, t, r0, r1, (long) (t - r0), t & 0xffff);
 }
 
 static void points(const char* fn, gmmp_t f, UINT cb, MOUSEMOVEPOINT* in, int n, DWORD res, const char* what)
@@ -198,6 +217,8 @@ int main(void)
 	}
 	if (tickle)
 		clock_probe();
+	if (tickle)
+		clock_late();
 	fclose(g);
 	return 0;
 }
