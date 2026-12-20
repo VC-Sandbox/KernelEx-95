@@ -2666,8 +2666,8 @@ static BOOL po_delete(const void* ht, HGDIOBJ h)
  * EMF with FillRect, SetBrushOrgEx(5, 3) and PatBlt PATINVERT of a large pattern brush): 98 SE draws the PatBlt's
  * whole pattern from brush origin 5,3 in device units - not scaled by PlayEnhMetaFile's rectangle (played into half
  * the size) nor moved by it (played at 37,23) - and the FillRect before it from the DC's own origin: the checksums of
- * all 13 such lines (DIB sections of 32 and 8 bits, DDBs, packed DIBs, monochrome DDBs) are exactly those of a plain
- * FillRect + PatBlt with these origins. On 95 KernelEx's fill (GetBrushOrgEx) did not see the record's origin (the
+ * all 18 such lines (9 brushes x 2 playbacks: DIB sections of 32 and 8 bits, DDBs, packed DIBs, monochrome DDBs)
+ * are exactly those of a plain FillRect + PatBlt with these origins. On 95 KernelEx's fill (GetBrushOrgEx) did not see the record's origin (the
  * sums are those of origin 0,0), and 95's own 8x8 brushes keep 0,0 there as 98's do (ddb8x8: equal on both), so the
  * origin is kept here, per handle table, for KernelEx's whole-pattern fills only; EMR_SAVEDC / EMR_RESTOREDC save and
  * restore it as they do the DC's. Called with t->cs held. */

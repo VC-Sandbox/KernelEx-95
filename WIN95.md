@@ -519,7 +519,7 @@ make it) is played the same way as 95's and 98's (bmi 48): the colour table play
 Parity round 11 (s98r8 vs u95l, the round-10 build on real 95). **EMF brush origin**: [mfplay]'s EMF has FillRect,
 SetBrushOrgEx(5, 3) and PatBlt PATINVERT. Every EMF line of a large brush differed (95: the sums of brush origin 0,0;
 WMF lines, which have no origin record, were equal). Recomputed offline (the probe's background and pattern, a plain
-FillRect from origin 0,0 and PatBlt from origin x,y in device units): 98 SE's sums of all 13 such lines (DIB sections
+FillRect from origin 0,0 and PatBlt from origin x,y in device units): 98 SE's sums of all 18 such lines (9 brushes, each PlayEnhMetaFile half and EnumEnhMetaFile at 37,23: DIB sections
 of 32 and 8 bits incl. 753x489, 32-bit DDBs 64 and 128, packed DIBs of 8 and 32 bits, and with black text on a white
 background the monochrome DDBs 16 and 64) are exactly those of origin 5,3 for the PatBlt - not scaled by
 PlayEnhMetaFile's half-size rectangle, not moved by EnumEnhMetaFile's 37,23 - and 95's are those of 0,0; 95's own
