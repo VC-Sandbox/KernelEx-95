@@ -4,7 +4,8 @@
  *  CFGMGR32 functions for Windows 95 (see k95.h). Windows 95 has no CFGMGR32.DLL; KernelEx-95 serves its own
  *  (aux95/cfgmgr32) while none is installed. A Microsoft update installs CFGMGR32 4.10.1422 on some 95 machines
  *  (the parity test machine has it): its plain A functions are real (CONFIGMG), but every _Ex and W form is a stub
- *  that returns 2Ch, and CM_Reset_Children_Marks leaves the last error alone where Windows 98 SE's sets it to 0
+ *  that returns 2Ch, and CM_Reset_Children_Marks and CM_Get_Child leave the last error alone where Windows 98 SE's
+ *  set it to 0
  *  (verify/k98auxp.c: s98r8 against u95l). For programs KernelEx runs the functions below take the place of those
  *  stubs (table kind 'u', tools/k95gen.py OPTIONAL_OWN: only while such a copy is installed) and answer as Windows 98
  *  SE's CFGMGR32 does. Its code shows (read from the file, nothing copied) that every _Ex form it has is "machine
@@ -65,7 +66,6 @@ K95API("CFGMGR32", DWORD, CM_Remove_Unmarked_Children_Ex, 12, (DWORD dnDevInst, 
 	return plain args
 
 typedef DWORD (WINAPI* cm_locate_t)(DWORD*, LPCSTR, ULONG);
-typedef DWORD (WINAPI* cm_rel_t)(DWORD*, DWORD, ULONG);
 typedef DWORD (WINAPI* cm_ulong_t)(ULONG*, DWORD, ULONG);
 typedef DWORD (WINAPI* cm_id_t)(DWORD, char*, ULONG, ULONG);
 typedef DWORD (WINAPI* cm_status_t)(ULONG*, ULONG*, DWORD, ULONG);
@@ -88,18 +88,33 @@ K95API("CFGMGR32", DWORD, CM_Locate_DevNode_ExA, 16, (DWORD* pdn, LPCSTR id, ULO
 /* parity round 12 (k98auxp "r11: CM_Get_Child_Ex(no machine)", the root devnode): 98 SE answers CR_SUCCESS with the
  * last error 0 (s98m), 4.10.1422's plain CM_Get_Child leaves it untouched (u95m). 98's _Ex form only calls its plain
  * function (no SetLastError import in 98's CFGMGR32), so the 0 is the plain function's, as for the marks functions
- * above. Copied for the measured outcome, CR_SUCCESS; a failing call keeps the installed DLL's last error (98's not
- * measured: the probe's "r12" lines ask). */
-K95API("CFGMGR32", DWORD, CM_Get_Child_Ex, 16, (DWORD* pdn, DWORD dn, ULONG f, HANDLE m))
+ * above. Parity round 14 (k98auxp "r12:" lines, s98z against u95z): 98 SE's plain CM_Get_Child sets the last error to
+ * 0 for every measured outcome - CR_SUCCESS (root), CR_NO_SUCH_DEVNODE (a devnode without children),
+ * CR_INVALID_DEVNODE (a bad handle) and CR_INVALID_FLAG (flags 0x80) - and so does the _Ex form without a machine
+ * handle (leaf, bad devnode); 4.10.1422 leaves it untouched in all of them. Both now set it to 0 after the
+ * installed DLL's answer; with a machine handle the last error stays untouched (CR_CALL_NOT_IMPLEMENTED, measured). */
+typedef DWORD (WINAPI* cm_rel_t)(DWORD*, DWORD, ULONG);
+
+static DWORD cm_child(DWORD* pdn, DWORD dn, ULONG f)
 {
-	cm_rel_t plain = m ? NULL : (cm_rel_t) cm_proc("CM_Get_Child");
+	cm_rel_t plain = (cm_rel_t) cm_proc("CM_Get_Child");
 	DWORD cr;
 	if (!plain)
 		return CR_CALL_NOT_IMPLEMENTED;
 	cr = plain(pdn, dn, f);
-	if (!cr)
-		SetLastError(0);
+	SetLastError(0);
 	return cr;
+}
+
+/* 'o': CFGMGR32 4.10.1422's leaves the last error untouched */
+K95API("CFGMGR32", DWORD, CM_Get_Child, 12, (DWORD* pdn, DWORD dn, ULONG f))
+{
+	return cm_child(pdn, dn, f);
+}
+
+K95API("CFGMGR32", DWORD, CM_Get_Child_Ex, 16, (DWORD* pdn, DWORD dn, ULONG f, HANDLE m))
+{
+	return m ? CR_CALL_NOT_IMPLEMENTED : cm_child(pdn, dn, f);
 }
 
 K95API("CFGMGR32", DWORD, CM_Get_Sibling_Ex, 16, (DWORD* pdn, DWORD dn, ULONG f, HANDLE m))

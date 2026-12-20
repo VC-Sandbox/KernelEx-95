@@ -136,10 +136,22 @@ static CONFIGRET relative(PDEVINST pdn, DEVINST dn, const char* which)
 	return CR_SUCCESS;
 }
 
-X95 CONFIGRET WINAPI x95_CM_Get_Child(PDEVINST pdn, DEVINST dn, ULONG f) { return relative(pdn, dn, "Child"); }
+/* CM_Get_Child: Windows 98 SE sets the last error to 0 for every measured outcome (k98auxp "r12:" lines, s98z: the
+   root, a devnode without children, a bad devnode, flags 0x80 - CR_INVALID_FLAG there), the _Ex form without a
+   machine handle too; a NULL pointer is not measured (last error untouched here) */
+static CONFIGRET child(PDEVINST pdn, DEVINST dn, ULONG f)
+{
+	CONFIGRET r;
+	if (!pdn)
+		return CR_INVALID_POINTER;
+	r = f ? CR_INVALID_FLAG : relative(pdn, dn, "Child");
+	SetLastError(0);   /* after the registry reads, as marks() below */
+	return r;
+}
+X95 CONFIGRET WINAPI x95_CM_Get_Child(PDEVINST pdn, DEVINST dn, ULONG f) { return child(pdn, dn, f); }
 X95 CONFIGRET WINAPI x95_CM_Get_Sibling(PDEVINST pdn, DEVINST dn, ULONG f) { return relative(pdn, dn, "Sibling"); }
 X95 CONFIGRET WINAPI x95_CM_Get_Parent(PDEVINST pdn, DEVINST dn, ULONG f) { return relative(pdn, dn, "Parent"); }
-X95 CONFIGRET WINAPI x95_CM_Get_Child_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : relative(pdn, dn, "Child"); }
+X95 CONFIGRET WINAPI x95_CM_Get_Child_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : child(pdn, dn, f); }
 X95 CONFIGRET WINAPI x95_CM_Get_Sibling_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : relative(pdn, dn, "Sibling"); }
 X95 CONFIGRET WINAPI x95_CM_Get_Parent_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : relative(pdn, dn, "Parent"); }
 

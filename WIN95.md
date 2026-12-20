@@ -551,7 +551,14 @@ the pattern XOR the pattern shifted by 5,3; the whole-pattern fill itself works 
 So KernelEx's playback never got an origin: either 95's GDI writes no EMR_SETBRUSHORGEX for SetBrushOrgEx on an EMF
 DC (wine, where the fix was tested, does) or the record does not reach PlayEnhMetaFileRecord there - not proven, not
 changed. `verify/k98brush.c` [mfrec] (new, after every older line) logs that EMF's record types (with the origin of an
-EMR_SETBRUSHORGEX) and the DC's brush origin after each record EnumEnhMetaFile plays. [mfplay24]'s WMF rows: the
+EMR_SETBRUSHORGEX) and the DC's brush origin after each record EnumEnhMetaFile plays.
+Parity round 14 ([mfrec], s98z against u95z): 98 SE's EMF is 1 94 37 77 37 13(5,3) 77 14, 95's 1 94 37 77 37 77 14 -
+95's GDI writes no record for SetBrushOrgEx on an EMF DC (EnumEnhMetaFile: 98's brush origin is 5,3 after record 13,
+95's stays 0,0). For programs KernelEx runs (95 only), SetBrushOrgEx on an enhanced metafile DC now leaves, after a
+successful call, a tagged GdiComment with the origin as given, and CloseEnhMetaFile replaces each such comment by
+98's 16-byte EMR_SETBRUSHORGEX (one record for one; a comment in an EMF other code closes is ignored by every
+player). 98's record for a failed call or an unchanged origin is not measured. Whether [mfplay] and [mfplay24] row 73
+now give 98's sums on real 95 needs the next measurement. [mfplay24]'s WMF rows: the
 sampled pixels have equal colours on both systems; only the unused fourth byte differs in the PATINVERT rows (98
 writes other values there), so the WMF sums of the 24-bit patterns differ by that byte - not derived.
 
@@ -1190,6 +1197,9 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
   uptime between 131072 and 196607 ms, where that and the low 16 bits of GetTickCount are the same number (every
   98 value seen, 16120 to 37670, is below 65536). The probe now appends a "clock late:" line past 200000 ms of
   uptime, which tells the two apart; UserTickleTimer keeps 0 until that line is measured on 98 SE.
+  Parity round 14: s98z ran the probe at an uptime of 231235 ms and UserTickleTimer(0) and (1) gave 34627 =
+  GetTickCount - 196608, the low 16 bits of GetTickCount (every "clock:" line of that run too). UserTickleTimer(0)
+  and (1) now answer GetTickCount's low word, 2 and 3 answer 0 as measured, other arguments 0 (not measured).
 - RealChildWindowFromPoint passes over children whose WM_NCHITTEST is HTTRANSPARENT (group boxes) except static
   controls, as documented (was ChildWindowFromPointEx), and with nothing below gives the group box itself (98 SE,
   `k98win2`; was the parent); GetWindowInfo's WS_ACTIVECAPTION follows the foreground window (GetActiveWindow also
@@ -2022,7 +2032,7 @@ Still open in these DLLs (each with what it needs):
   actions to the machine's capabilities - sleep button None, power button Shutdown on the 98 test machine - by rules
   one machine cannot show); CallNtPowerInformation 0, 1 and 12 (converted policies with run-time fields, idle
   state) stay STATUS_NOT_IMPLEMENTED (level 5: parity round 12, below). GetPwrCapabilities differs by hardware (98's test machine: no APM,
-  VideoDimPresent and DiskSpinDown set; 95's: APM, S1, S5). DllInitialize (3 arguments: 98's DLL entry point),
+  FullWake and DiskSpinDown set; 95's: APM, S1, S5 - see parity round 14 below). DllInitialize (3 arguments: 98's DLL entry point),
   GetAlarmRunPrograms (4) and SetAlarmRunPrograms (2) are now exported with their ordinals as
   ERROR_CALL_NOT_IMPLEMENTED stubs (parity run 2: 98 SE exports them, 95 lacked them, so a program importing one
   could not load). 98's POWRPROF cannot be called outside 98 (its DllMain fails under wine), so the counts are the
@@ -2044,6 +2054,13 @@ Still open in these DLLs (each with what it needs):
   says APM - which power drivers each machine has is now logged ("info r12:" lines: the APM and ACPI devices and
   the VPOWERD / NTKERN keys); not changed before that. CallNtPowerInformation(12) (98: 52h, 0, -15, 0 in 13 runs - the
   idle detection state of 98's power manager) is not derived and stays STATUS_NOT_IMPLEMENTED.
+  Parity round 14 (s98z against u95z): the "info r12:" lines show the APM BIOS devnode (Enum\Root\*PNP0C05\0000)
+  and VPOWERD on both machines (98 also has NTKERN, the WDM power manager), so the difference is not the hardware:
+  with APM present and the same status 98 SE's POWRPROF reports no APM. In that measured state (AC on line, battery
+  flag 128) GetPwrCapabilities and CallNtPowerInformation(4) now answer 98 SE's 76 bytes (FullWake and DiskSpinDown
+  only, the same in s98, s98l, s98m and s98z) and CallNtPowerInformation(12) 98's 16 bytes (82, 0, -15, 0; a buffer
+  under 16 bytes STATUS_BUFFER_TOO_SMALL as levels 4 and 5); any other state keeps the APM rule (APM and S1 when
+  APM reports a status, S5) and STATUS_NOT_IMPLEMENTED - 98 is not measured there.
 - DHCPCSVC: no DLL yet, and IpReleaseAddress/IpRenewAddress stay ERROR_NOT_SUPPORTED. Releasing and renewing a lease
   on 95 goes through the VDHCP VxD's DeviceIoControl interface (what WINIPCFG uses), which is not documented; it has
   to be measured (WINIPCFG's calls traced on 95 with a VxD-call log, then the lease change checked with WINIPCFG
@@ -2078,6 +2095,11 @@ Still open in these DLLs (each with what it needs):
   to 0 after CR_SUCCESS (the measured outcome); failures, and 4.10.1422's plain CM_Get_Child itself (a real
   function KernelEx does not replace), wait for `k98auxp`'s new "r12:" lines (plain CM_Get_Child of the root, a
   leaf, a bad devnode and a bad flag; CM_Get_Child_Ex of a leaf and a bad devnode).
+  Parity round 14 (s98z against u95z): 98 SE's plain CM_Get_Child sets the last error to 0 for all four measured
+  outcomes (CR_SUCCESS, CR_NO_SUCH_DEVNODE, CR_INVALID_DEVNODE, CR_INVALID_FLAG) and so does CM_Get_Child_Ex without
+  a machine handle; 4.10.1422 leaves it untouched. KernelEx now stands in for 4.10.1422's real CM_Get_Child for
+  KernelEx programs ('o' entry: the installed function, then last error 0) and CM_Get_Child_Ex does the same for
+  every outcome; aux95's own copy sets it too and answers CR_INVALID_FLAG for flags as 98 SE.
 - IPHLPAPI 4.00.1500 (a Microsoft copy on the 95 test machine, origin unknown - PARITY_INVENTORY SETUPCHK): its
   GetInterfaceInfo, GetAdaptersInfo, GetNetworkParams, GetAdapterIndex, GetPerAdapterInfo, NotifyAddrChange, ...
   share "push 32h / pop eax / ret N" (ERROR_NOT_SUPPORTED) stubs, so on that machine KernelEx programs get no
@@ -2220,7 +2242,7 @@ with this build:
 | `verify/k98iph.c` (IPHLPAPI) | reference | the same tables and parameters; interface numbers are each stack's own |
 | `verify/k98ui.c` (clipboard sequence, BlockInput, MNS_NOTIFYBYPOS) | reference | the same behaviour (window handles differ) |
 | `verify/k98mon.c` (monitor and display API, GetSystemMetrics 0..90, GetSysColor, wheel settings) | reference (parity run 2026-12-19) | 33 lines differed; fixed to 98's answers except GetVersion, SM_MOUSEPRESENT/SM_MOUSEWHEELPRESENT and the machine's device IDs (see Monitors above); rerun on 95 2026-12-19: the same, except ENUM_REGISTRY_SETTINGS' fields (DM_DISPLAYFLAGS where 98 has DM_LOGPIXELS - fixed in round 3, not rerun), the device IDs and monitor name (95 enumerates PCI as `PCI\VEN_1234&DEV_1111\...` without SUBSYS/REV, driver Display\0001; its monitor has no FriendlyName: machine state) and SystemParametersInfoW (KernelEx's on 98 too); s98r2 vs u95c (reviewed in round 4): the round-3 fix holds (EnumDisplaySettingsExA -1/-2 fields and dmLogPixels 96 equal); the 8 lines left are SM_MOUSEPRESENT 75/1 and SM_MOUSEWHEELPRESENT (GetSystemMetrics 75 and the SM_MOUSEWHEELPRESENT line) 1/0 - the mouse drivers' values -, the three device ID/monitor name lines (machine state) and SPI_GETWHEELSCROLLLINES (W) (stub on stock 98) - all noise as described in Monitors above |
-| `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | reference (2026-12-19) | GetMouseMovePoints fixed to 98's answers; Ex is KernelEx's on both; the thunks' leftover values not copied; rerun (s98r2 vs u95c, reviewed in round 4): GetMouseMovePoints equal, the rest exactly these two (GetMouseMovePointsEx missing on stock 98 - KernelEx's own on 98 too -, UserSetDeviceHoldState/UserTickleTimer 98's moving leftover values 5863/16120/16124 against 0) - noise; round 6 (s98r4 vs u95e): GetMouseMovePointsEx (KernelEx's, missing on stock 98) by design; UserSetDeviceHoldState now 5863 as 98 SE (repeatable in every context); UserTickleTimer(0/1) is a moving millisecond clock on 98 SE, kept 0 until the appended "clock:" lines are measured on 98 |
+| `verify/k98u32n.c` (GetMouseMovePoints(Ex), USER32's OnNow thunks) | reference (2026-12-19) | GetMouseMovePoints fixed to 98's answers; Ex is KernelEx's on both; the thunks' leftover values not copied; rerun (s98r2 vs u95c, reviewed in round 4): GetMouseMovePoints equal, the rest exactly these two (GetMouseMovePointsEx missing on stock 98 - KernelEx's own on 98 too -, UserSetDeviceHoldState/UserTickleTimer 98's moving leftover values 5863/16120/16124 against 0) - noise; round 6 (s98r4 vs u95e): GetMouseMovePointsEx (KernelEx's, missing on stock 98) by design; UserSetDeviceHoldState now 5863 as 98 SE (repeatable in every context); UserTickleTimer(0/1) is a moving millisecond clock on 98 SE, kept 0 until the appended "clock:" lines are measured on 98; round 14 (s98z "clock late:"): GetTickCount's low word, given since |
 | `verify/k98stes.c` (SetThreadExecutionState sequence; `hold`/`sys`/`none` screen-saver runs) | reference (`seq`, 2026-12-19) | `seq` same as 98; `hold`/`sys`/`none` (logs s98x/u95x): SPI_GETSCREENSAVERRUNNING answered and ES_SYSTEM_REQUIRED no longer holding the saver (round 5, not rerun); 95's own saver start time in `none` varies 60/120 s (95 USER); `seq` has 2 new SPI_GETSCREENSAVERRUNNING lines (not run) |
 | `verify/k98win2.c` (RealChildWindowFromPoint, GetWindowInfo, InSendMessageEx, GetWindowModuleFileNameA, TrackMouseEvent, SendInput) | reference (2026-12-19) | fixed to 98's answers; rerun on 95 2026-12-19: only the TME_QUERY line after TME_LEAVE still differed (COMCTL32's query looks only at hwndTrack) - fixed in round 3, not rerun. Round 5: RealChildWindowFromPoint (95 fallback, common/k95imp.c) set last error 0 when it returned a child (95's helper calls inside it; 98 leaves it untouched in every case) - it now keeps the caller's last error. Round 6: 'SendInput(NULL array, count 1)' 98 = 1 only in s98f; s98, s98b, s98d (same probe source) and every 95 run answer 0 - not repeatable on 98 (where its 1 comes from with a NULL array is not known; the probe source did not change), not a round-5 regression; not copied. Round 7: s98g answered 1 again - 98 SE now 0 in three boots (s98, s98b, s98d) and 1 in two (s98f, s98g), with the same probe order before it in s98 and s98f - still not repeatable; a count of 1 with a NULL array means 98 took an INPUT from address 0, which a Win32 program cannot rely on; kept 0. |
 | `verify/k98dev.c` (CFGMGR32, SETUPAPI) | reference | INF results identical; the devices are each machine's own. 2026-12-15 on real systems: on 98 SE the probe hung after its file queue (the default queue callback's ENDQUEUE without a progress window waits forever; before that, 98's Plug and Play reinstalled SWENUM and offered K98DEVTEST to the Add New Hardware wizard, see SETUPAPI above), on 95 it ran to the end; of the first 553 lines 82 differed - fixed or explained in the SETUPAPI text above. The probe since runs every part in a thread with a 30-second watchdog ("TIMEOUT in <step>", the part's windows listed and cancelled, the thread ended), logs exceptions, runs the NULL-callback install in a child process, answers NEEDMEDIA itself (DOIT when the file is there), no longer sends ENDQUEUE to the default callback (and answers STARTQUEUE/ENDQUEUE itself around the install), no longer creates a device info with a real device's ID (a registry-only device under the enumerator K98ENUM instead) and removes Enum\ROOT\K98DEVTEST at once; it now also prints the Services\Class key spelling, the class description for no class, NULL into a set without class, the flags SetupInstallFromInfSection refuses, directory IDs 16/19/26/28/55/16384, TARGETEXISTS paths; it no longer prints FILEPATHS.Flags for deletes, renames and TARGETEXISTS or the answers to END notifications, ENDCOPY of the direct default-callback line included (undefined on 98 SE); a run cleans its output folder first. Not yet run on 98 or 95 in this form. On the build machine, 98 SE's SETUPAPI run under wine (with aux95 CFGMGR32, `-DK98DEV_NO_FILES`, wine set to win98) gives the original INF lines as on real 98, and the same machine-name, argument-check, file-log, SetupCopyOEMInf and helper lines as aux95 SETUPAPI, except the documented differences (W stubs, section order of SetupGetInfSections, NULL-context error codes, results that need 98's own CFGMGR32, directory IDs, appended-INF contexts, VersionData size). The [INF more] and [INF styles, syntax, sources, NULL buffers] lines were compared after the second review's fixes |
@@ -2283,109 +2305,127 @@ changed by a choice, not by a measured answer:
 - GetModuleFileName of a KernelEx-served DLL names the KernelEx folder (k98c3d: C:\WINDOWS\KERNELEX\CTL3D32.DLL,
   98: SYSTEM). Kept: the alternative names a file that does not exist on 95.
 
-## Remaining differences after round 11
+## Remaining differences (final measurement, parity round 14)
 
-Current for the parity measurement of the round-11 build (98 SE reference s98r9 against 95 + par11-integ u95m,
-`diff_s98r9_vs_u95m`); every differing line group of every probe was checked against the logs, the probe sources and
-the code in parity round 12 (package "final"). GetVersion and the version values are left out (intended: 95 keeps
-reporting 4.0). "By design" means the 98 SE reference ran with KernelEx disabled for the probe, so stock 98 SE's stub
-answers a function that KernelEx serves on 98 as on 95; "native 95" means the 95 log was taken with KernelEx disabled,
-where 95's own behaviour must stay (project rule).
+Current for the final same-order parity measurement: 98 SE reference s98z (every probe in the same order as on 95,
+KernelEx disabled for the probes on 98) against 95 with updates and the round-13 build u95z (`diff_s98z_vs_u95z`);
+restart probes s98g / u95g, screen-saver probes s98x / u95e. Every differing line group of every probe was checked
+against both logs, the probe sources and the code in parity round 14 (package "table"). GetVersion and the version
+values are left out (intended: 95 keeps reporting 4.0). Reasons used below: "by design" - the 98 reference ran with
+KernelEx disabled, so stock 98 SE's stub answers a function KernelEx serves on 98 as on 95 (W functions etc.);
+"native 95" - the 95 log was taken with KernelEx disabled, where 95's own behaviour must stay (project rule);
+"98 noise / 98 fault / uninitialised" - 98's answer changes between runs, faults or reads memory it did not write,
+which is never copied; "machine" - each machine's own drivers, devices, registry or Microsoft files every program
+shares; "decision" - recorded user decisions (dates in this file).
 
-**Summary.** 61 logs: 18 identical (k98c3d, k98cab and k98cab_qbad0-3, k98cpt, k98desk, k98desk_install, k98gdi,
-k98grad, k98k32i, k98mwmo, k98stes_seq, k98uspf, k98uspf_real, k98uspt, k98uspt_corpus - k98cab times out in the same
-fault box on both systems, a same-on-both line); 6 on one side only (the restart probes k98dirn, k98dirn_setup,
-k98ronc, k98ronc_setup run in their own boots and are identical there, s98g / u95g; k98ks: 98 SE stopped, no log;
-k98img_off: both fail, 98's own MSIMG32 faults and native 95 cannot start a program that imports a DLL 95 lacks);
-37 differ. Of these, 7 are native 95 only (k98cpt_off, k98dtxt_off, k98euro_off, k98grad_off, k98loc_off,
-k98loc_r11_off, k98tlsc_off); 20 differ only by design, machine state, Microsoft components, documented decisions or
-98 SE defects (k98capt, k98cdup, k98dtxt, k98env, k98euro, k98icm, k98loc_r01, k98loc_r13, k98loc_r19, k98loc_r40,
-k98mon, k98rbb, k98tlsc, k98twn, k98twn_select, k98verr, k98verr_m2k, k98verr_m98, k98win2, k98wt); 10 have an
-open item or a round-12 fix still to be measured (k98auxp, k98brush, k98img, k98loc, k98loc_r11, k98loc_r20,
-k98stub, k98stub_internal, k98u32n, ksse). Open items (KernelEx's, each with what settles it): the EMF brush origin of round 11
-is not effective on real 95 (k98brush [mfplay] EMF lines, [mfplay24] row 73 - new [mfrec]); LCID_INSTALLED is not
-stable on either system (k98loc*, round-12 package "loc"); 98 SE measurements are needed for k98u32n "clock late:",
-ksse under KVM, k98auxp's power driver state ("info r12:") and CallNtPowerInformation(12) under other power schemes,
-and k98img [r8pix]-[r11pix] with a longer time limit; the Z: message box
-95's Explorer shows after k98stub (new "drives" line); ExtractAssociatedIconA(.txt)'s last error (needs a trace);
-IPHLPAPI 4.00.1500 on the 95 machine (per-export comparison). Fixed in round 12, to be measured on 95: Korean Johab
-0812 refused as on 98 (k98loc), CM_Get_Child_Ex's last error 0 after a success (k98auxp), CallNtPowerInformation(5)
-for the measured power state (k98auxp).
-
-Merge artefacts of the reference set (read-only logs, noted so the next diff is read right): s98r9's k98cdup is
-s98j's run, not the newer s98l one - s98l has the base [import] and [gen3des] lines, and they equal 95's; s98r9's
-k98img is s98m's, which hit the 300 s limit inside [r7pix] (s98l's complete run ends after [r10pix]), so every line
-from the [r7pix] "dib16 dith" rows on exists only in the 95 log.
+**Summary.** 68 logs. 17 identical: k98c3d, k98cab (both time out in the same fault box: a same-on-both line),
+k98cab_qbad0-3, k98desk, k98desk_install, k98gdi, k98grad, k98k32i, k98mwmo, k98stes_seq, k98uspf, k98uspf_real,
+k98uspt, k98uspt_corpus. 11 on one side only, all accounted for: the restart probes k98dirn_setup, k98ronc,
+k98ronc_setup run in their own boots (s98g / u95g): k98dirn, k98dirn_setup and k98ronc_setup are identical there, k98ronc
+differs only in the order of its HKCU [ran] lines (row below); k98stes_hold/none/sys are compared as
+s98x / u95e (below); k98stub_install equals 95's u95x run but for the k98stub lines below; k98addr is 98's SETUPX
+DWORD (decision: SETUPX keeps 95's REG_BINARY); k98auxp_args is 98-only reference data (export argument bytes; 98's
+probe faults after "done"); k98ks: 98 SE not run (no log); k98img_off: both fail (98's own MSIMG32 faults; native 95
+cannot start a program importing a DLL 95 lacks). 40 differ. Of these, 8 are native 95 only (k98cpt_off,
+k98dtxt_off, k98euro_off, k98grad_off, k98loc_off, k98loc_heap_off, k98loc_r11_off, k98tlsc_off); 17 differ only for
+proven reasons (k98capt, k98cdup, k98dtxt, k98env, k98euro, k98icm, k98mon, k98rbb, k98tlsc, k98twn, k98twn_select,
+k98verr, k98verr_m2k, k98verr_m98, k98win2, k98wt, k98stub); the NLS probes (k98cpt, k98loc, k98loc_heap,
+k98loc_r01, r11, r13, r19, r20, r40) belong to round 14's NLS package (their W, registry and NLS-file lines are by
+design / machine here); 6 have a KernelEx item fixed in round 14 and still to be measured on 95 or an open item
+(k98auxp: CM_Get_Child last error, GetPwrCapabilities, CallNtPowerInformation(4) and (12) fixed, IPHLPAPI 4.00.1500
+open; k98u32n: UserTickleTimer fixed; k98brush: EMR_SETBRUSHORGEX fixed; k98img: 98's monochrome TransparentBlt
+rule open, not derived from the now complete data; k98stub_internal: 95 Explorer's Z: box open; ksse: 98 SE under
+KVM open). Every other line of these six has a proven reason in the table.
+Open items, each with what settles it: (1) k98img mono TransparentBlt - deriving 98's transparency rule from
+s98z's [r7pix]/[r8pix]/[r11pix] (repeatable: s98l = s98z; drawn colour always the source pixel to the left - proven
+over 1128 measured pixels; transparency not local - no window of up to 5 source pixels with the byte position, and
+no one- or two-pixel scan state, fits) - if the rule needs it, a two-byte table (byte 0 and byte 1 varied together)
+on 98 SE; (2) IPHLPAPI 4.00.1500's stub exports on the 95 machine - the DLL is in the private reference set (all95u,
+FileVersion 4.00.1500.1); its "push 32h / pop eax / ret N" stubs are AddIPAddress, CreateProxyArpEntry,
+DeleteIPAddress, DeleteProxyArpEntry, FlushIpNetTableFromStack, GetAdapterIndex, GetAdaptersInfo,
+GetBestInterfaceFromStack, GetIgmpList, GetInterfaceInfo, GetNetworkParams, GetPerAdapterInfo, IpReleaseAddress,
+IpRenewAddress, NTPTimeToNTFileTime, NTTimeToNTPTime, NhpAllocateAndGetInterfaceInfoFromStack,
+NhpGetInterfaceIndexFromStack, NotifyAddrChange, NotifyRouteChange, SendARP, SetBlockRoutes and SetRouteWithRef
+(GetRTTAndHopCount is a real function there: its last error 0 for a silent host comes from inside it). Standing in
+for these as for CFGMGR32 4.10.1422 needs aux95's TDI/registry code built into kexbases as 'u' entries and the
+stub pattern added to k95_tables.c exports_update_stub - a package of its own;
+(3) the Z: box - native `SUBST Z: C:\WINDOWS` and `SUBST Z: /D` on 95 with Explorer running (KernelEx not involved)
+tells 95's own Explorer behaviour from KernelEx's; (4) ksse - one 98 SE run under KVM (every 98 SE reference so far
+ran under TCG). Round-14 fixes to confirm on 95: k98auxp (r12 CM_Get_Child lines err 0, GetPwrCapabilities /
+CallNtPowerInformation(4) and (12) bytes), k98u32n (UserTickleTimer = the low word), k98brush ([mfrec] record 13,
+[mfplay] EMF sums, [mfplay24] row 73).
 
 | Probe (log) | Difference (98 SE / 95) | Proven reason | Status |
 |---|---|---|---|
-| k98auxp | CM_Get_Version(_Ex) 040b / 0400 | CONFIGMG's version report of each system | version (intended, see CFGMGR32 above) |
-| k98auxp | r11 CM_Get_Child_Ex(root, no machine) last error 0 / untouched | 98's _Ex only calls its plain CM_Get_Child (no SetLastError import in 98's CFGMGR32), so the 0 is the plain function's; 95's CFGMGR32 4.10.1422 leaves it | fixed in round 12 for CR_SUCCESS (`k95_cfgmgr32.c`); failures and the plain function: needs measurement (k98auxp "r12:" lines, new) |
-| k98auxp | POWRPROF, HID, STI "from the system folder" yes / no | KnownDLLs95 serves KernelEx's copies from the KernelEx folder; reporting SYSTEM would name a file that does not exist on 95 | kept, documented (parity run 2 open decisions) |
-| k98auxp | GetCurrentPowerPolicies 1 / 0 error 120; CallNtPowerInformation 0 and 1 (98: converted policies / 95 STATUS_NOT_IMPLEMENTED) | 98's output holds bytes that change between runs (uninitialised memory, a KERNEL32 address) and policies adjusted to the machine's capabilities by rules one machine cannot show | not copied (POWRPROF "still open") |
-| k98auxp | CallNtPowerInformation(12) 0 with 16 bytes (52h, 0, -15, 0) / STATUS_NOT_IMPLEMENTED | SYSTEM_POWER_INFORMATION: the idle detection state of 98's power manager (the same in 13 runs of one machine); 95 has no such idle detection and how 98 derives 82 and -15 is not known | not derived (needs 98 SE runs with other power schemes) |
-| k98auxp | CallNtPowerInformation(5) 0, AcOnLine 1 / STATUS_NOT_IMPLEMENTED | 98's 32 bytes are the same in all 14 runs; GetSystemPowerStatus is the same on both machines (AC 1, no system battery) | fixed in round 12 for that power state (`aux95/powrprof`); other states not measured |
-| k98auxp | GetPwrCapabilities / CallNtPowerInformation(4): 98 no APM, no S1/S5, FullWake and DiskSpinDown / 95 APM, S1, S5 | GetSystemPowerStatus is equal on both machines, so KernelEx's ApmPresent rule (APM when that status is known) does not decide it - which power driver each machine has is not known | needs measurement (k98auxp "info r12:" lines, new) |
-| k98auxp | PowerCfg keys dumped / "none" | 95 has neither key; POWRPROF reads 98's setup values while they are missing (equal ReadPwrScheme lines) | machine state |
-| k98auxp | STI ANSI object GetDeviceValue: 98 "fault" in 2 of 6 calls, different calls in its two objects / KernelEx's answers | 98 SE's ANSI GetDeviceValue faults where it reads; the faulting call changes between objects of one run (s98m) | 98 fault, not copied |
-| k98auxp | IPHLPAPI: file version line, GetInterfaceInfo 2 / 0 adapters and its two GetAdapterIndex lines, GetRTTAndHopCount(192.0.2.1) last error 11010 / 0 | the 95 machine has Microsoft's IPHLPAPI 4.00.1500, whose functions there are ERROR_NOT_SUPPORTED stubs; KnownDLLs95 yields to an installed DLL (aux95's copy gives 98's answers, p95) | open: needs a per-export comparison of aux95's IPHLPAPI and 4.00.1500 (see "Still open in these DLLs") |
-| k98brush | GetObject(W) 0 error 120 / 12 ([create], [getobj] W32), DefWindowProcW "no window" / drawn ([window], [window2]) | by design: stock 98 has no GetObjectW / DefWindowProcW for the probe | by design |
-| k98brush | [invalid] 31 ExtFloodFill 1 / 0, [invalid3] 53 a new bitmap's pixels | both fill a new CreateCompatibleBitmap that holds old memory on both systems | machine memory, not copied |
-| k98brush | [invalid] 38 FillRect(dc, NULL, pattern) changed 4096 / 0 | 98 changed 4096 pixels in s98h and s98m, 0 in s98i and s98l: not repeatable (KernelEx: 1, nothing drawn, as 98's other runs) | 98 noise, not copied |
-| k98brush | [invalid2] 47 CreateBrushIndirect(NULL) PatBlt colour 650000 / 000000 | 98 reads a LOGBRUSH at address 0 | 98 uninitialised read, not copied |
-| k98brush | "dib8 ddb32 8x8" Rectangle / Ellipse, [dib8raw] colours | 95's own 16-bit GDI realizes the 8x8 DDB brush for an 8-bit DIB; no [dib8ddb] construction gives 98's colours | 95's GDI, not derived |
-| k98brush | WMF/EMF record sums ([wmf], [emf] mono16, [wmfhdr], [wmfbits] rest, mono16 bits, [wmfpad] ddb rows) | the pixel parts are equal; the rest bytes, padding and mono bits are left-over memory on 98 (dibsec32 rest 0 in s98l/s98m, 73134e83 in s98i) | 98 left-over memory, not copied |
-| k98brush | [mfplay] 18 EMF lines (PlayEnhMetaFile half, EnumEnhMetaFile at 37,23 of 9 brushes), [mfplay24] EMF row 73 (98 the pattern XOR the shifted pattern / 95 0) | round 11 made KernelEx's whole-pattern EMF fills use the origin of a played EMR_SETBRUSHORGEX; on real 95 the sums are still exactly u95l's (origin 0,0), so the playback never got an origin - whether 95's GDI writes the record at all is not known | open: needs measurement (k98brush [mfrec], new: the EMF's records and the brush origin after each) |
-| k98brush | [mfplay24] dibsec24/ddb64 WMF rows 73 and 150 and their [mfplay] WMF sums | the sampled pixels have the same colours (RGB 0 after PATINVERT); 98 writes other values into the unused fourth byte of its 24-bit pattern fills | not derived (fourth byte only in the sampled rows) |
-| k98capt | [spi] 1008 W 0 error 120 / 1 value 1 | by design: SystemParametersInfoW is a stub on stock 98; SPI 1008 with KernelEx works (user decision 2026-12-19) | by design |
-| k98cdup | base HMAC-SHA1 "copy after the original was destroyed" DIFFERS / fresh | 98's HMAC copy depends on the destroyed original | 98 defect, not copied |
-| k98cdup | base [genprop] 6801/6602 flags 380000 and 6601 (DES): CryptGenKey refused / made and copied; [provider] version | the providers: 98 SE's RSABASE 5.0.1877.3, 95's 5.0.1877.7 (under wine each provider alone gives its system's lines) | 95's own provider (user decision 2026-12-19 23:45) |
-| k98cdup | all "enhanced" lines and the four untagged argument lines | 98 SE has no enhanced provider (CryptAcquireContext 80090019); the argument lines equal 98's base ones | machine state |
-| k98cdup | base [import] and [gen3des] lines only on 95 | merge artefact: s98l (98 SE, same probe) has them, equal to 95's | none |
-| k98cpt_off, k98dtxt_off, k98euro_off, k98grad_off, k98loc_off, k98loc_r11_off, k98tlsc_off | every line (code page 1252 without the euro, 95's DrawText and fonts, solid captions, 95's locale data and LCID_INSTALLED, 64 TLS slots); k98dtxt_off's 95-only [mc7]/[pe7] lines: 98's log is from the older probe | native 95 (KernelEx off) | native 95 |
-| k98dtxt | [pe7] (160 cases) | KernelEx's DrawText layout (round 11) | fixed: measured equal in u95m |
-| k98dtxt | 14292 W lines (DrawTextW/ExW, cnt/ex/map/cp W) | by design: stock 98 SE has no DrawTextW (0, error 120) | by design |
-| k98dtxt | MS Sans Serif (f0) lines with byte 80h: [dt]/[cnt] of strings 14, 19, 20, [ext] e0/e1/e4, [tab] t1/t2/t4, [wid] and [cw] byte 80h width 6 / 3 | the font file: 95's SSERIFE.FON has the default glyph (3 pixels) at 80h, 98's a euro (6); replayed with 98's widths these lines give 98's values (round 6) | machine (Microsoft font file every program shares) |
-| k98dtxt | [font] tmMaxCharWidth Arial 35/14, Courier New 9/8 | the font files' own maximum; all 256 byte widths are identical | machine (font files) |
-| k98dtxt | [cw] GetCharWidth32A 0/-1 against the width; [poly] PolyTextOutA 0 error 120 | by design: stock 98 SE's GDI32 answers 0 for the probe with KernelEx off | by design |
-| k98env | 123 W lines (0 error 120 / the A answers) | by design: stock 98's W stub | by design |
-| k98env | NULL source: 12 error 203 / 0 error 87 (3 lines) | 98 expands the bytes at linear address 0 (the real-mode interrupt table); on 95 the read faults and the guard keeps 95's answer | 98 uninitialised read, not copied |
-| k98euro | MS Sans Serif "euro missing"; "Microsoft Sans Serif" mapped to Arial (98: Tahoma) | SSERIFE.FON's default glyph at 80h; each system's FontSubstitutes | machine |
-| k98euro | 5 dateW lines | by design: stock 98 SE has no GetDateFormatW | by design |
-| k98icm | colour values, gamut answers, own CMYK/gray/RGB transforms, PostScript CSA/CRD text and sizes | KernelEx's own colour math and PostScript text (no ICM32 emulation, no Microsoft text; decisions 2026-12-19) | kept, documented (ICM section) |
-| k98icm | LCS profile header/date/GlobalSize crc lines and the cprt tag | the creation time; KernelEx's own cprt text (98's is third-party text) - the header crc covers both | by design (date) / not copied (text) |
-| k98icm | ICM registry value order, EnumerateMonitors device id and list size | 95's own ICM 1.0 setup order and 95's PCI device names | machine state |
-| k98img | "loaded from the system folder" / another folder | KnownDLLs95: MSIMG32 from the KernelEx folder (95 has none) | kept, documented |
-| k98img | [alpha]/[transparent]/[alpha2]/[transparent2]/[stack]/[tpix] faults (MSIMG32+8eb2/1f3d/2075/4817, reading the page after the source) / answers; 1:1 and shrink sums, MM_ANISOTROPIC x2 sums, 8-bit SCA 0 / overlapping, the "(0)" after a faulted case | 98's MSIMG32 reads past the source bitmap; its sums differ between runs (s98l against s98m: shrink per-pixel and MM_ANISOTROPIC of every depth) | 98 fault / not repeatable, not copied (k98img row above) |
-| k98img | [r7pix] from "dib16 dith y0" on, [r8pix], [r10pix], [r11pix] only on 95 | s98m stopped at the 300 s limit; s98l has [r8pix]/[r10pix] (round 11 read them); [r11pix] has no 98 data | needs measurement: k98img on 98 SE with a longer limit (or `K98IMG.EXE <log> w <t> 0 6`) |
-| k98loc, k98loc_r01 | 5974 W lines each (GetLocaleInfoW) | by design: stock 98 SE has no GetLocaleInfoW | by design |
-| k98loc, k98loc_r11 | Korean Johab 0812: "valid 0812 sup 1", its "locale"/"why" and five format lines only on 95 | 98 SE refused 0812 in every run; 95's own IsValidLocale(0x0812, LCID_SUPPORTED) answered 1 in u95m and p95 and 0 in earlier boots, KernelEx on and off alike | fixed in round 12 (95 only): refused as on 98 SE |
-| k98loc, k98loc_r11, k98loc_r20 | LCID_INSTALLED 1 / 0 for 0414, 0814, 041D, 041F, 0422-0427 ("valid", "locale", "why" lines) and EnumSystemLocalesA's installed list | the installed answers are not stable: native 95 (k98loc_off) answered 0414/0814/041D/040F 1 in u95m and 0 in u95l with identical `Nls\Locale` values (Norwegian and Swedish are named on both systems), 98 SE flipped 040F between s98 and s98b; the other locales of the list are unnamed in 95u's `Nls\Locale` | open: round-12 package "loc" (what the answer depends on; 98's rule), `k98loc instreg` on both systems |
-| k98loc_r01, r11, r13, r19, r20, r40 | `reg` lines (Nls\Codepage, Nls\Locale values and order) and `nls file` lines | each system's own registry and NLS files (95's LOCALE.NLS 134022, 98's 174996 bytes; the A answers come from KernelEx's tables) | machine |
-| k98mon | SM_MOUSEPRESENT 75 / 1 | 98's MOUSE.DRV puts its VMOUSE call's BL into USER's msExists; 95's driver has no such call - programs test nonzero | machine (mouse driver) |
-| k98mon | SM_MOUSEWHEELPRESENT (GetSystemMetrics 75 and its own line) 1 / 0 | 98's mouse driver reads QEMU's wheel, 95's does not | machine (mouse driver) |
-| k98mon | EnumDisplayDevicesA DeviceID, DeviceKey, monitor string (4 lines) | what each configuration manager stored (95's PCI id without SUBSYS/REV, Display\0001, no FriendlyName) | machine |
-| k98mon | SPI_GETWHEELSCROLLLINES (W) | by design: SystemParametersInfoW is a stub on stock 98 | by design |
-| k98rbb | cxHeader of an RBBS_HIDETITLE band 35 / 9 (2 lines) | the installed COMCTL32: 95u has 5.81 (IE 5.5 SP2), the 98 reference 5.80; under wine 5.80/5.81 differ in exactly this | machine (COMCTL32 version) |
-| k98rbb | CreateWindowExW(ReBarWindow32) NULL / window and its 9 band lines | by design: stock 98's USER32 W stub | by design |
-| k98rbb | NULL band pointer lines: 5.80 answers / 5.81 faults in RB_SETBANDINFOA(0, NULL) (fault box, timeout) | Microsoft's COMCTL32 5.81 faults; 98's 5.80 answer reads through the NULL pointer | machine (COMCTL32 version) |
-| k98stub, k98stub_internal | ExtractAssociatedIconA(.txt) last error 87 / 126 after success | 95's own SHELL32 4.00 sets it; no rule from 9 measured cases (only .txt differs) | open: kept 95's (needs a trace of SHELL32's internal call) |
-| k98stub | 95's Explorer shows "Z:\ is not accessible" after the probe (u95b-e, u95h, u95l, u95m; also after k98stub_internal in u95f, u95i, p95), never on 98 | the probe's SUBST drive "X:" is a label for the last free letter, i.e. Z: on these machines: DefineDosDeviceA creates and terminates Z: (every line equal on both); why 95's Explorer then reports it is not traced | open: needs measurement ("drives (round 12)" line, new: letters and types before and after DefineDosDevice and the shell part; and native SUBST Z: + SUBST Z: /D on 95 with Explorer running, to tell 95's own behaviour from KernelEx's) |
-| k98stub_internal | 15 WantArrows/dwLBSubclass/dwOKSubclass lines and "done" | 98 SE faults in the first call, WantArrows(edit, WM_NULL) | 98 fault, not copied |
-| k98tlsc | TLS index count and range, TIB slot, TlsFree of 79/111/112/500/1102 (13 lines) | by design: stock 98 SE's 2..79; KernelEx programs get TlsExt.c's numbering (0..78, 111..1102) on 98 and 95 alike | by design |
-| k98twn, k98twn_select | LoadLibrary(TWAIN_32.DLL) NULL / the whole TWAIN session (54, 56 lines), then a fault box on 95 | the 98 SE reference has no TWAIN_32.DLL; 95 OSR2's own TWAIN_32 1.6.0.1 answers and faults in the bad-argument part, which the probe runs last (98 SE's CD copy is the same version; under wine both give the same log and the same fault) | no 98 reference (95's own component) |
-| k98u32n | GetMouseMovePointsEx missing / 12 lines | by design: KernelEx's function on both systems | by design |
-| k98u32n | UserTickleTimer(0/1) a moving millisecond clock / 0 (12 lines incl. "clock:"; "clock late:" only on 95) | 98's value equals GetTickCount - 131072 and GetTickCount's low 16 bits alike in both measured boots; s98r9 predates the "clock late:" line | needs measurement (k98u32n on 98 SE past 200000 ms of uptime) |
-| k98verr | registry version strings (VersionNumber, Version, SubVersionNumber, ProductName - Query/Enum/QueryMultiple A, total 46 / 45) | the version values of each system | version (intended) |
-| k98verr, _m2k, _m98 | QueryW/EnumW lines: type 65535, 256 bytes of 0xCCCC or stack bytes / the value | by design (stock 98's W registry stubs with KernelEx off), and 98's data is uninitialised memory | by design |
-| k98verr_m2k | the mode line (5.0 "Service Pack 4" / none) | by design: no NT mode with KernelEx off on 98 | by design |
-| k98win2 | SendInput(NULL array, count 1) 1 / 0 | 98's answer is not repeatable (round 6) | 98 noise, not copied |
-| k98wt | timer thread +0 / +1 | the timer is KernelEx's per-process thread on 95 (round 4/9 decision) | kept, documented |
-| k98wt | completion routine: 0 calls on another thread / 1 call on the setting thread; periodic routine "FEWER calls" / 3..13 | 98 SE's alertable wait returns without running the routine, in every 98 run | 98 defect, not copied |
-| ksse | IsProcessorFeaturePresent XMMI/XMMI64/SSE3 0 / 1 | by design: KernelEx's answer on both, stock 98 SE 0 | by design |
+| k98auxp | CM_Get_Version(_Ex) 040b / 0400 | CONFIGMG's version of each system | version (intended, see CFGMGR32) |
+| k98auxp | r12 CM_Get_Child (root, leaf, bad devnode, flags 0x80) and CM_Get_Child_Ex (leaf, bad devnode): last error 0 / untouched | 98's CM_Get_Child sets 0 for every measured outcome; 4.10.1422's real function leaves it | fixed in round 14 (`k95_cfgmgr32.c` 'o' entry, aux95 cfgmgr32); to be measured |
+| k98auxp | POWRPROF, HID, STI "from the system folder" yes / no | KnownDLLs95 serves KernelEx's copies from the KernelEx folder; SYSTEM would name a file 95 does not have | kept, documented (closest safe answer) |
+| k98auxp | GetCurrentPowerPolicies 1 / 0 error 120; CallNtPowerInformation(0) and (1) converted policies / STATUS_NOT_IMPLEMENTED | 98's output holds bytes that change between runs (s98r7/s98r8/s98z: "6f01e213", "32ff0723", a KERNEL32 address) - uninitialised memory - and policies adjusted by rules one machine cannot show | 98 uninitialised, not copied |
+| k98auxp | GetPwrCapabilities and CallNtPowerInformation(4): no APM, no S1/S5, FullWake, DiskSpinDown / APM, S1, S5 | "info r12:" lines: both machines have the APM BIOS devnode and VPOWERD (98 also NTKERN) and the same GetSystemPowerStatus; 98's 76 bytes the same in s98, s98l, s98m, s98z | fixed in round 14 for that power state (`aux95/powrprof`); to be measured |
+| k98auxp | CallNtPowerInformation(12) 0 with 82, 0, -15, 0 / STATUS_NOT_IMPLEMENTED | the same 16 bytes in every 98 run, same power state and scheme | fixed in round 14 for that state; to be measured |
+| k98auxp | PowerCfg keys dumped / "none"; "info r12:" NTKERN key subkeys / none | 95 has neither PowerCfg key (POWRPROF reads 98's setup values then: equal ReadPwrScheme lines) nor NTKERN | machine |
+| k98auxp | STI ANSI GetDeviceValue: 98 "fault" in 2 of 6 calls (different calls in its two objects) / KernelEx's answers | 98's ANSI GetDeviceValue faults reading; which call faults changes between objects | 98 fault, not copied |
+| k98auxp | IPHLPAPI file version line, GetInterfaceInfo 2 / 0 adapters, its two GetAdapterIndex lines, GetRTTAndHopCount(192.0.2.1) last error 11010 / 0 | the 95 machine has Microsoft's IPHLPAPI 4.00.1500 in SYSTEM (file version 5.0.1717.2 / 4.0.1500.1), whose GetInterfaceInfo and GetAdapterIndex are ERROR_NOT_SUPPORTED stubs and whose real GetRTTAndHopCount leaves the last error 0; KnownDLLs95 yields to an installed DLL; aux95's copy gives 98's answers (p95) | open: plan (2) above |
+| k98brush | GetObject(W) 0 / 12 ([create], [small], [small2], [getobj]); DefWindowProcW "no window" / drawn ([window], [window2]) | stock 98 has no GetObjectW / DefWindowProcW | by design |
+| k98brush | [invalid] 38 FillRect(dc, NULL, pattern) changed 4096 / 0; [invalid3] 53 a new CreateCompatibleBitmap's pixels (9e9e9e / 9f9f9f) | FillRect(dc, NULL) changes 0, 3904 or 4096 pixels in different 98 runs (KernelEx: 0); the new bitmap holds old memory on both | machine memory / 98 noise, not copied |
+| k98brush | [invalid] 34, [invalid2] 47: CreateBrushIndirect(NULL) LOGBRUSH and PatBlt colour | 98 reads a LOGBRUSH at address 0 (s98m 650000, s98z 450000) | 98 uninitialised, not copied |
+| k98brush | [dib8brush], [dib8raw], [mfbrush] dib8: DDB brushes (8x8, 127, 128, 64) on the 8-bit DIB target - counts, sums, colours | not repeatable on 98: s98m's lines equal 95's, s98l and s98z each give other counts and colours | 98 noise, not copied |
+| k98brush | WMF/EMF record sums ([emf], [pklimit], [mfbrush], [wmfhdr], [wmfbits], [wmfpad], [emfhdr] mono16) | the pixel parts are equal; rest bytes, padding and mono bits are left-over memory on 98 (their sums change between 98 runs) | 98 left-over memory, not copied |
+| k98brush | [mfrec] records 1 94 37 77 37 13(5,3) 77 14 / no record 13, and brush origin 5,3 / 0,0 after it; [mfplay] 18 EMF sums, [mfplay24] EMF row 73 | 95's GDI writes no EMR_SETBRUSHORGEX for SetBrushOrgEx on an EMF DC, so playback never moves the origin | fixed in round 14 (`k95_brush.c` SetBrushOrgEx + CloseEnhMetaFile); to be measured |
+| k98brush | [mfplay24] dibsec24/ddb64 WMF rows 73 and 150 and their [mfplay] WMF sums | equal colours (RGB 0 after PATINVERT); 98 writes other values into the unused fourth byte of 24-bit pattern fills | not derived (fourth byte only) |
+| k98capt | [spi] 1008 W 0 error 120 / 1 value 1 | stock 98's SystemParametersInfoW stub; SPI 1008 W works with KernelEx | by design (decision 2026-12-19) |
+| k98cdup | base HMAC-SHA1 copy after the original was destroyed DIFFERS / fresh | 98's HMAC copy depends on the destroyed original | 98 defect, not copied |
+| k98cdup | base [genprop] 6801/6602 flags 380000 and 6601: CryptGenKey refused / made and copied; [provider] 5.0.1877.3 / .7 | each system's RSABASE (under wine each provider alone gives its system's lines) | machine provider (decision 2026-12-19 23:45: keep 95's provider) |
+| k98cdup | all "enhanced" lines and the four untagged argument lines | 98 SE has no enhanced provider (80090019); the argument lines equal 98's base ones | machine |
+| k98cpt | 98: code pages 737, 775, 850 ... 869, 1257, 20866, 28591-28597 refused (IsValidCodePage 0 err 8, 87 after) / converted | 98's shared NLS heap is full after the k98loc_heap rows run first in this order (err 8 = not enough memory); s98r9 (other order) was identical | 98 resource state; round-14 NLS package |
+| k98cpt_off, k98dtxt_off, k98euro_off, k98grad_off, k98loc_off, k98loc_heap_off, k98loc_r11_off, k98tlsc_off | every line (95's code pages without the euro, DrawText and fonts, solid captions, locale data and LCID_INSTALLED, 64 TLS slots; k98cpt_off's 98 lines also show 98's full NLS heap) | KernelEx off on 95 | native 95 |
+| k98dtxt | 14292 W lines (DrawTextW/ExW, cnt/ex/map/cp W); [cw] GetCharWidth32A, [poly] PolyTextOutA | stock 98 SE has no DrawTextW, its GDI32 answers 0 there | by design |
+| k98dtxt | MS Sans Serif (f0) lines with byte 80h; [font] tmMaxCharWidth Arial 35/14, Courier New 9/8 | 95's SSERIFE.FON has the default glyph at 80h, 98's a euro (replayed with 98's widths these give 98's values, round 6); the font files' own maximum, all 256 widths equal | machine (Microsoft font files) |
+| k98env | 123 W lines (0 error 120 / the A answers) | stock 98's W stub | by design |
+| k98env | NULL source: 12 error 203 / 0 error 87 (3 lines) | 98 expands the bytes at linear address 0; on 95 the read faults and the guard keeps 95's answer | 98 uninitialised, not copied |
+| k98euro | MS Sans Serif "euro missing"; "Microsoft Sans Serif" mapped to Arial (98: Tahoma) | SSERIFE.FON's glyph at 80h; each system's FontSubstitutes | machine |
+| k98euro | 5 dateW lines | stock 98 SE has no GetDateFormatW | by design |
+| k98icm | colour values, gamut answers, own CMYK/gray/RGB transforms, PostScript CSA/CRD text and sizes | KernelEx's own colour math and PostScript text (no ICM32 emulation, no Microsoft text) | decisions 2026-12-19 (ICM section) |
+| k98icm | LCS profile header date / GlobalSize crc / header lines, the cprt tag | the creation time (changes every run on both systems); KernelEx's own cprt text (98's is third-party text) | by design (date) / not copied (text) |
+| k98icm | ICM registry value order, EnumerateMonitors device id and list size | 95's own ICM 1.0 setup order, 95's PCI device names | machine |
+| k98img | "loaded from the system folder" / another folder | KnownDLLs95: MSIMG32 from the KernelEx folder | kept, documented |
+| k98img | [alpha]/[transparent]/[alpha2]/[transparent2]/[stack]/[tpix] faults (MSIMG32+8eb2/1f3d/2075/4817) / answers; 1:1, shrink, colour, clip, MM_ANISOTROPIC x2 sums, NULL vertices; the "(0)" after a faulted case | 98's MSIMG32 reads past the source (and GradientFill from address 0); these sums differ between 98 runs again (s98m against s98z) | 98 fault / uninitialised, not copied |
+| k98img | [r10pix] "tb aniso rows", "ab aniso rows"/"raw" (32/24/16 bits), dib8 "ab sca0"/"ab overlap" | 98 draws destination (x,y) with source (x,y), writes outside the destination rectangle and reads past the source (round 11); dib8 sca0 faults at MSIMG32+8eb2 in s98z | 98 fault / uninitialised, not copied |
+| k98img | [r10pix] dib8 "ab aniso raw" colours | 98's geometry is KernelEx's; its 8-bit colours fit neither KernelEx's 5-bit-cut nearest entry nor a plain nearest entry | not derived (repeatable on 98) |
+| k98img | [r7pix] "mono rows", [r8pix] (all cases), [r11pix] (all byte tables): TransparentBlt from a monochrome source | 98 draws the source shifted one pixel right with a transparency that depends on earlier bytes of the row (data complete since s98z, repeatable) - KernelEx draws plain "white transparent" | open: plan (1) above |
+| k98loc, k98loc_r01, _r11, _r13, _r19, _r20, _r40, k98loc_heap | W lines (GetLocaleInfoW) | stock 98 SE has no GetLocaleInfoW | by design |
+| k98loc_r01, _r11, _r13, _r19, _r20, _r40 | `reg` lines (Nls\Codepage, Nls\Locale) and `nls file` lines | each system's own registry and NLS files (95's LOCALE.NLS 134022, 98's 174996 bytes) | machine |
+| k98loc, k98loc_r01, _r11, _r20, k98loc_heap | locale data, "valid"/"locale"/"why" lines, LCID_INSTALLED, EnumSystemLocalesA lists, heap after-all 0418/041b | the shared NLS heap (rule of round 12) and 98's locale tables | round-14 NLS package (not this table's) |
+| k98mon | SM_MOUSEPRESENT 75 / 1; SM_MOUSEWHEELPRESENT 1 / 0 (2 lines) | 98's MOUSE.DRV puts its VMOUSE call's BL into USER's flag and reads QEMU's wheel; 95's driver does neither | machine (mouse driver) |
+| k98mon | EnumDisplayDevicesA DeviceID, DeviceKey, monitor string (4 lines) | what each configuration manager stored | machine |
+| k98mon | SPI_GETWHEELSCROLLLINES (W) | stock 98's SystemParametersInfoW stub | by design |
+| k98rbb | cxHeader of an RBBS_HIDETITLE band 35 / 9 (2 lines) | COMCTL32 5.81 on 95u, 5.80 on the 98 reference (under wine they differ in exactly this) | machine (COMCTL32 version) |
+| k98rbb | CreateWindowExW(ReBarWindow32) NULL / window and its 9 band lines | stock 98's USER32 W stub | by design |
+| k98rbb | NULL band pointer lines: 5.80 answers / 5.81 faults in RB_SETBANDINFOA(0, NULL) (fault box, timeout) | Microsoft's COMCTL32 5.81 faults | machine (decision 2026-12-19: leave as is) |
+| k98stub, k98stub_internal, k98stub_install | ExtractAssociatedIconA(.txt) last error 87 / 126 | 95's own SHELL32 4.00 sets it | decision 2026-12-19 (leave as is) |
+| k98stub, k98stub_internal | "drives (round 12)" A2 C3 D3 E5 F5 / C3 D5 E5 | each machine's drives (98: floppy A:, hard disk D:, two CD drives; 95: one disk, two CD drives); the line is the same before and after DefineDosDevice and the shell part on both | machine |
+| k98stub, k98stub_internal | 95's Explorer shows "Z:\ is not accessible" after the probe (u95z: after k98stub_internal) | the probe's SUBST drive is Z: (last free letter), made and removed by DefineDosDeviceA (every line equal on both); the drive lists are unchanged; why 95's Explorer reports it is not traced | open: plan (3) above |
+| k98stub_internal | 15 WantArrows/dwLBSubclass/dwOKSubclass lines, "drives" and "done" | 98 SE faults in the first call, WantArrows(edit, WM_NULL) | 98 fault, not copied |
+| k98tlsc | TLS count and range, TlsFree of 79/111/112/500/1102, far 1102 | stock 98's 2..79; KernelEx programs get TlsExt.c's numbering (0..78, 111..1102) on 98 and 95 alike | by design |
+| k98tlsc | TIB slot of indexes 63..78 "holds it" / "does not" (4 lines) | 98 keeps slots 0..79 in the TIB; 95's TDB has room for 64 only, so 63..78 live in KernelEx's extended table (TlsGetValue gives them on both) | 95 component every program shares (closest safe answer; TlsExt.c note) |
+| k98twn, k98twn_select | LoadLibrary(TWAIN_32.DLL) NULL / the whole TWAIN session, then a fault box on 95 | the 98 reference has no TWAIN_32.DLL; 95 OSR2's own TWAIN_32 1.6.0.1 answers and faults in the bad-argument part (98 SE's CD copy is the same version; under wine both give the same log and fault) | no 98 reference (95's own component) |
+| k98u32n | GetMouseMovePointsEx missing / 12 lines | KernelEx's function on both systems | by design |
+| k98u32n | UserTickleTimer(0/1) GetTickCount's low word / 0 (12 lines incl. "clock:" and "clock late:") | s98z at 231235 ms: 34627 = GetTickCount - 196608, the low 16 bits | fixed in round 14 (`k95_user32.c`); to be measured |
+| k98verr | registry version strings (VersionNumber, Version, SubVersionNumber, ProductName - Query/Enum/QueryMultiple A, total 46 / 45) | each system's version values | version (intended) |
+| k98verr, _m2k, _m98 | QueryW/EnumW lines: type 65535 and 0xCCCC or stack bytes / the value | stock 98's W registry stubs; 98's data is uninitialised memory | by design |
+| k98verr_m2k | the mode line (5.0 "Service Pack 4" / none) | no NT mode with KernelEx off on 98 | by design |
+| k98win2 | SendInput(NULL array, count 1) 1 / 0 | 98 answers 1 in some runs and 0 in others (s98, s98b, s98d: 0; s98f, s98g, s98z: 1) | 98 noise, not copied |
+| k98wt | threads +0 / +1 after SetWaitableTimer | KernelEx's per-process timer thread on 95 | decision 2026-12-19 23:45 (keep the extra thread) |
+| k98wt | completion routine 0 calls on another thread / 1 call on the setting thread; periodic routine "FEWER calls" / 3..13 | 98 SE's alertable wait returns without running the routine, in every 98 run | 98 defect, not copied |
+| ksse | IsProcessorFeaturePresent XMMI/XMMI64/SSE3 0 / 1 | KernelEx's answer on both, stock 98 SE 0 | by design |
 | ksse | SSE95.VXD status lines (7) | 95's optional SSE VxD; 98 SE enables SSE itself | 95-only component lines |
-| ksse | unmasked divide by zero: no exception / c000001d | every 98 SE reference ran under QEMU's TCG emulator, every 95 run under KVM; the line follows the CPU | needs measurement (ksse on 98 SE under KVM) |
+| ksse | unmasked divide by zero: no exception / c000001d | every 98 SE reference (s98z too) ran under QEMU's TCG emulator, every 95 run under KVM; the line follows the CPU | open: plan (4) above |
 | ksse | SSE/x87 check counts, thread churn time | timing of the run | noise |
+| k98stes_none, k98stes_sys (s98x / u95e) | saver timeout 840 / 900; saver start 65 s / 60 or 120 s in `none` | each machine's setting; 95 USER's own countdown (it varies between 95 runs) | machine / native 95 |
+| k98stes_none, _sys (s98z) | SPI_GETSCREENSAVERRUNNING 1 with no saver window | 98's answer is USER's own flag; KernelEx answers by the saver window | documented (known difference, SPI 114 above) |
+| k98ronc (s98g / u95g, also s98z / u95z) | order of the HKCU "[ran]" lines and their "K98 values left" counts | the same set of values runs and is deleted on both; the order is the order the started programs reach the registry, and it differs between 98 runs too (s98f, s98g, s98z: three different orders) | timing noise |
+| k98gdi, k98c3d ("info:" lines only) | screen/memDC ICM profile name; [icm2] modules loaded by the first ICM call (98: MSCMS.DLL ICM32.DLL / 95: ICM32.DLL); CTL3D32 module path | each system's installed default profile; 98's GDI loads its ICM 2 engine (MSCMS), 95's GDI its ICM 1 engine (ICM32) - shared system component; KnownDLLs95 folder | machine / 95 component / kept, documented |
+| k98addr (s98z / u95x) | SETUPX AddReg dword: REG_DWORD 4 bytes / REG_BINARY with the INF byte count | 95's 16-bit SETUPX | decision 2026-12-19 (leave as is) |
 
 ## DirectX 9 on Windows 95
 

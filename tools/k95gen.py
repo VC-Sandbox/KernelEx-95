@@ -90,7 +90,7 @@ def stub_zero(code):
 # install on Windows 95 ('u': kept only while such a copy is installed and exports the name as a stub or not at
 # all - e.g. CFGMGR32 4.10.1422, whose _Ex and W forms only return 2Ch) or that adjust that copy's real function ('o').
 # aux95's own copy has them all, so neither kind is used without an installed copy.
-OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o'})}
+OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o', 'CM_Get_Child': 'o'})}
 
 def kind(e95, nm, dll=None):
     """'f' fill-in (only 98 has it), 's' replaces a 'not implemented' stub the Windows 95 DLL exports (kept only while
