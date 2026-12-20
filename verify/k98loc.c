@@ -43,7 +43,8 @@
  *  prints for 040B 040F 0414 041D 0406 040A 0415 0405 0419 0411 0412 0413 042F 0C1A 041F 0401: IsValidLocale
  *  (LCID_INSTALLED, LCID_SUPPORTED) and GetLocaleInfoA(LOCALE_SENGLANGUAGE) with its last error - first in this
  *  process, then in a child process, then after this process asked every LCID as the main mode does, then in a
- *  child again ("k98loc heapq TAG").
+ *  child again ("k98loc heapq TAG"); the two "after-all" passes also print 0810 0C0C 0416 0418 041B 0421 042D 0436,
+ *  which nothing asked before the scan, so they show where the scan filled the heap.
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98loc.exe k98loc.c
  */
 #include <windows.h>
@@ -400,11 +401,14 @@ static int instreg_mode(const char* exe, const char* log)
 static const LCID hp_lcids[] = { 0x040b, 0x040f, 0x0414, 0x041d, 0x0406, 0x040a, 0x0415, 0x0405, 0x0419, 0x0411,
 	0x0412, 0x0413, 0x042f, 0x0c1a, 0x041f, 0x0401 };
 
-static void hp_query(const char* tag)
+/* asked only after the whole scan (the scan reaches them late, so they show where the heap ran out) */
+static const LCID hp_late[] = { 0x0810, 0x0c0c, 0x0416, 0x0418, 0x041b, 0x0421, 0x042d, 0x0436 };
+
+static void hp_list(const char* tag, const LCID* l, unsigned n)
 {
 	unsigned i;
-	for (i = 0; i < sizeof(hp_lcids) / sizeof(hp_lcids[0]); i++) {
-		LCID lc = hp_lcids[i];
+	for (i = 0; i < n; i++) {
+		LCID lc = l[i];
 		BOOL inst = IsValidLocale(lc, LCID_INSTALLED), sup = IsValidLocale(lc, LCID_SUPPORTED);
 		char a[128];
 		int r;
@@ -416,6 +420,13 @@ static void hp_query(const char* tag)
 		fprintf(g, "heap %s %04lx: inst %d sup %d info %d e%lu '%s'\n", tag, lc, inst, sup, r, r ? 0 : e, r ? a : "");
 	}
 	fflush(g);
+}
+
+static void hp_query(const char* tag)
+{
+	hp_list(tag, hp_lcids, sizeof(hp_lcids) / sizeof(hp_lcids[0]));
+	if (!strncmp(tag, "after-all", 9))
+		hp_list(tag, hp_late, sizeof(hp_late) / sizeof(hp_late[0]));
 }
 
 static void hp_child(const char* exe, const char* log, const char* tag)
