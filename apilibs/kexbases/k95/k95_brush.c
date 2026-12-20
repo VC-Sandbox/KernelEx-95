@@ -106,6 +106,16 @@ enum { MF_NONE, MF_DIBSEC, MF_DDB, MF_PACKED, MF_MONO };
 
 #define PB_HOOKS 16                /* threads with a static-control hook (ctl_hook_install) */
 
+/* the brush origin an EMF playback has set (porg_record) */
+struct k95_porg
+{
+	const void* ht;            /* NULL: free */
+	DWORD tid, seq;
+	int depth;                 /* EMR_SAVEDC level; org[depth] is the current one */
+	BYTE set[8];
+	POINT org[8];
+};
+
 typedef struct
 {
 	CRITICAL_SECTION cs;
@@ -120,6 +130,7 @@ typedef struct
 	struct k95_pobj* po;
 	int nmf;                   /* metafile DCs made with a file name (CreateEnhMetaFileA / CreateMetaFileA) */
 	struct { HDC dc; char* file; } mfn[8];
+	struct k95_porg porg[8];   /* EMR_SETBRUSHORGEX of EMF playbacks (see "metafile playback"), per handle table */
 } k95_pbtab;
 
 /* a brush KernelEx made while a metafile record was played (handle table slot ht->objectHandle[...]) */
@@ -1244,8 +1255,9 @@ static void dc_device_units(HDC dc)
 	SetViewportOrgEx(dc, 0, 0, NULL);
 }
 
-/* tile the brush's pattern into rgn (device units; changed: clipped) of dc with the ROP3 function f */
-static BOOL fill_region(HDC dc, HRGN rgn, k95_pbrush* b, BYTE f)
+/* tile the brush's pattern into rgn (device units; changed: clipped) of dc with the ROP3 function f, from the DC's
+ * brush origin or (porg) from that one */
+static BOOL fill_region(HDC dc, HRGN rgn, k95_pbrush* b, BYTE f, const POINT* porg)
 {
 	DWORD rop = sd_rop(f);
 	HRGN clip = CreateRectRgn(0, 0, 0, 0);
@@ -1266,7 +1278,9 @@ static BOOL fill_region(HDC dc, HRGN rgn, k95_pbrush* b, BYTE f)
 	case ERROR: return FALSE;
 	case NULLREGION: return TRUE;
 	}
-	if (!GetBrushOrgEx(dc, &org))
+	if (porg)
+		org = *porg;
+	else if (!GetBrushOrgEx(dc, &org))
 		org.x = org.y = 0;
 	sdc = CreateCompatibleDC(dc);
 	if (!sdc)
@@ -1542,7 +1556,7 @@ static BOOL fill_lrect(HDC dc, k95_pbrush* b, int l, int t, int r, int bt, BYTE 
 	dev_rect(dc, l, t, r, bt, &d);
 	if ((rgn = CreateRectRgnIndirect(&d)) == NULL)
 		return FALSE;
-	ok = fill_region(dc, rgn, b, f);
+	ok = fill_region(dc, rgn, b, f, NULL);
 	DeleteObject(rgn);
 	return ok;
 }
@@ -1558,7 +1572,7 @@ static BOOL fill_mrect(HDC dc, k95_pbrush* b, int kind, int l, int t, int r, int
 	s.v[0] = l; s.v[1] = t; s.v[2] = r; s.v[3] = bt;
 	if ((rgn = shape_region(dc, &s)) != NULL)
 	{
-		ok = fill_region(dc, rgn, b, f);
+		ok = fill_region(dc, rgn, b, f, NULL);
 		DeleteObject(rgn);
 	}
 	return ok;
@@ -2559,6 +2573,15 @@ static BOOL big_pattern(const BITMAPINFOHEADER* h)
 	return h->biWidth > 8 || h->biHeight > 8 || h->biHeight < -8;
 }
 
+/* a META_DIBCREATEPATTERNBRUSH KernelEx makes the brush of: a pattern larger than 8x8, or a BS_PATTERN (style 3)
+ * record of more than 1 bit at any size - 98 SE's record of a colour DDB brush (24 bits, KernelEx writes it since
+ * round 10, "metafile records"), which 95 plays wrongly even at 8x8 (verify/k98brush.c [wmf] "wmf ddb8x8": 95
+ * filled FillRect/PatBlt in other colours and FillRgn not at all, where 98 tiles the pattern) */
+static BOOL wmf_pattern(WORD style, const BITMAPINFOHEADER* h)
+{
+	return big_pattern(h) || (style == BS_PATTERN && h->biBitCount > 1);
+}
+
 /* table locked: free playback brush i (deleted when it is still ours) */
 static void po_free(k95_pbtab* t, int i)
 {
@@ -2639,15 +2662,125 @@ static BOOL po_delete(const void* ht, HGDIOBJ h)
 	return found;
 }
 
+/* the brush origin an EMF sets during its playback (EMR_SETBRUSHORGEX). Measured (verify/k98brush.c [mfplay], an
+ * EMF with FillRect, SetBrushOrgEx(5, 3) and PatBlt PATINVERT of a large pattern brush): 98 SE draws the PatBlt's
+ * whole pattern from brush origin 5,3 in device units - not scaled by PlayEnhMetaFile's rectangle (played into half
+ * the size) nor moved by it (played at 37,23) - and the FillRect before it from the DC's own origin: the checksums of
+ * all 13 such lines (DIB sections of 32 and 8 bits, DDBs, packed DIBs, monochrome DDBs) are exactly those of a plain
+ * FillRect + PatBlt with these origins. On 95 KernelEx's fill (GetBrushOrgEx) did not see the record's origin (the
+ * sums are those of origin 0,0), and 95's own 8x8 brushes keep 0,0 there as 98's do (ddb8x8: equal on both), so the
+ * origin is kept here, per handle table, for KernelEx's whole-pattern fills only; EMR_SAVEDC / EMR_RESTOREDC save and
+ * restore it as they do the DC's. Called with t->cs held. */
+static struct k95_porg* porg_find(k95_pbtab* t, const void* ht, BOOL create)
+{
+	DWORD tid = GetCurrentThreadId();
+	int i, old = 0;
+	for (i = 0 ; i < 8 ; i++)
+		if (t->porg[i].ht == ht && t->porg[i].tid == tid)
+			return &t->porg[i];
+	if (!create)
+		return NULL;
+	for (i = 0 ; i < 8 ; i++)
+	{
+		if (!t->porg[i].ht)
+		{
+			old = i;
+			break;
+		}
+		if ((LONG) (t->porg[i].seq - t->porg[old].seq) < 0)
+			old = i;
+	}
+	ZeroMemory(&t->porg[old], sizeof(t->porg[old]));
+	t->porg[old].ht = ht;
+	t->porg[old].tid = tid;
+	t->porg[old].seq = (DWORD) InterlockedIncrement((LONG*) &po_seq_now);
+	return &t->porg[old];
+}
+
+/* an EMF record that sets, saves or restores the brush origin, or starts or ends a playback */
+static void porg_record(const void* ht, const ENHMETARECORD* r)
+{
+	k95_pbtab* t;
+	struct k95_porg* o;
+	BOOL create;
+	if (r->iType != EMR_SETBRUSHORGEX && r->iType != EMR_SAVEDC && r->iType != EMR_RESTOREDC
+			&& r->iType != EMR_HEADER && r->iType != EMR_EOF)
+		return;
+	create = r->iType == EMR_SETBRUSHORGEX || r->iType == EMR_SAVEDC || r->iType == EMR_RESTOREDC;
+	if ((t = pb_table(create)) == NULL)
+		return;
+	EnterCriticalSection(&t->cs);
+	o = porg_find(t, ht, create);
+	if (o)
+		switch (r->iType)
+		{
+		case EMR_SETBRUSHORGEX:
+			if (r->nSize >= sizeof(EMRSETBRUSHORGEX) && o->depth <= 7)
+			{
+				o->org[o->depth].x = ((const EMRSETBRUSHORGEX*) r)->ptlOrigin.x;
+				o->org[o->depth].y = ((const EMRSETBRUSHORGEX*) r)->ptlOrigin.y;
+				o->set[o->depth] = 1;
+			}
+			break;
+		case EMR_SAVEDC:
+			if (o->depth < 7)
+			{
+				o->org[o->depth + 1] = o->org[o->depth];
+				o->set[o->depth + 1] = o->set[o->depth];
+			}
+			o->depth++;              /* beyond 7: counted only */
+			break;
+		case EMR_RESTOREDC:
+			if (r->nSize >= sizeof(EMRRESTOREDC) && ((const EMRRESTOREDC*) r)->iRelative < 0)
+			{
+				o->depth += ((const EMRRESTOREDC*) r)->iRelative;
+				if (o->depth < 0)
+					o->depth = 0;
+			}
+			break;
+		default:                     /* EMR_HEADER, EMR_EOF */
+			o->ht = NULL;
+		}
+	LeaveCriticalSection(&t->cs);
+}
+
+/* the origin the playback of ht has set, if any */
+static BOOL porg_get(const void* ht, POINT* p)
+{
+	k95_pbtab* t = pb_table(FALSE);
+	struct k95_porg* o;
+	BOOL ok = FALSE;
+	if (!t)
+		return FALSE;
+	EnterCriticalSection(&t->cs);
+	o = porg_find(t, ht, FALSE);
+	if (o && o->depth <= 7 && o->set[o->depth])
+	{
+		*p = o->org[o->depth];
+		ok = TRUE;
+	}
+	LeaveCriticalSection(&t->cs);
+	return ok;
+}
+
 /* the end of handle table ht (its slots cleared), or (ht NULL) of this thread's enumeration started at seq */
 static void po_purge(HANDLETABLE* ht, UINT n, DWORD seq)
 {
 	k95_pbtab* t = pb_table(FALSE);
 	DWORD tid = GetCurrentThreadId();
 	int i;
-	if (!t || !t->npo)
+	if (!t)
 		return;
 	EnterCriticalSection(&t->cs);
+	for (i = 0 ; i < 8 ; i++)
+		if (t->porg[i].ht && t->porg[i].tid == tid
+				&& (ht ? t->porg[i].ht == ht : (LONG) (t->porg[i].seq - seq) > 0))
+			t->porg[i].ht = NULL;
+	if (!t->npo)
+	{
+		LeaveCriticalSection(&t->cs);
+		return;
+	}
 	for (i = t->npo - 1 ; i >= 0 ; i--)
 	{
 		if (i >= t->npo)
@@ -2763,8 +2896,9 @@ static void dc_read(HDC dc, HDC m, const RECT* box)
 typedef BOOL (*k95_playfn)(HDC dc, const void* ctx);
 
 /* draw a pattern-fill record with the whole pattern of b and ROP3 function f: the area is found by playing the record
- * with DSTINVERT twice (play), the second time restoring every pixel; FALSE: not done (95 plays the record) */
-static BOOL play_masked(HDC dc, k95_pbrush* b, BYTE f, k95_playfn play, const void* ctx)
+ * with DSTINVERT twice (play), the second time restoring every pixel; FALSE: not done (95 plays the record). porg:
+ * the brush origin an EMF set (porg_get), else NULL */
+static BOOL play_masked(HDC dc, k95_pbrush* b, BYTE f, k95_playfn play, const void* ctx, const POINT* porg)
 {
 	RECT box;
 	BITMAPINFO bi;
@@ -2814,7 +2948,7 @@ static BOOL play_masked(HDC dc, k95_pbrush* b, BYTE f, k95_playfn play, const vo
 	/* not filled (no memory): FALSE, and 95 plays the record (its 8x8 tile) - the two plays left every pixel as it was */
 	if ((mb = CreateBitmap(bw, bh, 1, 1, mask)) != NULL
 			&& (rgn = mask_region(mb, bw, bh, box.left, box.top, TRUE)) != NULL)
-		ok = fill_region(dc, rgn, b, f);
+		ok = fill_region(dc, rgn, b, f, porg);
 out:
 	if (om)
 		SelectObject(m, om);
@@ -2852,6 +2986,7 @@ static BOOL emr_play(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, UINT n, BO
 {
 	if (!r || !ht || IsBadReadPtr(r, 8) || r->nSize < 8 || IsBadReadPtr(r, r->nSize))
 		return FALSE;
+	porg_record(ht, r);                          /* 95 plays these records as well */
 	switch (r->iType)
 	{
 	case EMR_CREATEDIBPATTERNBRUSHPT:
@@ -2887,6 +3022,7 @@ static BOOL emr_play(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, UINT n, BO
 		k95_pbrush* b;
 		k95_mfplay c;
 		EMRBITBLT* inv;
+		POINT org;
 		BOOL ok;
 		if (r->nSize < sizeof(EMRBITBLT))
 			return FALSE;
@@ -2903,7 +3039,7 @@ static BOOL emr_play(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, UINT n, BO
 		c.ht = ht;
 		c.rec = inv;
 		c.n = n;
-		ok = play_masked(dc, b, f, emr_invert, &c);
+		ok = play_masked(dc, b, f, emr_invert, &c, porg_get(ht, &org) ? &org : NULL);
 		pb_unlock();
 		HeapFree(GetProcessHeap(), 0, inv);
 		if (!ok)
@@ -2947,7 +3083,7 @@ static BOOL wmr_play(HDC dc, HANDLETABLE* ht, const METARECORD* r, UINT n, BOOL*
 		HBITMAP bm;
 		HBRUSH h;
 		UINT k;
-		if (sz < 10 + sizeof(BITMAPINFOHEADER) || !mf_maker(dc) || !big_pattern(bh)
+		if (sz < 10 + sizeof(BITMAPINFOHEADER) || !mf_maker(dc) || !wmf_pattern(style, bh)
 				|| !dib_layout((const BITMAPINFO*) bh, usage, &head, &total) || total > sz - 10)
 			return FALSE;
 		for (k = 0 ; k < n && ht->objectHandle[k] ; k++)
@@ -2987,7 +3123,7 @@ static BOOL wmr_play(HDC dc, HANDLETABLE* ht, const METARECORD* r, UINT n, BOOL*
 		c.ht = ht;
 		c.rec = inv;
 		c.n = n;
-		ok = play_masked(dc, b, f, wmr_invert, &c);
+		ok = play_masked(dc, b, f, wmr_invert, &c, NULL);
 		pb_unlock();
 		HeapFree(GetProcessHeap(), 0, inv);
 		if (!ok)
@@ -3092,7 +3228,7 @@ K95API("GDI32", BOOL, EnumEnhMetaFile, 20, (HDC hdc, HENHMETAFILE hemf, ENHMFENU
 	return r;
 }
 
-/* does the WMF have a META_DIBCREATEPATTERNBRUSH larger than 8x8? */
+/* does the WMF have a META_DIBCREATEPATTERNBRUSH KernelEx makes (wmf_pattern)? */
 static BOOL wmf_big(HMETAFILE h)
 {
 	UINT n = GetMetaFileBitsEx(h, 0, NULL);
@@ -3109,7 +3245,7 @@ static BOOL wmf_big(HMETAFILE h)
 			if (words < 3 || words * 2 > n - off || fn == 0)
 				break;
 			if (fn == META_DIBCREATEPATTERNBRUSH && words * 2 >= 10 + sizeof(BITMAPINFOHEADER)
-					&& big_pattern((const BITMAPINFOHEADER*) (p + off + 10)))
+					&& wmf_pattern(*(const WORD*) (p + off + 6), (const BITMAPINFOHEADER*) (p + off + 10)))
 			{
 				big = TRUE;
 				break;
