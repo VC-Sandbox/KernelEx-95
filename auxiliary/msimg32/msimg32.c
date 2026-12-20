@@ -201,7 +201,8 @@ static BOOL k95dib_order(HDC dc, k95dib* d)
 }
 
 /* mono: a 1-bit DIB section is taken as well (a TransparentBlt source only: k95dib_get reads it, nothing writes it);
- * K95DIB_16: a BI_RGB 16-bit (5-5-5) one as well (GradientFill only: k95dib_put_dither writes it, nothing reads it) */
+ * K95DIB_16: a BI_RGB 16-bit (5-5-5) one as well (a destination only: GradientFill's k95dib_put_dither, round 10
+ * TransparentBlt's k95dib_put and AlphaBlend write it; k95dib_get does not read it) */
 #define K95DIB_MONO 1
 #define K95DIB_16 2
 static BOOL k95dib_open_any(HDC dc, k95dib* d, int mono)
@@ -328,13 +329,23 @@ static BYTE k95dib_index(const k95dib* d, const BYTE* rgb, short* cache, BOOL cu
 	return (BYTE) best;
 }
 
-/* writes R, G, B (and the fourth byte of a 32-bit pixel) to a pixel inside the bitmap */
+/* writes R, G, B (and the fourth byte of a 32-bit pixel) to a pixel inside the bitmap. A 16-bit (5-5-5) pixel: each
+ * channel cut to its top 5 bits (round 10: 98 SE's TransparentBlt "stretch x2" from a 32-bit source and
+ * [transparent2] "8-bit source, stretch x2" into the 16-bit DIB section of verify/k98img.c, checksums recomputed
+ * offline - rounding, or SetPixelV's max(c - 4, 0) >> 3, give other sums) */
 static void k95dib_put(const k95dib* d, int x, int y, const BYTE* rgba, short* cache)
 {
 	BYTE* p = k95dib_px(d, x, y);
 	if ( d->bpp == 8 )
 	{
 		*p = k95dib_index(d, rgba, cache, TRUE);
+		return;
+	}
+	if ( d->bpp == 16 )
+	{
+		unsigned v = (unsigned) (rgba[0] >> 3) << 10 | (unsigned) (rgba[1] >> 3) << 5 | (rgba[2] >> 3);
+		p[0] = (BYTE) v;
+		p[1] = (BYTE) (v >> 8);
 		return;
 	}
 	p[0] = rgba[2]; p[1] = rgba[1]; p[2] = rgba[0];
@@ -461,7 +472,7 @@ static void k95_alpha_resample(HDC dstdc, RGBQUAD* dst, int wd, int hd, HDC hdcS
 }
 
 /* win95 port (round 6): TransparentBlt between two DIB sections (8, 24 or 32 bits per pixel; round 7: also from a
- * black and white 1-bit one) straight on the bits,
+ * black and white 1-bit one; round 10: also into a 16-bit 5-5-5 one, k95dib_put) straight on the bits,
  * as 98 SE's MSIMG32 does: a source pixel whose R, G, B equal the transparent colour is left out, every other one
  * is written in its exact colour (an 8-bit destination: k95dib_index). 98's repeatable answers this reproduces
  * (verify/k98img.c, checksums recomputed offline): "stretch x2" into 32- and 24-bit DIB sections from a 32-bit
@@ -487,7 +498,7 @@ static BOOL k95_transparent_dib(HDC hdcDest, int xd, int yd, int wd, int hd, HDC
 		return FALSE;
 	if ( sr.left < 0 || sr.top < 0 )
 		return FALSE;
-	if ( !k95dib_open(hdcDest, &d) )
+	if ( !k95dib_open_any(hdcDest, &d, K95DIB_16) )
 		return FALSE;
 	if ( !k95dib_open_any(hdcSrc, &s, K95DIB_MONO) )
 	{
@@ -621,6 +632,10 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	unsigned int rnd = 0;
 	int clipped_answer = 0;
 	BOOL clipped_stretch = FALSE;
+	k95dib d16;
+	RECT dr16;
+	BOOL own16 = FALSE;
+	RGBQUAD* dstBase;
 	INITBITMAPINFO(bmi,nWidthDest,nHeightDest);
 
 	if ( w95 )
@@ -686,6 +701,7 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 		DeleteObject(dstBM);
 		return FALSE;
 	}	
+	dstBase = dstPixel;
 	//create a copy of source image
 	srcDC = CreateCompatibleDC(hdcSrc);
 	dcBM = SelectObject(srcDC, srcBM);
@@ -703,7 +719,55 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 	//create a copy of dest image
 	dstDC = CreateCompatibleDC(hdcDest);
 	dcBM = SelectObject(dstDC, dstBM);
-	BitBlt(dstDC, 0, 0, nWidthDest, nHeightDest, hdcDest, nXOriginDest, nYOriginDest, SRCCOPY);		
+	/* win95 port (round 10): a 16-bit (BI_RGB 5-5-5) DIB section as the destination is read and written on its bits
+	 * as 98 SE's MSIMG32 does: each 5-bit channel v read as v << 3, the blend written back cut to its top 5 bits (no
+	 * dither). verify/k98img.c on 98 SE, checksums recomputed offline from the probe's drawing: [alpha] "destination
+	 * clipped" and "stretch x2 SCA 200", [alpha2] "clipped, stretch", "clipped, shrink", "clipped, destination at
+	 * 0,0" and "clipped, per-pixel SCA 255" (16-bit, every one of 98's repeatable answers); 95's GDI conversion of
+	 * the BitBlt route gave other bits. Only where the destination rectangle is not scaled by the DC's mapping;
+	 * otherwise (98's MM_ANISOTROPIC answer is not repeatable on 32-, 24- and 16-bit targets) as before. */
+	/* only a 16-bit DIB section is opened: k95dib_open_any's row order test (SaveDC, BitBlt, RestoreDC on the
+	 * destination DC) is not run for the other depths, which keep the BitBlt route; the last error stays as it was */
+	if ( w95 && dc_dib_bpp(hdcDest) == 16 )
+	{
+		DWORD e = GetLastError();
+		if ( k95dib_open_any(hdcDest, &d16, K95DIB_16) )
+		{
+			if ( d16.bpp == 16
+				&& k95_rect_to_dev(hdcDest, nXOriginDest, nYOriginDest, nWidthDest, nHeightDest, &dr16)
+				&& dr16.right - dr16.left == nWidthDest && dr16.bottom - dr16.top == nHeightDest )
+				own16 = TRUE;
+			else
+				k95dib_close(&d16);
+		}
+		SetLastError(e);
+	}
+	if ( own16 )
+	{
+		int i, j;
+		GdiFlush();
+		for (j = 0 ; j < nHeightDest ; j++)
+		{
+			RGBQUAD* q = dstPixel + (LONG) (nHeightDest - 1 - j) * nWidthDest;
+			int y = dr16.top + j;
+			for (i = 0 ; i < nWidthDest ; i++)
+			{
+				int x = dr16.left + i;
+				const BYTE* p;
+				unsigned v;
+				if ( x < 0 || y < 0 || x >= d16.w || y >= d16.h )
+					continue;
+				p = k95dib_px(&d16, x, y);
+				v = p[0] | (p[1] << 8);
+				q[i].rgbRed = (BYTE) ((v >> 10 & 31) << 3);
+				q[i].rgbGreen = (BYTE) ((v >> 5 & 31) << 3);
+				q[i].rgbBlue = (BYTE) ((v & 31) << 3);
+				q[i].rgbReserved = 0;
+			}
+		}
+	}
+	else
+		BitBlt(dstDC, 0, 0, nWidthDest, nHeightDest, hdcDest, nXOriginDest, nYOriginDest, SRCCOPY);		
 	//workwork
 	if ( !(blendFunction.AlphaFormat & AC_SRC_ALPHA) ) //no alpha channel
 	{
@@ -749,7 +813,30 @@ BOOL WINAPI AlphaBlend_NEW( HDC hdcDest,  // handle to destination DC
 			dstPixel++;
 		}		
 	}
-	BitBlt(hdcDest,nXOriginDest,nYOriginDest,nWidthDest,nHeightDest,dstDC,0,0,SRCCOPY);
+	if ( own16 )
+	{
+		int i, j;
+		DWORD e = GetLastError();
+		GdiFlush();
+		for (j = 0 ; j < nHeightDest ; j++)
+		{
+			const RGBQUAD* q = dstBase + (LONG) (nHeightDest - 1 - j) * nWidthDest;
+			int y = dr16.top + j;
+			for (i = 0 ; i < nWidthDest ; i++)
+			{
+				int x = dr16.left + i;
+				BYTE c[4];
+				if ( x < 0 || y < 0 || x >= d16.w || y >= d16.h || !k95dib_visible(&d16, x, y) )
+					continue;
+				c[0] = q[i].rgbRed; c[1] = q[i].rgbGreen; c[2] = q[i].rgbBlue; c[3] = 0;
+				k95dib_put(&d16, x, y, c, NULL);
+			}
+		}
+		k95dib_close(&d16);
+		SetLastError(e);
+	}
+	else
+		BitBlt(hdcDest,nXOriginDest,nYOriginDest,nWidthDest,nHeightDest,dstDC,0,0,SRCCOPY);
 	//destroy stuff we used
 	SelectObject(dstDC, dcBM);
 	DeleteDC(dstDC);

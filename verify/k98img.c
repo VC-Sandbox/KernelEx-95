@@ -981,6 +981,153 @@ static void r8_case(unsigned t, unsigned c)
 	dib_free(&d);
 }
 
+/* [r10pix] (round 10): raw data for 98 SE answers that are repeatable but not derived yet - one line per case:
+ *  "tb aniso rows": [transparent] "destination MM_ANISOTROPIC x2" (98's sums repeat on 32 bits in every run): the
+ *    destination rows 5, 6, 7, 8, 30 and 47, x 0..63, one token per pixel: k = background kept, sx.sy = the source
+ *    pixel whose colour it has (source_any's colours give x from red and y from green; exact on 32 and 24 bits),
+ *    0 = black, ? = other;
+ *  "ab aniso rows": [alpha] "destination MM_ANISOTROPIC x2" with a source of alpha 255 everywhere, AC_SRC_ALPHA and
+ *    SCA 255 (the blend copies the source), tokens as "tb aniso rows": the geometry of 98's mapped AlphaBlend;
+ *  "ab aniso raw": [alpha] "destination MM_ANISOTROPIC x2" itself (98's 8-bit sum repeats), the raw pixels of rows
+ *    6, 7, 30 and 47, x 0..63 (k = background kept);
+ *  "ab sca0 changes", "ab overlap changes": [alpha] "SCA 0" and "source = destination, overlapping" (98 changes the
+ *    8-bit target in both, the same sum): the number of changed pixels, their bounding box and the first 24 changes
+ *    x,y:old>new (raw values). */
+static const char* const g_r10_cases[] = { "tb aniso rows", "ab aniso rows", "ab aniso raw", "ab sca0 changes",
+	"ab overlap changes" };
+
+/* the source_any pixel a destination colour is, as "sx.sy" (k kept, 0 black, ? other) */
+static void r10_token(char* e, const dib* d, const dib* bg, int x, int y)
+{
+	COLORREF cr;
+	int sx, sy;
+	if (raw_px(d, x, y) == raw_px(bg, x, y))
+	{
+		strcpy(e, " k");
+		return;
+	}
+	cr = GetPixel(d->dc, x, y);
+	if (cr == 0)
+	{
+		strcpy(e, " 0");
+		return;
+	}
+	for (sy = 0 ; sy < SH ; sy++)
+		for (sx = 0 ; sx < SW ; sx++)
+			if ((sx + sy) % 5 != 0 && cr == RGB((sx * 9 + 20) & 255, (sy * 11 + 40) & 255, ((sx ^ sy) * 7) & 255))
+			{
+				sprintf(e, " %d.%d", sx, sy);
+				return;
+			}
+	strcpy(e, " ?");
+}
+
+static void r10_case(unsigned t, unsigned c)
+{
+	static const int rows_tb[] = { 5, 6, 7, 8, 30, 47 }, rows_raw[] = { 6, 7, 30, 47 };
+	dib d, bg, s;
+	char line[8192];
+	int x, y, i, n = 0, x1 = DW, y1 = DH, x2 = -1, y2 = -1;
+	BOOL r = 0;
+	BLENDFUNCTION bf;
+	line[0] = 0;
+	if (!dib_new(&d, DW, DH, g_bpps[t]) || !dib_new(&bg, DW, DH, g_bpps[t]) || !dib_new(&s, SW, SH, 32))
+	{
+		LOG("  dib%-2d %-18s -> no DIB section\n", g_bpps[t], g_r10_cases[c]);
+		dib_free(&d);
+		dib_free(&bg);
+		dib_free(&s);
+		return;
+	}
+	background(&d);
+	background(&bg);
+	bf.BlendOp = AC_SRC_OVER;
+	bf.BlendFlags = 0;
+	bf.SourceConstantAlpha = 128;
+	bf.AlphaFormat = 0;
+	if (c <= 2)
+	{
+		SetMapMode(d.dc, MM_ANISOTROPIC);
+		SetWindowExtEx(d.dc, 1, 1, NULL);
+		SetViewportExtEx(d.dc, 2, 2, NULL);
+	}
+	if (c == 0)
+	{
+		source_any(&s);
+		PRE();
+		r = TransparentBlt(d.dc, 4, 3, SW, SH, s.dc, 0, 0, SW, SH, RGB(255, 0, 255));
+	}
+	else if (c == 1)
+	{
+		source_any(&s);
+		GdiFlush();
+		for (y = 0 ; y < SH ; y++)
+			for (x = 0 ; x < SW ; x++)
+				s.px[y * s.stride + x * 4 + 3] = 255;
+		bf.SourceConstantAlpha = 255;
+		bf.AlphaFormat = AC_SRC_ALPHA;
+		PRE();
+		r = AlphaBlend(d.dc, 4, 3, SW, SH, s.dc, 0, 0, SW, SH, bf);
+	}
+	else if (c == 2)
+	{
+		source32(&s);
+		PRE();
+		r = AlphaBlend(d.dc, 4, 3, SW, SH, s.dc, 0, 0, SW, SH, bf);
+	}
+	else
+	{
+		source32(&s);
+		if (c == 3)
+			bf.SourceConstantAlpha = 0;
+		PRE();
+		r = AlphaBlend(d.dc, 8, 6, SW, SH, c == 4 ? d.dc : s.dc, c == 4 ? 2 : 0, c == 4 ? 1 : 0, SW, SH, bf);
+	}
+	sprintf(line, " (%lu)", LE());
+	GdiFlush();
+	if (c <= 1)
+		for (i = 0 ; i < 6 ; i++)
+		{
+			y = rows_tb[i];
+			sprintf(line + strlen(line), " %d:", y);
+			for (x = 0 ; x < DW ; x++)
+				r10_token(line + strlen(line), &d, &bg, x, y);
+		}
+	else if (c == 2)
+		for (i = 0 ; i < 4 ; i++)
+		{
+			y = rows_raw[i];
+			sprintf(line + strlen(line), " %d:", y);
+			for (x = 0 ; x < DW ; x++)
+				if (raw_px(&d, x, y) == raw_px(&bg, x, y))
+					strcat(line, " k");
+				else
+					sprintf(line + strlen(line), " %lx", raw_px(&d, x, y));
+		}
+	else
+	{
+		char first[1024];
+		first[0] = 0;
+		for (y = 0 ; y < DH ; y++)
+			for (x = 0 ; x < DW ; x++)
+				if (raw_px(&d, x, y) != raw_px(&bg, x, y))
+				{
+					if (n < 24)
+						sprintf(first + strlen(first), " %d,%d:%lx>%lx", x, y, raw_px(&bg, x, y), raw_px(&d, x, y));
+					n++;
+					x1 = min(x1, x);
+					y1 = min(y1, y);
+					x2 = max(x2, x);
+					y2 = max(y2, y);
+				}
+		sprintf(line + strlen(line), " changed %d box %d,%d-%d,%d%s", n, x1, y1, x2, y2, first);
+	}
+	LOG("  dib%-2d %-18s -> %d%s\n", g_bpps[t], g_r10_cases[c], r, line);
+	dib_free(&s);
+	dib_free(&bg);
+	dib_free(&d);
+}
+
 /********************************* children *********************************/
 
 struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
@@ -997,6 +1144,7 @@ static const struct sec_t g_secs[] = {
 	{ 'r', g_r6_cases, sizeof(g_r6_cases) / sizeof(g_r6_cases[0]), 20, r6_case },
 	{ 'q', g_r7_cases, sizeof(g_r7_cases) / sizeof(g_r7_cases[0]), 16, r7_case },
 	{ 'w', g_r8_cases, sizeof(g_r8_cases) / sizeof(g_r8_cases[0]), 21, r8_case },
+	{ 'x', g_r10_cases, sizeof(g_r10_cases) / sizeof(g_r10_cases[0]), 18, r10_case },
 };
 #define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
 #define CHILD_WAIT 30000
@@ -1243,6 +1391,10 @@ int main(int argc, char** argv)
 	LOG("[r8pix] TransparentBlt from a monochrome source, single pixels (added in round 8)\n");
 	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
 		run_cases('w', t, 0, sec_find('w')->n);
+	LOG("[r10pix] mapped TransparentBlt/AlphaBlend pixels, 8-bit AlphaBlend changes (added in round 10)\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		for (c = 0 ; c < sec_find('x')->n ; c++)
+			run_cases('x', t, c, c + 1);
 	LOG("done\n");
 	fclose(g);
 	return 0;
