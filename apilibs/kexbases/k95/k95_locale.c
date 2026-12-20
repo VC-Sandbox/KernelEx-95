@@ -56,7 +56,10 @@
  *  Finnish 040B: IsValidLocale(0x040B, LCID_INSTALLED) is 0 on 98 SE in every run (s98r6 k98loc, k98loc_r01 and the
  *  earlier rounds) although EnumSystemLocalesA(LCID_INSTALLED) lists it and its registry names it; copied (user
  *  decision 2026-12-19): 0 with the last error untouched, as 98 logged no error; it stays in the installed list and
- *  its GetLocaleInfoA answers are unchanged, as on 98 SE. The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep
+ *  its GetLocaleInfoA answers are unchanged, as on 98 SE. Icelandic 040F likewise (parity round 11): 0 in every 98 SE
+ *  run since s98b (s98b, s98f-s98h, s98r-s98r8: main process, child and range process r01) with the same registry
+ *  name, code pages 1252/850 and installed-list entry; only the very first run (s98, which also refused French
+ *  Monaco 180C, valid in every later run) answered 1. The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep
  *  95's data.
  *  Windows 98/ME: none of this (Windows 95 tables only).
  */
@@ -295,8 +298,8 @@ K95API("KERNEL32", BOOL, IsValidLocale, 8, (LCID Locale, DWORD dwFlags))
 	if (!HIWORD(Locale) && (dwFlags == LCID_SUPPORTED || dwFlags == LCID_INSTALLED))
 	{
 		WORD id = LOWORD(Locale);
-		if (id == 0x040b && dwFlags == LCID_INSTALLED)
-			return FALSE;   /* Finnish: 98 SE's answer in every run (see the top) */
+		if ((id == 0x040b || id == 0x040f) && dwFlags == LCID_INSTALLED)
+			return FALSE;   /* Finnish, Icelandic: 98 SE's answer (see the top) */
 		if (is_removed(id))
 			return FALSE;
 		if (is_added(id))
