@@ -19,7 +19,10 @@ only in the first parity-1 run (s98, round-1 probe) and valid in every fresh-boo
 s98f), so the table is now generated from s98r + s98f; EnumSystemLocalesA lists it in neither of its lists.
 Answers 95 gives and 98 SE does not are not in the table: in the 98 SE logs every locale of a primary language from 11h
 up answers nothing at all (Japanese, Russian, ...), even dumped by a child process of its own and in the range runs
-(k98loc_r11/r13/r19/r20); this generator reports them, and k95_locale.c (silent98) answers nothing for them, as 98 SE.
+(k98loc_r11/r13/r19/r20); this generator reports them. Parity round 12 showed why: the probe fills KERNEL32's shared
+NLS heap (32 KB on 98 SE) before it reaches them, so they are not a rule of 98 SE and k95_locale.c no longer copies it
+(95 answers them with its own data); likewise the "removed" list (Serbian Latin 081A) is only used for
+EnumSystemLocalesA, whose 98 SE lists come from the registry.
 
   python3 -I tools/k95locgen.py logs/s98r/k98loc.log,logs/s98f/k98loc.log logs/u95b/k98loc_off.log \
       apilibs/kexbases/k95/k95loctab.h

@@ -32,6 +32,18 @@
  *  prints IsValidLocale(LCID_INSTALLED) and the value of 0405, 0415, 040F, 040B, 0409, then empties the values of
  *  Czech 0405 and Polish 0415 and gives Icelandic 040F's value the name "Test", asks again (this process and a child
  *  process, "k98loc instq"), and puts every value back as it was (also asked once more afterwards).
+ *  Parity round 12: Windows 95 and 98 SE keep their locale nodes, code page nodes and per-locale sort tables in one
+ *  system-wide NLS heap that never shrinks (95: 16 KB, 98 SE: 32 KB). IsValidLocale(LCID_INSTALLED) builds the
+ *  sort table (1 KB for a locale with sort exceptions: Danish, Finnish, Icelandic, Norwegian, Spanish, Swedish, ...)
+ *  and GetLocaleInfoA needs the node; when the heap is full the first fails (0) and the second answers nothing, and
+ *  IsValidLocale falls back to the Nls\Locale registry names. The main mode above asks every LCID and so fills it.
+ *  Heap mode asks a few locales before and after that, and must be the FIRST program run after a fresh boot:
+ *    k98loc heap      (log k98loc.log beside the EXE, new)
+ *    k98loc heap cp   (the same after loading the 20 code pages of k98cpt; on a second fresh boot)
+ *  prints for 040B 040F 0414 041D 0406 040A 0415 0405 0419 0411 0412 0413 042F 0C1A 041F 0401: IsValidLocale
+ *  (LCID_INSTALLED, LCID_SUPPORTED) and GetLocaleInfoA(LOCALE_SENGLANGUAGE) with its last error - first in this
+ *  process, then in a child process, then after this process asked every LCID as the main mode does, then in a
+ *  child again ("k98loc heapq TAG").
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98loc.exe k98loc.c
  */
 #include <windows.h>
@@ -384,6 +396,78 @@ static int instreg_mode(const char* exe, const char* log)
 	return 0;
 }
 
+/* round 12: the shared NLS heap */
+static const LCID hp_lcids[] = { 0x040b, 0x040f, 0x0414, 0x041d, 0x0406, 0x040a, 0x0415, 0x0405, 0x0419, 0x0411,
+	0x0412, 0x0413, 0x042f, 0x0c1a, 0x041f, 0x0401 };
+
+static void hp_query(const char* tag)
+{
+	unsigned i;
+	for (i = 0; i < sizeof(hp_lcids) / sizeof(hp_lcids[0]); i++) {
+		LCID lc = hp_lcids[i];
+		BOOL inst = IsValidLocale(lc, LCID_INSTALLED), sup = IsValidLocale(lc, LCID_SUPPORTED);
+		char a[128];
+		int r;
+		DWORD e;
+		a[0] = 0;
+		SetLastError(0xdead);
+		r = GetLocaleInfoA(lc, LOCALE_SENGLANGUAGE | LOCALE_NOUSEROVERRIDE, a, sizeof(a));
+		e = GetLastError();
+		fprintf(g, "heap %s %04lx: inst %d sup %d info %d e%lu '%s'\n", tag, lc, inst, sup, r, r ? 0 : e, r ? a : "");
+	}
+	fflush(g);
+}
+
+static void hp_child(const char* exe, const char* log, const char* tag)
+{
+	char cmd[MAX_PATH + 40];
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	sprintf(cmd, "\"%s\" heapq %s", exe, tag);
+	fclose(g);
+	if (CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+		WaitForSingleObject(pi.hProcess, 120000);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	}
+	g = fopen(log, "a");
+	if (!g)
+		g = stderr;
+}
+
+static int heap_mode(const char* exe, const char* log, BOOL cps)
+{
+	static const UINT cpl[] = { 437, 737, 775, 850, 852, 855, 857, 866, 869, 1250, 1251, 1252, 1253, 1254, 1257,
+		20866, 28591, 28592, 28595, 28597 };
+	unsigned lang, sub, i;
+	g = fopen(log, "w");
+	if (!g)
+		return 1;
+	fprintf(g, "k98loc heap%s version %08lx system LCID %04lx ACP %u OEMCP %u\n", cps ? " cp" : "", GetVersion(),
+		GetSystemDefaultLCID(), GetACP(), GetOEMCP());
+	if (cps)
+		for (i = 0; i < sizeof(cpl) / sizeof(cpl[0]); i++) {
+			WCHAR w[4];
+			fprintf(g, "heap cp %u: valid %d mb %d\n", cpl[i], IsValidCodePage(cpl[i]),
+				MultiByteToWideChar(cpl[i], 0, "A", 1, w, 4));
+		}
+	hp_query("first");
+	hp_child(exe, log, "first-child");
+	for (lang = 1; lang < 0x80; lang++)
+		for (sub = 0; sub < 0x20; sub++) {
+			LCID lc = MAKELCID(MAKELANGID(lang, sub), SORT_DEFAULT);
+			IsValidLocale(lc, LCID_SUPPORTED);
+			IsValidLocale(lc, LCID_INSTALLED);
+		}
+	hp_query("after-all");
+	hp_child(exe, log, "after-all-child");
+	fprintf(g, "done\n");
+	fclose(g);
+	return 0;
+}
+
 int main(int argc, char** argv)
 {
 	static const LCID extra[] = { 0x0439, 0x0441, 0x043e, 0x083e, 0x042f, 0x0456, 0x0457, 0x0443, 0x0843, 0x0444,
@@ -413,6 +497,16 @@ int main(int argc, char** argv)
 		if (!g)
 			return 1;
 		ir_query(argv[2]);
+		fclose(g);
+		return 0;
+	}
+	if ((argc == 2 || argc == 3) && !strcmp(argv[1], "heap"))
+		return heap_mode(exe, log, argc == 3 && !strcmp(argv[2], "cp"));
+	if (argc == 3 && !strcmp(argv[1], "heapq")) {
+		g = fopen(log, "a");
+		if (!g)
+			return 1;
+		hp_query(argv[2]);
 		fclose(g);
 		return 0;
 	}

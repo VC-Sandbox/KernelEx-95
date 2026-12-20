@@ -815,48 +815,56 @@ EnumSystemLocalesA (98 SE's order; 400A-500A, 042F, 0C1A added, 081A gone; 1404/
 as on 98) and GetNumberFormatA/GetCurrencyFormatA/GetDateFormatA/GetTimeFormatA without a caller's format (numbers and
 currency composed with 98's patterns, dates and times with 98's format strings and designators). A host test over
 95's logged answers gives 98 SE's values, its supported list and its number/currency lines exactly. Machine-dependent
-and left alone: LCID_INSTALLED and the installed list (98's test machine had the Multilanguage Support, 95u not).
+and left alone: the installed list (98's test machine had the Multilanguage Support, 95u not); LCID_INSTALLED: see
+the shared NLS heap below.
 The rerun of the child-process probe (logs s98r, Windows 95 u95b with KernelEx off) added 98's answers for
 Hungarian 040E, Icelandic 040F, Italian 0410/0810, French Luxembourg 140C and Hebrew 040D (1013h) and
 LOCALE_FONTSIGNATURE, now logged whole in hex (Arabic xx01, Hebrew 040D, Chinese Hong Kong 0C04 differ from 95's; the
 locales only 98 has get their measured value): 962 answers in all (`tools/k95locgen.py` takes several 98 SE logs and
 uses a value only where they agree). A host test of `k95_locale.c` over 95's logged answers gives every value line of
 the s98r log for each locale both systems answer, the FONTSIGNATURE bytes included.
-Locales of a primary language from 11h up (Japanese, Dutch, Polish, Russian, Macedonian 042F, Serbian 0C1A, ... and
-their 08xx/0Cxx variants): 98 SE answers nothing for any of them. The rerun (s98r, each locale in a child process of
-its own) showed it first; parity round 4's range runs settle it (`verify/k98loc.c range LO HI`, logs k98loc_r11
-(11h-1Fh), r13, r19, r20 (20h-3Fh): one fresh process per range, "why" lines fresh, after Sleep(3000), in a
-CREATE_NEW_PROCESS_GROUP and a CREATE_NEW_CONSOLE child and after the dumps - every GetLocaleInfoA answers 0 with
-ERROR_INVALID_PARAMETER, the language name and LOCALE_FONTSIGNATURE included, no GetLocaleInfoW line, and the four
-format functions answer 0; IsValidLocale still accepts them; r40 (40h-7Fh) has no valid locale; r01 (01h-10h)
-answers as the rerun). Windows 95 answers some of them itself (Russian 0419 in full and Japanese 0411 in part on the
-updated 95), and KernelEx gave Macedonian 042F and Serbian 0C1A Russian's font signature and date/time formats. For
-the programs KernelEx runs on 95 these locales now answer as 98 SE: GetLocaleInfoA 0 with ERROR_INVALID_PARAMETER
-(and so KernelEx's GetLocaleInfoW 0), GetNumberFormatA/GetCurrencyFormatA/GetDateFormatA/GetTimeFormatA without a
-caller's format 0 (their last error is not in the log: ERROR_INVALID_PARAMETER, as GetLocaleInfoA's). Kept as 95
-answers (not measured on 98 SE): the format functions with a caller's format. Since parity round 8 (user decision
-2026-12-19: copy 98 strictly) this holds also for the locale of the system's or the user's own language (the round-5
-exemption is gone): on a 95 set up for Russian or Japanese, GetLocaleInfoA(LOCALE_USER_DEFAULT/LOCALE_SYSTEM_DEFAULT,
-...) answers 0 for the programs KernelEx runs, as the measured 98 SE does for these locales (it ran with 0409; a 98 SE
-set up for such a language is not measured). KernelEx itself does not use these answers: its code pages come from
-GetACP/GetOEMCP and the keyboard layout (95's own GetLocaleInfoA), the calendar functions and SHLWAPI's decimal
-separator ask 95's own GetLocaleInfoA, and KernelEx's GetLocaleInfoW only converts an answer it got. French Monaco 180C (parity round 6): valid and installed on 98 SE with the same 109 answers in
+**The shared NLS heap (parity round 12).** KERNEL32 of Windows 95 and of 98 SE keeps, for the whole system and
+until the next boot, every locale's node (44h bytes), every loaded code page's node and, for a locale with sort
+exceptions in its code page file (Danish, Norwegian, Finnish, Swedish, Icelandic, Spanish, German phone book; 98's
+CP_1252.NLS also lists 081D and the 20 Latin American Spanish locales), a 1 KB sort table in one heap that is never
+freed: 16 KB on 95, 32 KB on 98 SE (the HeapCreate maximum in each KERNEL32). GetLocaleInfoA and the format
+functions need the locale's node; IsValidLocale(LCID_INSTALLED) needs the node, the code page and the sort table,
+and when not even the node fits it falls back to the `Nls\Locale` / `Nls\AddLocales` registry names (a non-empty
+name: installed). `verify/k98loc.c` asks every LCID in ascending order and so fills the heap. What the logs show is
+exactly this: from some locale on GetLocaleInfoA answers nothing (ERROR_INVALID_PARAMETER) for every later locale,
+and the cut-off moves between boots of the same disk - 98 SE from Japanese 0411 on (s98b to s98r9) but from Hebrew
+040D on in s98 (which had loaded the 20 code pages of k98cpt first); 95 from 0412/0413 (u95 to u95l) or from 041E
+(u95m). The 1 KB tables of the last locales that still got a node fail (98 SE: Finnish 040B and Icelandic 040F,
+after its 21 Spanish tables; in s98 040F had no node and answered 1 from its registry name, and French Monaco 180C,
+which has no name, was refused). As the heap is the whole system's, child processes, range runs and Sleep(3000) of
+the same boot all saw the same. A model of these allocations (one free size per boot, about 10 KB of 95's 16 KB at
+the first k98loc) reproduces the cut-offs and the 040B/040F answers of u95h, u95i and u95m; u95h and u95i ran the
+same probe binary and differ only in KernelEx skipping 95's IsValidLocale for 040B (round 8), which left 1 KB more
+room and flipped the native (KernelEx off) answers 040B 1->0, 040F 0->1 later in that boot - KernelEx did change
+native answers. Fixed (95 only, `k95/k95_locale.c`): KernelEx's IsValidLocale always calls 95's first, and
+GetLocaleInfoA lets 95 make the locale's node before answering from its table (nls_touch, last error kept), so
+the heap fills as the same calls fill it natively.
+Earlier rounds copied this full heap as if it were 98's rule: "98 SE answers nothing for languages from 11h up"
+(rounds 4-8, user decision 2026-12-19 to copy strictly) and LCID_INSTALLED 0 for Finnish 040B (round 8) and
+Icelandic 040F (round 11). Both are removed: copying a resource failure is not copying a function (like a crash).
+98 SE's rule with room in its heap is copied instead: GetLocaleInfoA and the format functions answer for every
+locale 95 knows (95's data where `k95loctab.h` has no 98 value - 98's values for languages from 11h up were never
+measured, the reference heap being full), and IsValidLocale(LCID_INSTALLED) is 95's own answer, or, where 95 said
+no while KernelEx's GetLocaleInfoA gives the locale's ANSI code page - only heap room or the code page can then be
+missing - TRUE exactly when that code page's table is installed (`Nls\Codepage` names a file the system folder has).
+A locale with 98 values in `k95loctab.h` (languages 01h-10h, the added ones) gets these answers even when 95's heap
+had no room for its node. A locale without them (languages from 11h up) keeps 95's answers when 95's heap cannot
+hold its node: GetLocaleInfoA nothing (ERROR_INVALID_PARAMETER) and IsValidLocale the registry fallback - 95's own
+limit, which every program on that 95 shares (98 SE does the same once its heap is full). Measuring
+98 SE with room needs `k98loc heap` as the first program after a fresh boot (new mode; see the probe).
+KernelEx itself does not use these answers: its code pages come from GetACP/GetOEMCP and the keyboard layout (95's
+own GetLocaleInfoA), the calendar functions and SHLWAPI's decimal separator ask 95's own GetLocaleInfoA, and
+KernelEx's GetLocaleInfoW only converts an answer it got. French Monaco 180C (parity round 6): valid and installed on 98 SE with the same 109 answers in
 every fresh-boot run of the current probe - s98b, the range runs r01 of s98e and s98f and s98f's main run (main
 process, child process and range process each asked IsValidLocale) - and refused only in the very first run (s98,
 round-1 probe); `k95loctab.h` is now generated from s98r + s98f, so 180C is one of 98's added locales here (supported,
 LCID_INSTALLED as French 040C, its measured values and font signature, French 040C as donor - 98's date, time,
-number and currency lines for 180C equal 040C's), not listed by EnumSystemLocalesA, as on 98 SE. LCID_INSTALLED for Finnish 040B: 0 on 98 SE in every run (s98, s98b, s98f, s98g; main, child and range process)
-although its
-installed list (EnumSystemLocalesA) has it and its registry names it - 98's own contradiction. The range run's "why"
-line shows no machine reason: Finnish has ANSI code page 1252 and OEM code page 850 like French 040C and Spanish 040A,
-which 98 SE calls installed in the same run, and both code page files are registered. Copied since parity round 8
-(user decision 2026-12-19): IsValidLocale(0x040B, LCID_INSTALLED) is FALSE with the last error untouched; Finnish stays
-in EnumSystemLocalesA's installed list and keeps its GetLocaleInfoA answers, as on 98 SE. Icelandic 040F (parity
-round 11) likewise: 0 in every 98 SE run since s98b (s98b, s98f, s98g, s98h and the merged references s98r to
-s98r8; main process, child process and the range process r01) with its registry name, code pages 1252/850 and its
-place in the installed list; only the very first run (s98) answered 1 - the same run that refused French Monaco
-180C, which every later run accepts and which is copied from those. Copied: IsValidLocale(0x040F, LCID_INSTALLED) is
-FALSE for the programs KernelEx runs on 95, the last error untouched. Monaco 180C: s98g
+number and currency lines for 180C equal 040C's), not listed by EnumSystemLocalesA, as on 98 SE. LCID_INSTALLED for Finnish 040B and Icelandic 040F: see the shared NLS heap above (no longer a copied 0). Monaco 180C: s98g
 (round 7) answers as before, and 95 now gives the same lines.
 The W format
 functions and EnumSystemLocalesW are served by MSLU from 95's data. The k98loc log of 95 with KernelEx has 12706 lines

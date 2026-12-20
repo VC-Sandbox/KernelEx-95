@@ -18,8 +18,11 @@
  *    it whole in hex (parity-1 rerun s98r: Arabic xx01, Hebrew 040D, Chinese Hong Kong 0C04 differ from 95's), else 95's
  *    (for a locale only 98 has: the locale of the same language 95 has). KernelEx's GetLocaleInfoW converts these.
  *  - IsValidLocale accepts the six locales 98 added (LCID_INSTALLED as for that same-language locale, 042F/0C1A
- *    as Russian 0419: the same code page; 180C as French 040C, LCID_INSTALLED 1 on 98 SE) and refuses Serbian
- *    Latin 081A, which 98 SE does not know.
+ *    as Russian 0419: the same code page; 180C as French 040C, LCID_INSTALLED 1 on 98 SE) and refuses Korean Johab
+ *    0812, which 98 SE's LOCALE.NLS lacks (GetLocaleInfoA and the format functions: 0, ERROR_INVALID_PARAMETER).
+ *    Serbian Latin 081A is in 98 SE's LOCALE.NLS; its refusal in the 98 logs was the full NLS heap (below) with no
+ *    Nls\Locale name to fall back on, so IsValidLocale no longer refuses it (round 12); EnumSystemLocalesA still
+ *    leaves it out, as 98 SE's lists (made from the registry) do.
  *  - EnumSystemLocalesA lists in 98 SE's order: 98's supported list (with 400A-500A, 042F, 0C1A, which 95's list
  *    lacks although 95 knows 400A-500A; without 081A; 1404/3009/3409/180C are valid but not listed, as on 98); for
  *    LCID_INSTALLED 95's own entries plus those of 98's that IsValidLocale reports installed.
@@ -30,37 +33,41 @@
  *  Measured: the k98loc log of 98 SE for every one of these values and the formatted lines (a model of the number
  *  and currency composition gives 98's 96 lines exactly). Reasoned: the buffer-too-small answer (0,
  *  ERROR_INSUFFICIENT_BUFFER, nothing written), the user-override test, the installed rule for the new locales.
- *  Locales of a primary language from 11h up (Japanese, Dutch, Polish, Russian, Macedonian 042F, Serbian 0C1A, ...):
- *  98 SE answers nothing for any of them - GetLocaleInfoA 0 with ERROR_INVALID_PARAMETER for every LCTYPE (also the
- *  language name and LOCALE_FONTSIGNATURE), GetLocaleInfoW 0, and 0 from the four format functions without a
- *  caller's format - while IsValidLocale accepts them. Measured: the rerun (s98r, each locale dumped by a child
- *  process of its own) and the range runs of parity round 4 (k98loc_r11/r13/r19/r20: one fresh process per range,
- *  the same after Sleep(3000), in a child with CREATE_NEW_PROCESS_GROUP and in one with CREATE_NEW_CONSOLE, before
- *  and after the dumps); r40 (40h-7Fh) has no valid locale. Windows 95 answers some of them itself (Russian 0419
- *  in full, Japanese 0411 in part) and KernelEx gave 042F/0C1A Russian's font signature and formats; for the
- *  programs KernelEx runs these now answer as 98 SE (silent98 below). The measured 98 SE ran with system and user
- *  locale 0409. User decision 2026-12-19: copy 98 SE strictly, also when the system or user locale has such a
- *  language (LOCALE_SYSTEM_DEFAULT / LOCALE_USER_DEFAULT then answer nothing either; the round-5 exemption for
- *  the own language is gone). KernelEx itself does not depend on these answers: its code pages come from GetACP /
- *  GetOEMCP and the keyboard layout (User32/thuni_stuff.c GetCPFromLocale calls 95's own GetLocaleInfoA), the
- *  calendar functions (k95_kernel32.c) and SHLWAPI's decimal separator (k95_shlwapi.c) call 95's own
- *  GetLocaleInfoA, and KernelEx's GetLocaleInfoW (Kernel32/unikernel32.c) converts only after an answer, so it
- *  answers 0 as well; the functions below reach ansi_cp / get_val only for a locale that is not silent. The last
- *  error of the format functions is not in the log (ERROR_INVALID_PARAMETER, as GetLocaleInfoA's), and their
- *  answers with a caller's format are 95's (not measured).
+ *  The shared NLS heap (parity round 12): KERNEL32 of Windows 95 and of 98 SE keeps every locale's node (44h bytes),
+ *  every loaded code page's node and, for a locale with sort exceptions in its code page file (Danish, Norwegian,
+ *  Finnish, Swedish, Icelandic, Spanish, ...), a 1 KB sort table in one system-wide heap that is never freed - 16 KB
+ *  on 95, 32 KB on 98 SE. GetLocaleInfoA and the format functions need the node; IsValidLocale(LCID_INSTALLED) also
+ *  needs the code page and the sort table, and when not even the node fits it answers from the Nls\Locale /
+ *  AddLocales registry names. verify/k98loc's main mode asks every LCID in ascending order and so fills the heap:
+ *  from that point on every later locale answers nothing (98 SE: from Japanese 0411 on, and from Hebrew 040D on in
+ *  the run s98 that had loaded 20 code pages first; 95: from 0412/0413, or 041E) and the 1 KB tables of the last
+ *  locales that still got a node fail (98 SE: Finnish 040B and Icelandic 040F after its 21 Spanish tables; 95:
+ *  040B or 040F, or 0414/0814/041D). The heap is the whole system's, so every later process of that boot sees the
+ *  same (child, range and Sleep runs). A model of these allocations with one free size per boot reproduces the
+ *  measured cut-offs and the 040B/040F answers of u95h, u95i and u95m. Earlier rounds read this as fixed 98 SE
+ *  answers and copied them (98 answering nothing for languages from 11h up; LCID_INSTALLED 0 for 040B and 040F) -
+ *  that copied a full heap, not a rule; it is gone. Copied now is 98 SE's rule with room in its heap: GetLocaleInfoA
+ *  and the format functions answer for every locale (95's data where k95loctab.h has no 98 value), and
+ *  IsValidLocale(LCID_INSTALLED) is 95's own answer, or - where 95 said no while GetLocaleInfoA gives the ANSI code
+ *  page, i.e. only heap room or the code page was missing - whether that code page's table is installed
+ *  (Nls\Codepage names a file in the system folder). 95's own function always runs first and every table answer
+ *  first lets 95 make the locale's node (nls_touch), so KernelEx programs fill the heap exactly as the same calls do
+ *  natively: round 8/11 skipped 95's call for 040B/040F, which left 1 KB more room and flipped native programs'
+ *  answers later in the boot (u95h -> u95i). A locale with table values answers from the table (and IsValidLocale
+ *  by its code page) even when 95's heap had no room for its node; one without (languages from 11h up) then keeps
+ *  95's answers: GetLocaleInfoA nothing, IsValidLocale the registry fallback (95's limit; 98 SE fails alike later). KernelEx itself does not depend on these answers: its
+ *  code pages come from GetACP / GetOEMCP and the keyboard layout (User32/thuni_stuff.c GetCPFromLocale calls 95's
+ *  own GetLocaleInfoA), the calendar functions (k95_kernel32.c) and SHLWAPI's decimal separator (k95_shlwapi.c)
+ *  call 95's own GetLocaleInfoA, and KernelEx's GetLocaleInfoW (Kernel32/unikernel32.c) converts only after an
+ *  answer. The measured 98 SE ran with system and user locale 0409.
  *  French Monaco 180C: valid (supported and installed) with the same answers in every fresh-boot run of the current
  *  probe (s98b, the range runs r01 of s98e and s98f, s98f's main run - main process, child and range process each);
- *  only the very first run (s98, round-1 probe) refused it - its table rows now come from s98r + s98f. Its date,
+ *  only the very first run (s98, round-1 probe, whose heap was full from 040D on: no node, and 98 SE's Nls\Locale has
+ *  no 180C name for the registry fallback) refused it - its table rows now come from s98r + s98f. Its date,
  *  time, number and currency lines equal French 040C's on 98 SE, which is its donor here. Not listed by
  *  EnumSystemLocalesA on 98 SE (either list), so not here either.
- *  Finnish 040B: IsValidLocale(0x040B, LCID_INSTALLED) is 0 on 98 SE in every run (s98r6 k98loc, k98loc_r01 and the
- *  earlier rounds) although EnumSystemLocalesA(LCID_INSTALLED) lists it and its registry names it; copied (user
- *  decision 2026-12-19): 0 with the last error untouched, as 98 logged no error; it stays in the installed list and
- *  its GetLocaleInfoA answers are unchanged, as on 98 SE. Icelandic 040F likewise (parity round 11): 0 in every 98 SE
- *  run since s98b (s98b, s98f-s98h, s98r-s98r8: main process, child and range process r01) with the same registry
- *  name, code pages 1252/850 and installed-list entry; only the very first run (s98, which also refused French
- *  Monaco 180C, valid in every later run) answered 1. The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep
- *  95's data.
+ *  Finnish 040B / Icelandic 040F: the 0 measured on 98 SE is its full heap (above), not a rule; no longer copied.
+ *  The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep 95's data.
  *  Windows 98/ME: none of this (Windows 95 tables only).
  */
 
@@ -103,6 +110,8 @@ static BOOL in_list(const unsigned short* l, int n, WORD id)
 	return FALSE;
 }
 
+static void nls_touch(LCID Locale);
+
 static BOOL is_added(WORD id)
 {
 	return in_list(k95loc_added, K95LOC_NADDED, id);
@@ -111,6 +120,21 @@ static BOOL is_added(WORD id)
 static BOOL is_removed(WORD id)
 {
 	return in_list(k95loc_removed, K95LOC_NREMOVED, id);
+}
+
+/* a locale 95's LOCALE.NLS has and 98 SE's has not (Korean Johab 0812; 98's Nls\Locale has no name for it either):
+ * 98 SE refuses it in any state, and GetLocaleInfoA and the format functions answer it 0 with
+ * ERROR_INVALID_PARAMETER, as for any LCID it does not know */
+static BOOL unknown98(WORD id)
+{
+	return id == 0x0812;
+}
+
+static int unknown_answer(LCID Locale)
+{
+	nls_touch(Locale);
+	SetLastError(ERROR_INVALID_PARAMETER);
+	return 0;
 }
 
 /* index of (id, type) in k95loc_vals, or -1 */
@@ -171,18 +195,15 @@ static BOOL user_changed(WORD id, DWORD type)
 
 static UINT ansi_cp(WORD id);
 
-/* a locale 98 SE answers nothing for (see the top): primary language 11h and up, also the system or user locale's
- * own language (copied strictly, user decision 2026-12-19) */
-static BOOL silent98(WORD id)
+/* Windows 95's GetLocaleInfoA for this locale, its answer thrown away and the last error kept: KERNEL32 makes the
+ * locale's node in its system-wide NLS heap (16 KB, never shrinks) as it would for this call without KernelEx, so
+ * answering from the table does not leave room in that heap a native program would not have had (see the top) */
+static void nls_touch(LCID Locale)
 {
-	return id && PRIMARYLANGID(id) >= 0x11;
-}
-
-/* 98 SE's answer for such a locale: 0 with ERROR_INVALID_PARAMETER */
-static int silent_answer(void)
-{
-	SetLastError(ERROR_INVALID_PARAMETER);
-	return 0;
+	char b[16];
+	DWORD e = GetLastError();
+	GetLocaleInfoA(Locale, LOCALE_ILANGUAGE | LOCALE_NOUSEROVERRIDE, b, sizeof(b));
+	SetLastError(e);
 }
 
 K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR lpLCData, int cchData))
@@ -195,8 +216,8 @@ K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR l
 	int i, n, len;
 	if (!id)
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
-	if (silent98(id))
-		return silent_answer();
+	if (unknown98(id))
+		return unknown_answer(Locale);
 	if (type == K95LOC_FONTSIG && (LCType & LOCALE_RETURN_NUMBER))
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);   /* binary: not a number, 95 answers */
 	i = val_find(id, type);
@@ -204,6 +225,7 @@ K95API("KERNEL32", int, GetLocaleInfoA, 16, (LCID Locale, LCTYPE LCType, LPSTR l
 		return GetLocaleInfoA(donor(id), LCType, lpLCData, cchData);
 	if (i < 0 || (!(LCType & LOCALE_NOUSEROVERRIDE) && user_changed(id, type)))
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);
+	nls_touch(Locale);
 	v = &k95loc_vals[i];
 	if (cchData > 0 && lpLCData && IsBadWritePtr(lpLCData, cchData))
 		return GetLocaleInfoA(Locale, LCType, lpLCData, cchData);   /* 95's answer for a bad buffer, no fault here */
@@ -293,19 +315,60 @@ static int get_int(WORD id, DWORD type, DWORD flags)
 	return r;
 }
 
+/* the code page's table can be loaded: Nls\Codepage names a file for it and the system folder has that file */
+static BOOL cp_installed(UINT cp)
+{
+	char name[16], file[MAX_PATH], path[2 * MAX_PATH];
+	DWORD type = 0, cb = sizeof(file) - 1;
+	HKEY k;
+	LONG r;
+	UINT n;
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Control\\Nls\\Codepage", 0, KEY_READ, &k)
+			!= ERROR_SUCCESS)
+		return FALSE;
+	wsprintfA(name, "%u", cp);
+	r = RegQueryValueExA(k, name, NULL, &type, (BYTE*) file, &cb);
+	RegCloseKey(k);
+	if (r != ERROR_SUCCESS || type != REG_SZ || !cb)
+		return FALSE;
+	file[cb < sizeof(file) ? cb : sizeof(file) - 1] = 0;
+	if (!file[0])
+		return FALSE;
+	n = GetSystemDirectoryA(path, MAX_PATH);
+	if (!n || n >= MAX_PATH)
+		return FALSE;
+	if (path[n - 1] != '\\')
+		path[n++] = '\\';
+	lstrcpynA(path + n, file, sizeof(path) - n);
+	return GetFileAttributesA(path) != (DWORD) -1;
+}
+
+/* LCID_INSTALLED: Windows 95's and 98 SE's KERNEL32 answer it alike - TRUE once the locale's node, its code page
+ * table and (for a locale with sort exceptions) its 1 KB sort table are in the system-wide NLS heap; when even the
+ * node does not fit, from the Nls\Locale / AddLocales registry names. 95's heap is 16 KB, 98 SE's 32 KB, so 95 runs
+ * out about twice as early. 95's own function is always called first (the heap fills as it would natively); where
+ * it says no while GetLocaleInfoA gives the locale's ANSI code page, the only thing missing is heap room or the
+ * code page, and 98 SE with room answers by the code page (see the top). */
 K95API("KERNEL32", BOOL, IsValidLocale, 8, (LCID Locale, DWORD dwFlags))
 {
+	BOOL r = IsValidLocale(Locale, dwFlags);
 	if (!HIWORD(Locale) && (dwFlags == LCID_SUPPORTED || dwFlags == LCID_INSTALLED))
 	{
 		WORD id = LOWORD(Locale);
-		if ((id == 0x040b || id == 0x040f) && dwFlags == LCID_INSTALLED)
-			return FALSE;   /* Finnish, Icelandic: 98 SE's answer (see the top) */
-		if (is_removed(id))
+		if (unknown98(id))
 			return FALSE;
 		if (is_added(id))
-			return dwFlags == LCID_SUPPORTED || IsValidLocale(donor(id), LCID_INSTALLED);
+			return dwFlags == LCID_SUPPORTED || k95_IsValidLocale(donor(id), LCID_INSTALLED);
+		if (!r && dwFlags == LCID_INSTALLED)
+		{
+			DWORD e = GetLastError();
+			UINT cp = ansi_cp(id);
+			if (cp)
+				r = cp_installed(cp);
+			SetLastError(e);
+		}
 	}
-	return IsValidLocale(Locale, dwFlags);
+	return r;
 }
 
 /* EnumSystemLocalesA: 95's list is collected first (under the process lock, no program code runs then) */
@@ -450,8 +513,8 @@ K95API("KERNEL32", int, GetNumberFormatA, 24, (LCID Locale, DWORD dwFlags, LPCST
 	char d[128], r[160];
 	BOOL isneg;
 	int o;
-	if (!lpFormat && silent98(id))
-		return silent_answer();
+	if (!lpFormat && unknown98(id))
+		return unknown_answer(Locale);
 	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, num_types, 6)
 			|| !own_args(lpValue, lpNumberStr, cchNumber))
 		return GetNumberFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpNumberStr, cchNumber);
@@ -472,8 +535,8 @@ K95API("KERNEL32", int, GetCurrencyFormatA, 24, (LCID Locale, DWORD dwFlags, LPC
 	char d[128], sym[16], r[192];
 	BOOL isneg;
 	int o;
-	if (!lpFormat && silent98(id))
-		return silent_answer();
+	if (!lpFormat && unknown98(id))
+		return unknown_answer(Locale);
 	if (lpFormat || (dwFlags & ~LOCALE_NOUSEROVERRIDE) || !uses(id, cur_types, 8)
 			|| !own_args(lpValue, lpCurrencyStr, cchCurrency))
 		return GetCurrencyFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpValue, lpFormat, lpCurrencyStr,
@@ -494,8 +557,8 @@ K95API("KERNEL32", int, GetDateFormatA, 24, (LCID Locale, DWORD dwFlags, CONST S
 	WORD id = loc_id(Locale);
 	char fmt[128];
 	DWORD kind = dwFlags & ~LOCALE_NOUSEROVERRIDE;
-	if (!lpFormat && silent98(id))
-		return silent_answer();
+	if (!lpFormat && unknown98(id))
+		return unknown_answer(Locale);
 	if (lpFormat || (kind != 0 && kind != DATE_SHORTDATE && kind != DATE_LONGDATE) || !uses(id, date_types, 2))
 		return GetDateFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpDate, lpFormat, lpDateStr, cchDate);
 	if (!get_val(id, kind == DATE_LONGDATE ? LOCALE_SLONGDATE : LOCALE_SSHORTDATE, dwFlags, fmt, sizeof(fmt)))
@@ -514,8 +577,8 @@ K95API("KERNEL32", int, GetTimeFormatA, 24, (LCID Locale, DWORD dwFlags, CONST S
 	const char* f;
 	BOOL quoted = FALSE;
 	int o = 0;
-	if (!lpFormat && silent98(id))
-		return silent_answer();
+	if (!lpFormat && unknown98(id))
+		return unknown_answer(Locale);
 	if (!uses(id, time_types, 3) || (lpFormat && (dwFlags & TIME_NOTIMEMARKER))
 			|| (lpTime && IsBadReadPtr(lpTime, sizeof(SYSTEMTIME))) || (lpFormat && IsBadStringPtrA(lpFormat, 0x7fffffff)))
 		return GetTimeFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpTime, lpFormat, lpTimeStr, cchTime);
