@@ -25,6 +25,13 @@
  *  started with CREATE_NEW_PROCESS_GROUP and in one with CREATE_NEW_CONSOLE ("k98loc why LCID TAG"), then every
  *  valid locale of the range dumped in this one process as above (each preceded by a "why" line), and finally the
  *  first locale's "why" once more (whether the dumps changed anything). run.sh has a row per range.
+ *  Parity round 11: whether LCID_INSTALLED follows the names under HKLM\System\CurrentControlSet\Control\Nls\Locale
+ *  (98 SE's has a name for every locale it calls installed but Finnish 040B and Icelandic 040F; 95's leaves Polish,
+ *  Czech, Russian, ... empty, and EnumSystemLocalesA's installed list follows the names on both systems):
+ *    k98loc instreg   (log k98loc.log beside the EXE, new)
+ *  prints IsValidLocale(LCID_INSTALLED) and the value of 0405, 0415, 040F, 040B, 0409, then empties the values of
+ *  Czech 0405 and Polish 0415 and gives Icelandic 040F's value the name "Test", asks again (this process and a child
+ *  process, "k98loc instq"), and puts every value back as it was (also asked once more afterwards).
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98loc.exe k98loc.c
  */
 #include <windows.h>
@@ -267,6 +274,107 @@ static int range_mode(const char* exe, const char* log, unsigned lo, unsigned hi
 	return 0;
 }
 
+/* round 11: LCID_INSTALLED against the Nls\Locale names */
+static const LCID ir_lcids[] = { 0x0405, 0x0415, 0x040f, 0x040b, 0x0409 };
+#define IR_N (sizeof(ir_lcids) / sizeof(ir_lcids[0]))
+static int ir_in_list;
+static LCID ir_want;
+
+static BOOL CALLBACK ir_enum(LPSTR s)
+{
+	if (strtoul(s, NULL, 16) == ir_want)
+		ir_in_list = 1;
+	return TRUE;
+}
+
+static void ir_query(const char* tag)
+{
+	unsigned i;
+	HKEY k;
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Control\\Nls\\Locale", 0, KEY_READ, &k))
+		k = NULL;
+	for (i = 0; i < IR_N; i++) {
+		char name[16], data[128];
+		DWORD type = 0, cb = sizeof(data);
+		LONG r = -1;
+		sprintf(name, "%08lX", ir_lcids[i]);
+		data[0] = 0;
+		if (k)
+			r = RegQueryValueExA(k, name, NULL, &type, (BYTE*) data, &cb);
+		ir_in_list = 0;
+		ir_want = ir_lcids[i];
+		EnumSystemLocalesA(ir_enum, LCID_INSTALLED);
+		fprintf(g, "instreg %s %04lx: inst %d sup %d listed %d value %ld type %lu '%s'\n", tag, ir_lcids[i],
+			IsValidLocale(ir_lcids[i], LCID_INSTALLED), IsValidLocale(ir_lcids[i], LCID_SUPPORTED), ir_in_list, r,
+			type, r ? "" : data);
+	}
+	if (k)
+		RegCloseKey(k);
+}
+
+static void ir_child(const char* exe, const char* log, const char* tag)
+{
+	char cmd[MAX_PATH + 40];
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	sprintf(cmd, "\"%s\" instq %s", exe, tag);
+	fclose(g);
+	if (CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+		WaitForSingleObject(pi.hProcess, 120000);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+	}
+	g = fopen(log, "a");
+}
+
+static int instreg_mode(const char* exe, const char* log)
+{
+	static const struct { LCID lc; const char* set; } ch[] = { { 0x0405, "" }, { 0x0415, "" }, { 0x040f, "Test" } };
+	char old[3][128];
+	DWORD oldcb[3], oldtype[3];
+	LONG oldr[3];
+	HKEY k;
+	unsigned i;
+	g = fopen(log, "w");
+	if (!g)
+		return 1;
+	fprintf(g, "k98loc instreg version %08lx\n", GetVersion());
+	ir_query("before");
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "System\\CurrentControlSet\\Control\\Nls\\Locale", 0,
+			KEY_READ | KEY_SET_VALUE, &k)) {
+		fprintf(g, "instreg: the key does not open for writing\ndone\n");
+		fclose(g);
+		return 0;
+	}
+	for (i = 0; i < 3; i++) {
+		char name[16];
+		sprintf(name, "%08lX", ch[i].lc);
+		oldcb[i] = sizeof(old[i]);
+		oldr[i] = RegQueryValueExA(k, name, NULL, &oldtype[i], (BYTE*) old[i], &oldcb[i]);
+		fprintf(g, "instreg set %04lx '%s' -> %ld\n", ch[i].lc, ch[i].set,
+			RegSetValueExA(k, name, 0, REG_SZ, (const BYTE*) ch[i].set, (DWORD) strlen(ch[i].set) + 1));
+	}
+	ir_query("changed");
+	ir_child(exe, log, "changed-child");
+	for (i = 0; i < 3; i++) {
+		char name[16];
+		sprintf(name, "%08lX", ch[i].lc);
+		if (!oldr[i])
+			fprintf(g, "instreg restore %04lx -> %ld\n", ch[i].lc,
+				RegSetValueExA(k, name, 0, oldtype[i], (const BYTE*) old[i], oldcb[i]));
+		else
+			fprintf(g, "instreg restore %04lx: delete -> %ld\n", ch[i].lc, RegDeleteValueA(k, name));
+	}
+	RegCloseKey(k);
+	ir_query("restored");
+	ir_child(exe, log, "restored-child");
+	fprintf(g, "done\n");
+	fclose(g);
+	return 0;
+}
+
 int main(int argc, char** argv)
 {
 	static const LCID extra[] = { 0x0439, 0x0441, 0x043e, 0x083e, 0x042f, 0x0456, 0x0457, 0x0443, 0x0843, 0x0444,
@@ -286,6 +394,16 @@ int main(int argc, char** argv)
 		if (!g)
 			return 1;
 		why(strtoul(argv[2], NULL, 16), argv[3]);
+		fclose(g);
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[1], "instreg"))
+		return instreg_mode(exe, log);
+	if (argc == 3 && !strcmp(argv[1], "instq")) {
+		g = fopen(log, "a");
+		if (!g)
+			return 1;
+		ir_query(argv[2]);
 		fclose(g);
 		return 0;
 	}
