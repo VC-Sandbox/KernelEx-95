@@ -675,6 +675,24 @@ static void t_common(int internal)
 	}
 }
 
+/* added round 12: the drive letters and their types (GetDriveTypeA) at a point of the run, kept for one line at the
+ * end - 95's Explorer showed "Z:\\ is not accessible" after this probe in several runs (98 SE never did), the probe
+ * never names Z: itself */
+static char drives_line[4][160];
+static void drives_at(int k)
+{
+	DWORD m = GetLogicalDrives();
+	char* p = drives_line[k];
+	int d;
+	p[0] = 0;
+	for (d = 0 ; d < 26 ; d++)
+		if (m & (1u << d))
+		{
+			char root[4] = { (char) ('A' + d), ':', '\\', 0 };
+			sprintf(p + strlen(p), " %c%u", 'A' + d, GetDriveTypeA(root));
+		}
+}
+
 int main(int argc, char** argv)
 {
 	char log[MAX_PATH], *s;
@@ -692,13 +710,19 @@ int main(int argc, char** argv)
 	setvbuf(g, 0, _IONBF, 0);
 	fprintf(g, "k98stub version %08lx\n", GetVersion());
 	InitCommonControls();
+	drives_at(0);
 	t_virtual();
 	t_ddd();
+	drives_at(1);
 	t_smwi();
 	t_gdi();
 	t_user();
 	t_shell(install);
+	drives_at(2);
 	t_common(internal);
+	drives_at(3);
+	fprintf(g, "drives (round 12): start%s | after DefineDosDevice%s | after the shell part%s | end%s\n", drives_line[0],
+		drives_line[1], drives_line[2], drives_line[3]);
 	fprintf(g, "done\n");
 	fclose(g);
 	return 0;
