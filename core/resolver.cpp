@@ -764,6 +764,11 @@ static BOOL WINAPI IsKnownKexDLL(char* name, const char* ext)
 	DWORD type;
 	char new_path[MAX_PATH];
 	DWORD size = sizeof(new_path);
+	/* win95 port: the checks below (known95_local's GetFileAttributes of the program's and the current folder,
+	 * the registry lookup) are KernelEx's own and must not be seen by the program: Windows 98 SE loads its
+	 * system DLL with the caller's last error untouched, while a missing C:\PROG\MSCMS.DLL left
+	 * ERROR_FILE_NOT_FOUND after LoadLibraryA("MSCMS.DLL") on 95 (parity probe k98gdi [icm2]) */
+	DWORD last_error95 = is_win95 ? GetLastError() : 0;
 
 	if (ext && strcmp(ext, "DLL") != 0)
 		return FALSE;
@@ -819,6 +824,8 @@ static BOOL WINAPI IsKnownKexDLL(char* name, const char* ext)
 	else
 		res = ERROR_INVALID_FUNCTION;
 	
+	if (is_win95)
+		SetLastError(last_error95);
 	if (res == ERROR_SUCCESS && type == REG_SZ)
 	{
 		memcpy(name, (const char*) kernelex_dir, kernelex_dir.length());
