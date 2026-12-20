@@ -2107,15 +2107,18 @@ static void sec_wmfhdr(void)
 					const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) (p + off + 10);
 					DWORD ncol = bh->biBitCount <= 8 ? (bh->biClrUsed ? bh->biClrUsed : 1u << bh->biBitCount) : 0;
 					DWORD hdr = bh->biSize + ncol * (*(WORD*) (p + off + 8) == DIB_PAL_COLORS ? 2 : 4);
+					/* a header or colour table that does not fit the record: no sums (nothing is read past it) */
+					int fits;
 					if (bh->biCompression == BI_BITFIELDS)
 						hdr += 12;
+					fits = bh->biSize <= sz - 10 && ncol <= 256 && hdr <= sz - 10;
 					LOG("  %-13s style %u usage %u size %lu %ldx%ld planes %u bpp %u comp %lu image %lu ppm %ld,%ld "
 						"used %lu important %lu record %lu colours %lu sum %08lx bits %lu sum %08lx\n", br[k].name,
 						*(WORD*) (p + off + 6), *(WORD*) (p + off + 8), bh->biSize, bh->biWidth, bh->biHeight,
 						bh->biPlanes, bh->biBitCount, bh->biCompression, bh->biSizeImage, bh->biXPelsPerMeter,
 						bh->biYPelsPerMeter, bh->biClrUsed, bh->biClrImportant, sz, ncol,
-						hdr - bh->biSize <= sz - 10 - bh->biSize ? bytes_sum(p + off + 10 + bh->biSize, hdr - bh->biSize) : 0,
-						hdr < sz - 10 ? sz - 10 - hdr : 0, hdr < sz - 10 ? bytes_sum(p + off + 10 + hdr, sz - 10 - hdr) : 0);
+						fits ? bytes_sum(p + off + 10 + bh->biSize, hdr - bh->biSize) : 0,
+						fits ? sz - 10 - hdr : 0, fits ? bytes_sum(p + off + 10 + hdr, sz - 10 - hdr) : 0);
 					found = 1;
 					break;
 				}
@@ -2237,9 +2240,9 @@ int main(int argc, char** argv)
 	sec_mfbrush();
 	sec_window3();
 	sec_getobj();
-	sec_wmfhdr();
 	if (argc >= 3)
 		sec_printer(argv[2]);
+	sec_wmfhdr();   /* added in round 7: after every older line */
 	LOG("done\n");
 	fclose(g);
 	return 0;

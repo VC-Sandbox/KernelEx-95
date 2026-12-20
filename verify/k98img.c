@@ -741,10 +741,13 @@ static void r6_case(unsigned t, unsigned c)
  *  "mono rows": TransparentBlt from the monochrome source to 8,6 as [r6pix] "mono source pixels", destination rows 5-8
  *    and 29-30, x 6-42, one character per pixel (k = background kept, 0 = black, w = white, ? = other), then the
  *    source rows 0-1 (x 0-31);
- *  "mono rows at 0,0": the same blend to 0,0, destination rows 0-2 and 23-24, x 0-34. */
+ *  "mono rows at 0,0": the same blend to 0,0, destination rows 0-2 and 23-24, x 0-34;
+ *  "tri alpha" (32-bit is the one that tells): the alpha byte of every pixel set to 0x77 first, then [r6pix] "gtri
+ *    rows"' triangle with vertex alphas ff00, 8000, 0000; the raw pixels at four points inside it and one outside -
+ *    does 98 write the alpha byte of a triangle, and mixed like the colours (KernelEx-95 round 7 does)? */
 static const char* const g_r7_cases[] = { "dith y0", "dith y1", "dith y2", "dith y3", "dith y4", "dith y5", "dith y6",
 	"dith y7", "dith y8", "dith y9", "dith y10", "dith y11", "dith y12", "dith y13", "dith y14", "dith y15",
-	"dith shifted", "dith low ff", "mono rows", "mono rows at 0,0" };
+	"dith shifted", "dith low ff", "mono rows", "mono rows at 0,0", "tri alpha" };
 
 /* the cube level (0..5) of channel ch (0 R, 1 G, 2 B) of a raw pixel, -1 = not a cube value */
 static int cube_level(int bpp, DWORD v, int ch)
@@ -832,6 +835,28 @@ static void r7_case(unsigned t, unsigned c)
 						strcat(line, k ? ",-" : "-");
 			}
 		}
+	}
+	else if (c == 20)
+	{
+		static const int pts[][2] = { { 6, 6 }, { 20, 25 }, { 40, 38 }, { 12, 42 }, { 2, 2 } };
+		TRIVERTEX v[3];
+		GRADIENT_TRIANGLE gt = { 0, 1, 2 };
+		unsigned k;
+		if (d.bpp == 32)
+		{
+			GdiFlush();
+			for (y = 0 ; y < d.h ; y++)
+				for (x = 0 ; x < d.w ; x++)
+					d.px[y * d.stride + x * 4 + 3] = 0x77;
+		}
+		ZeroMemory(v, sizeof(v));
+		v[0].x = 4; v[0].y = 3; v[0].Red = 0xff00; v[0].Green = 0x2000; v[0].Alpha = 0xff00;
+		v[1].x = 60; v[1].y = 40; v[1].Green = 0xc000; v[1].Blue = 0xff00; v[1].Alpha = 0x8000;
+		v[2].x = 10; v[2].y = 44; v[2].Red = 0x8000; v[2].Green = 0x8000; v[2].Blue = 0x1000;
+		r = GradientFill(d.dc, v, 3, &gt, 1, GRADIENT_FILL_TRIANGLE);
+		GdiFlush();
+		for (k = 0 ; k < sizeof(pts) / sizeof(pts[0]) ; k++)
+			sprintf(line + strlen(line), " (%d,%d) %lx", pts[k][0], pts[k][1], raw_px(&d, pts[k][0], pts[k][1]));
 	}
 	else
 	{
