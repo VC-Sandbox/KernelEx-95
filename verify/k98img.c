@@ -896,6 +896,91 @@ static void r7_case(unsigned t, unsigned c)
 	dib_free(&d);
 }
 
+/* [r8pix] (round 8): 98 SE's TransparentBlt from a monochrome source ([r7pix] "mono rows") is not the plain
+ * "white transparent, black drawn": its output looks shifted one pixel to the right, early white runs leave two
+ * pixels (and the black one before) unchanged, later ones are drawn white - the rule needs more than two known source
+ * rows. One line per case, 32-bit target (and the others, the same cases), destination at 0,0 unless stated, the
+ * destination row printed x 0..33 as in [r7pix] (k kept, 0 black, w white, ? other):
+ *  "mono src rows": the source bits of rows 0..23 of [r7pix]'s source (source_any into a 1-bit DIB section);
+ *  "mono one white": for sx = 0..31 a source all black but (sx, 0) white - destination row 0;
+ *  "mono one black": for sx = 0..31 a source all white but (sx, 0) black - destination row 0;
+ *  "mono white runs": a white run of length 1..8 at x 10 of an all-black row 0 - destination row 0;
+ *  "mono one white at 8,6": as "mono one white" to 8,6 - destination row 6, x 6..42;
+ *  "mono one white row 5": as "mono one white" with the white pixel on source row 5 - destination row 5. */
+static const char* const g_r8_cases[] = { "mono src rows", "mono one white", "mono one black", "mono white runs",
+	"mono one white at 8,6", "mono one white row 5" };
+
+static void mono_set(dib* s, int x, int y, int v)
+{
+	BYTE* p = s->px + y * s->stride + (x >> 3);
+	if (v)
+		*p |= (BYTE) (0x80 >> (x & 7));
+	else
+		*p &= (BYTE) ~(0x80 >> (x & 7));
+}
+
+static void r8_case(unsigned t, unsigned c)
+{
+	dib d, bg, s;
+	char line[4096];
+	int x, y, k, n;
+	BOOL r = 1;
+	line[0] = 0;
+	if (!dib_new(&d, DW, DH, g_bpps[t]) || !dib_new(&bg, DW, DH, g_bpps[t]) || !dib_new(&s, SW, SH, 1))
+	{
+		LOG("  dib%-2d %-21s -> no DIB section\n", g_bpps[t], g_r8_cases[c]);
+		dib_free(&d);
+		dib_free(&bg);
+		dib_free(&s);
+		return;
+	}
+	background(&bg);
+	if (c == 0)
+	{
+		source_any(&s);
+		for (y = 0 ; y < SH ; y++)
+		{
+			sprintf(line + strlen(line), " %d:", y);
+			for (x = 0 ; x < SW ; x++)
+				sprintf(line + strlen(line), "%lu", raw_px(&s, x, y));
+		}
+	}
+	else
+	{
+		n = c == 3 ? 8 : SW;
+		for (k = 0 ; k < n ; k++)
+		{
+			int sy = c == 5 ? 5 : 0, dx = c == 4 ? 8 : 0, dy = c == 4 ? 6 : 0;
+			int row = dy + sy, xa = c == 4 ? 6 : 0, xb = c == 4 ? 42 : 33;
+			GdiFlush();
+			for (y = 0 ; y < SH ; y++)
+				for (x = 0 ; x < SW ; x++)
+					mono_set(&s, x, y, c == 2);
+			if (c == 3)
+				for (x = 10 ; x < 10 + k + 1 ; x++)
+					mono_set(&s, x, 0, 1);
+			else
+				mono_set(&s, k, sy, c != 2);
+			memcpy(d.px, bg.px, d.stride * d.h);   /* the background, as background() draws it */
+			r &= TransparentBlt(d.dc, dx, dy, SW, SH, s.dc, 0, 0, SW, SH, RGB(255, 255, 255));
+			GdiFlush();
+			sprintf(line + strlen(line), " %d:", c == 3 ? k + 1 : k);
+			for (x = xa ; x <= xb ; x++)
+			{
+				DWORD now = raw_px(&d, x, row);
+				COLORREF cr = GetPixel(d.dc, x, row);
+				char* e = line + strlen(line);
+				e[0] = now == raw_px(&bg, x, row) ? 'k' : cr == 0 ? '0' : cr == 0xFFFFFF ? 'w' : '?';
+				e[1] = 0;
+			}
+		}
+	}
+	LOG("  dib%-2d %-21s -> %d%s\n", g_bpps[t], g_r8_cases[c], r, line);
+	dib_free(&s);
+	dib_free(&bg);
+	dib_free(&d);
+}
+
 /********************************* children *********************************/
 
 struct sec_t { char id; const char* const* names; unsigned n; int width; void (*run)(unsigned t, unsigned c); };
@@ -911,6 +996,7 @@ static const struct sec_t g_secs[] = {
 	{ 'p', g_tpix_cases, sizeof(g_tpix_cases) / sizeof(g_tpix_cases[0]), 36, tpix_case },
 	{ 'r', g_r6_cases, sizeof(g_r6_cases) / sizeof(g_r6_cases[0]), 20, r6_case },
 	{ 'q', g_r7_cases, sizeof(g_r7_cases) / sizeof(g_r7_cases[0]), 16, r7_case },
+	{ 'w', g_r8_cases, sizeof(g_r8_cases) / sizeof(g_r8_cases[0]), 21, r8_case },
 };
 #define FAULT_LOGGED 0x0BADF417   /* a child's exit code: it logged its fault line itself */
 #define CHILD_WAIT 30000
@@ -1149,8 +1235,14 @@ int main(int argc, char** argv)
 	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
 		run_cases('r', t, 0, sec_find('r')->n);
 	LOG("[r7pix] dither thresholds of GradientFill, TransparentBlt from a monochrome source (added in round 7)\n");
+	/* round 8: one child per case - on 98 SE a child running several 256-fill "dith" cases hit CHILD_WAIT ("child
+	 * ended with deaddead" for dib32 y15, dib24 y13, dib16/dib8 y7 and "shifted" in s98h); the lines are the same */
 	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
-		run_cases('q', t, 0, sec_find('q')->n);
+		for (c = 0 ; c < sec_find('q')->n ; c++)
+			run_cases('q', t, c, c + 1);
+	LOG("[r8pix] TransparentBlt from a monochrome source, single pixels (added in round 8)\n");
+	for (t = 0 ; t < sizeof(g_bpps) / sizeof(g_bpps[0]) ; t++)
+		run_cases('w', t, 0, sec_find('w')->n);
 	LOG("done\n");
 	fclose(g);
 	return 0;
