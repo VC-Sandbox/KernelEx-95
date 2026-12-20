@@ -507,7 +507,7 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 {
 	k95_proc* p;
 	const LONG* prm;
-	int w, h, x, n, act, xs, bpp;
+	int w, h, x, y, n, act, xs, bpp;
 	DWORD c0dib;
 	DWORD type;
 	HDC mdc = NULL;
@@ -589,31 +589,42 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	SelectObject(mdc, bc);
 	memset(pc, 0xFF, n * 4);
 	GdiFlush();
-	ret = DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
-	/* and over the target's own pixels: what 95 writes into a pixel can depend on what was there (k98capt [drawa]
-	 * 002d: the icon's last column takes alpha 50/40/20 over a 0x77 fill, as 95's and 98's own DrawCaption give, but
-	 * 00 over the 00 and ff fills), so a painted pixel that keeps 95's colour is taken from this drawing */
-	SelectObject(mdc, bt);
-	GdiFlush();
 	DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
+	/* 95's DrawCaption on the target itself, then the gradient only into the pixels it painted in the caption
+	 * colour: every other pixel stays exactly as 95 wrote it. A third DrawCaption over a copy of the target (round 7)
+	 * did not keep it: the icon's last column takes an alpha byte that depends on the old pixel (k98capt [drawa]
+	 * 002d: 50/40/20 over the 0x77 fill on 98, and in 95's own DrawCaption = [drawa] 000d on u95h), but came out 00
+	 * from the copy (u95f/u95h [drawa] 002d arow 3-14, column 17). 98 SE's 002d alpha rows equal its 000d rows. */
 	GdiFlush();
+	ret = DrawCaption(hwnd, hdc, lprc, uFlags & ~DC_GRADIENT);
 	/* 98 SE: the icon area is the rectangle's height wide (with or without DC_ICON), none with DC_SMALLCAP; the
 	 * gradient runs to the right edge */
 	xs = (uFlags & DC_SMALLCAP) ? 0 : h;
 	gc_columns(grad, w, c0, c1, xs, w, h, prm);
 	c0dib = (c0 & 0xFF) << 16 | (c0 & 0xFF00) | (c0 >> 16 & 0xFF);
+	SelectObject(mdc, bt);
 	for (x = 0 ; x < n ; x++)
-	{
-		DWORD a = po[x], b = pc[x];
-		if (a != b)
-			continue;                 /* not painted by DrawCaption: the target's pixel (95 drew nothing there) */
-		if ((a & 0xFFFFFF) == c0dib)
-			pt[x] = grad[x % w];
-		else if ((pt[x] & 0xFFFFFF) != (a & 0xFFFFFF))
-			pt[x] = a;                /* not expected: the colour drawn over the fills wins */
-	}
+		pt[x] = grad[x % w];
 	GdiFlush();
-	BitBlt(hdc, lprc->left, lprc->top, w, h, mdc, 0, 0, SRCCOPY);
+	for (y = 0 ; y < h ; y++)
+	{
+		const DWORD* ro = po + y * w;
+		const DWORD* rc = pc + y * w;
+		for (x = 0 ; x < w ; )
+		{
+			int e;
+			/* painted by DrawCaption (the same over both fills) in the caption colour */
+			if (ro[x] != rc[x] || (ro[x] & 0xFFFFFF) != c0dib)
+			{
+				x++;
+				continue;
+			}
+			for (e = x + 1 ; e < w && ro[e] == rc[e] && (ro[e] & 0xFFFFFF) == c0dib ; e++)
+				;
+			BitBlt(hdc, lprc->left + x, lprc->top + y, e - x, 1, mdc, x, y, SRCCOPY);
+			x = e;
+		}
+	}
 	SelectObject(mdc, o1);
 	HeapFree(GetProcessHeap(), 0, grad);
 	DeleteObject(bt);
