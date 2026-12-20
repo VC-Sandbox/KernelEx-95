@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-k95locgen.py S98.log[,S98b.log...] W95.log OUT.h - generates apilibs/kexbases/k95/k95loctab.h, Windows 98 SE's locale
+k95locgen.py S98.log[,S98b.log...] W95.log[,W95b.log...] OUT.h [S98VALS.log,...] - generates apilibs/kexbases/k95/k95loctab.h, Windows 98 SE's locale
 answers that Windows 95's differ from, for KernelEx's locale functions on Windows 95 (apilibs/kexbases/k95/k95_locale.c).
 
 Inputs are logs of verify/k98loc.c: one or more (comma-separated) from stock Windows 98 SE, W95.log from Windows 95
@@ -24,8 +24,15 @@ NLS heap (32 KB on 98 SE) before it reaches them, so they are not a rule of 98 S
 (95 answers them with its own data); likewise the "removed" list (Serbian Latin 081A) is only used for
 EnumSystemLocalesA, whose 98 SE lists come from the registry.
 
-  python3 -I tools/k95locgen.py logs/s98r/k98loc.log,logs/s98f/k98loc.log logs/u95b/k98loc_off.log \
-      apilibs/kexbases/k95/k95loctab.h
+Parity round 13: more 95 logs after the first add 95's values only (for a locale the first one has none of, its
+heap being full: u95n has Dutch ... Serbian Cyrillic); the validity and EnumSystemLocalesA lists stay the first's.
+S98VALS logs (fresh-boot runs whose heap probe had made the nodes of 040B ... 0401 first: s98n, s98r10) add 98 SE's
+values only, and only for a locale the main 98 logs answered nothing for (Macedonian 042F in full, the new LCTYPEs
+of Dutch, Norwegian, Polish, Russian, Swedish, Turkish, Serbian Cyrillic); where those logs disagree, nothing.
+
+  python3 -I tools/k95locgen.py logs/s98r/k98loc.log,logs/s98f/k98loc.log \
+      logs/u95b/k98loc_off.log,logs/u95n/k98loc_off.log apilibs/kexbases/k95/k95loctab.h \
+      logs/s98n/k98loc.log,logs/s98r10/k98loc.log
 """
 import re, sys
 
@@ -67,10 +74,32 @@ def cstr(b):
     return out + '"'
 
 
+def merge_vals(paths, what):
+    """values of several logs: a value where the logs that hold it agree (they disagree: reported, left out)"""
+    out, bad = {}, []
+    sets = [parse(x)[0] for x in paths]
+    for k in sorted({k for v in sets for k in v}):
+        got = {v[k] for v in sets if k in v and (k[1] != FONTSIG or v[k][2])}
+        if len(got) > 1:
+            bad.append(k)
+        elif got:
+            out[k] = got.pop()
+    if bad:
+        print('%s logs disagree on (left out):' % what, ' '.join('%04x/%x' % k for k in bad))
+    return out
+
+
 def main():
     s98s, w95, outp = sys.argv[1:4]
     logs = [parse(x) for x in s98s.split(',')]
-    wv, wvalid, wenum = parse(w95)
+    w95s = w95.split(',')
+    wv, wvalid, wenum = parse(w95s[0])
+    if len(w95s) > 1:
+        # more 95 logs: values only (a locale the first one has none for because 95's NLS heap was full)
+        more = merge_vals(w95s, '95')
+        for k in more:
+            wv.setdefault(k, more[k])
+    extra = merge_vals(sys.argv[4].split(','), '98 SE values-only') if len(sys.argv) > 4 else {}
     # LCIDs IsValidLocale(LCID_SUPPORTED) answers differently in the 98 SE logs: left to 95
     unstable = sorted({lc for v in logs for lc in v[1]
                        if len({l[1].get(lc, (0, 0))[0] for l in logs}) > 1})
@@ -86,6 +115,11 @@ def main():
             conflicts.append(k)
         elif got:
             sv[k] = got.pop()
+    # values-only 98 SE logs: the locales the main logs answered nothing for (their NLS heap was full first)
+    have = {k[0] for k in sv}
+    for k in extra:
+        if k[0] not in have:
+            sv[k] = extra[k]
     rows, skipped = [], []
     for (lc, t), (n, b, hexed) in sorted(sv.items()):
         if lc in unstable:

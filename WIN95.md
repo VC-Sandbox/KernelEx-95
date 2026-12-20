@@ -876,6 +876,25 @@ round-1 probe); `k95loctab.h` is now generated from s98r + s98f, so 180C is one 
 LCID_INSTALLED as French 040C, its measured values and font signature, French 040C as donor - 98's date, time,
 number and currency lines for 180C equal 040C's), not listed by EnumSystemLocalesA, as on 98 SE. LCID_INSTALLED for Finnish 040B and Icelandic 040F: see the shared NLS heap above (no longer a copied 0). Monaco 180C: s98g
 (round 7) answers as before, and 95 now gives the same lines.
+**Parity round 13.** The fresh-boot runs s98n and s98r10 (the heap probe first, which made the nodes of 040B ... 0401)
+logged 98 SE's full answers for locales its earlier main logs had no heap room for. `tools/k95locgen.py` takes such
+logs as values-only input (a locale the main logs answered nothing for) and more 95 logs for 95's values (u95n,
+KernelEx off): Macedonian 042F now has all 109 of 98's values (the heap log's 'Macedonian'; before, KernelEx accepted
+042F and answered nothing), and Dutch, Norwegian, Polish (short date yy-MM-dd, abbreviated names), Russian (currency
+digits), Swedish (long date 'den '), Turkish and Serbian Cyrillic get 98's new LCTYPEs and changed values - 1275
+answers in all. A host model (95's logged answers + the table) gives every GetLocaleInfoA line of s98n, s98r and s98f.
+Serbian Cyrillic 0C1A is in 95's LOCALE.NLS (native 95: all 100 LCTYPEs and the same date, number and currency lines
+as 98 SE), so its Russian donor is gone for its data (it had turned its long date, number and currency into Russian
+ones); LCID_INSTALLED still goes by Russian's code page 1251. GetDateFormatA puts in 98's day and month names where
+95's would differ - every name of a locale only 98 has (95 would use the donor's, Russian with genitive month names,
+for 042F; 98 SE writes '<Tuesday>, 29 <February> 2000'), and for a locale 95 has the day and short month names
+`k95loctab.h` holds (Bulgarian Thursday, Polish abbreviations); full month names stay 95's (both systems write the
+genitive after a day: Polish '29 lutego 2000' while LOCALE_SMONTHNAME2 is 'luty'). The names go in as quoted literal
+text and the rest of the format is still 95's, so day numbers, years and genitives see the same pictures; the weekday
+is the one 95's own "dddd" picks for the date. 'heap after-all 0418 / 041B' (98 SE 1, 95 0): no heap room for the
+node, so IsValidLocale answered from each system's own registry - 98 SE's `Nls\Locale` names Romanian and Slovak,
+95's has both empty (0411 0412 0401: empty on both, 0 on both; 0810 0C0C 0416 0421 042D 0436: named on both, 1 on
+both). Native 95 answers 0 too; that is the machine's registry, not a function, and stays.
 The W format
 functions and EnumSystemLocalesW are served by MSLU from 95's data. The k98loc log of 95 with KernelEx has 12706 lines
 against 98's 6839 because KernelEx's GetLocaleInfoW answers on 95 (5924 W lines, one per A line), while stock 98 SE

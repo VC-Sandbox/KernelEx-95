@@ -28,8 +28,11 @@
  *    LCID_INSTALLED 95's own entries plus those of 98's that IsValidLocale reports installed.
  *  - GetNumberFormatA, GetCurrencyFormatA, GetDateFormatA and GetTimeFormatA without a caller's format use these
  *    values for the locales they change: numbers and currency are composed from them (98's negative and currency
- *    patterns; 95 formats the digits), dates and times use 98's format strings and AM/PM designators with 95's
- *    day and month names (the locales 98 added: the same-language locale's names).
+ *    patterns; 95 formats the digits), dates and times use 98's format strings and AM/PM designators. Day and month
+ *    names (round 13): GetDateFormatA, with or without a caller's format, puts in 98's names where 95's would differ
+ *    - every name of a locale only 98 has (Macedonian 042F: 95 would use Russian ones), the day names and short month
+ *    names k95loctab.h holds for a locale 95 has; full month names of those stay 95's (genitive after a day on both
+ *    systems; see own_name).
  *  Measured: the k98loc log of 98 SE for every one of these values and the formatted lines (a model of the number
  *  and currency composition gives 98's 96 lines exactly). Reasoned: the buffer-too-small answer (0,
  *  ERROR_INSUFFICIENT_BUFFER, nothing written), the user-override test, the installed rule for the new locales.
@@ -67,6 +70,15 @@
  *  time, number and currency lines equal French 040C's on 98 SE, which is its donor here. Not listed by
  *  EnumSystemLocalesA on 98 SE (either list), so not here either.
  *  Finnish 040B / Icelandic 040F: the 0 measured on 98 SE is its full heap (above), not a rule; no longer copied.
+ *  Parity round 13: k95loctab.h also takes 98 SE's values of the locales its main logs answered nothing for (its
+ *  heap was full) from the fresh-boot runs s98n/s98r10, in which the heap probe had made their nodes first:
+ *  Macedonian 042F in full (109 LCTYPEs - the heap log's 'Macedonian'), and the new LCTYPEs and changed values of
+ *  Dutch, Norwegian, Polish, Russian, Swedish, Turkish and Serbian Cyrillic (95's values of these from u95n, KernelEx
+ *  off). A host model (95's logged answers + the table) gives every GetLocaleInfoA line of s98n, s98r and s98f.
+ *  'heap after-all 0418 / 041B' (98 SE 1, 95 0): IsValidLocale's registry fallback (no heap room for the node) on
+ *  each system's own registry - 98 SE's Nls\Locale names Romanian and Slovak, 95's leaves both empty; 0411 0412 0401
+ *  (empty on both) are 0 on both and 0810 0C0C 0416 0421 042D 0436 (named on both) 1 on both. KernelEx keeps 95's
+ *  answer there, as 98 SE with this registry gives.
  *  The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep 95's data.
  *  Windows 98/ME: none of this (Windows 95 tables only).
  */
@@ -88,17 +100,30 @@
 int WINAPI MultiByteToWideChar_new(UINT, DWORD, LPCSTR, int, LPWSTR, int);   /* Kernel32/widecharconv.c */
 int WINAPI WideCharToMultiByte_new(UINT, DWORD, LPCWSTR, int, LPSTR, int, LPCSTR, LPBOOL);
 
-/* the locale of the same language (and code page) Windows 95 has, for the locales only 98 SE has */
+/* the locale of the same language (and code page) Windows 95 has, for the locales only 98 SE has: its day and
+ * month names, font signature and number formatting stand in where k95loctab.h has none. Serbian Cyrillic 0C1A is
+ * not one of them (parity round 13): 95's LOCALE.NLS has it - native 95 answered all 100 of its LCTYPEs and the
+ * same date, number and currency lines as 98 SE (u95n k98loc_off, heap first 0C1A: sup 1 inst 1) - so its data
+ * stays 95's own (Russian names and numbers had given '29 <Feb. in Russian> 2000 g.' and '-1 234 568r.' where both
+ * systems give '<Tuesday> 29, <Feb.> 2000' and '(Din.1.234.567,89)') */
 static WORD donor(WORD id)
 {
 	switch (id)
 	{
 	case 0x1404: return 0x0404;
 	case 0x3009: case 0x3409: return 0x0409;
-	case 0x042f: case 0x0c1a: return 0x0419;
+	case 0x042f: return 0x0419;
 	case 0x180c: return 0x040c;
 	}
 	return id;
+}
+
+/* for IsValidLocale(LCID_INSTALLED) of the locales 98 added: the locale whose code page decides it (0C1A: Russian,
+ * code page 1251 as Serbian Cyrillic; 95's registry has no Nls\Locale name for 0C1A, so 95's own answer would be
+ * 0 once its heap is full, while 98 SE's has one) */
+static WORD inst_donor(WORD id)
+{
+	return id == 0x0c1a ? 0x0419 : donor(id);
 }
 
 static BOOL in_list(const unsigned short* l, int n, WORD id)
@@ -363,7 +388,7 @@ K95API("KERNEL32", BOOL, IsValidLocale, 8, (LCID Locale, DWORD dwFlags))
 		if (unknown98(id))
 			return FALSE;
 		if (is_added(id))
-			return dwFlags == LCID_SUPPORTED || k95_IsValidLocale(donor(id), LCID_INSTALLED);
+			return dwFlags == LCID_SUPPORTED || k95_IsValidLocale(inst_donor(id), LCID_INSTALLED);
 		if (!r && dwFlags == LCID_INSTALLED)
 		{
 			DWORD e = GetLastError();
@@ -556,18 +581,225 @@ K95API("KERNEL32", int, GetCurrencyFormatA, 24, (LCID Locale, DWORD dwFlags, LPC
 
 static const WORD date_types[] = { LOCALE_SSHORTDATE, LOCALE_SLONGDATE };
 
+/* is this day or month name put in here rather than by 95's GetDateFormatA? For a locale only 98 has, every name
+ * (95 would put in the donor's: Russian, with its genitive month names, for Macedonian 042F, where 98 SE wrote
+ * 'dddd, dd MMMM yyyy' as '<Tuesday>, 29 <February> 2000' with the nominative LOCALE_SMONTHNAME2 - s98n/s98r10
+ * k98loc). For a locale 95 has, the day names and abbreviated month names k95loctab.h holds 98's own of (Bulgarian
+ * 0402 Thursday, Polish 0415 abbreviations); its full month names (MMMM) stay 95's: 95 and 98 SE both write the
+ * genitive there after a day ('29 lutego 2000' for Polish 0415, Greek 0408 alike, while LOCALE_SMONTHNAME2 is
+ * 'luty'), which GetLocaleInfoA does not give - Greek's May (0408 3Ch, the one full month name 98 changed) was never
+ * measured in a date and stays 95's */
+static BOOL own_name(WORD id, DWORD type)
+{
+	if (is_added(id))
+		return TRUE;
+	return (type < LOCALE_SMONTHNAME1 || type > LOCALE_SMONTHNAME12) && val_find(id, type) >= 0;
+}
+
+static BOOL has_names(WORD id)
+{
+	DWORD t;
+	if (!id)
+		return FALSE;
+	for (t = LOCALE_SDAYNAME1 ; t <= LOCALE_SABBREVMONTHNAME12 ; t++)
+		if (own_name(id, t) && val_find(id, t) >= 0)
+			return TRUE;
+	return FALSE;
+}
+
+static BOOL same_str(const char* a, const char* b)
+{
+	while (*a && *a == *b)
+		a++, b++;
+	return *a == *b;
+}
+
+/* the weekday 95 gives this date (0 = LOCALE_SDAYNAME1): its own "dddd" found among its own day names, so the day
+ * is the one 95 (and 98 SE, the same code) picks; -2 when 95 refuses the date or flags (its error stays), -1 when
+ * the name is not found */
+static int weekday95(LCID base, DWORD flags, const SYSTEMTIME* t)
+{
+	char d[96], n[96];
+	int i;
+	if (!GetDateFormatA(base, flags, t, "dddd", d, sizeof(d)))
+		return -2;
+	for (i = 0 ; i < 7 ; i++)
+		if (GetLocaleInfoA(base, (LOCALE_SDAYNAME1 + i) | LOCALE_NOUSEROVERRIDE, n, sizeof(n)) && same_str(d, n))
+			return i;
+	return -1;
+}
+
+/* a letter: a picture element for 95's GetDateFormatA (d M y g) or one it may treat as such - never moved into quotes */
+static BOOL date_letter(char c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+/* the literal text a part of a date format stands for: a quote starts or ends a quoted part, two quotes are one */
+static int lit_text(const char* f, int a, int b, char* out, int o, int size)
+{
+	for ( ; a < b ; a++)
+	{
+		if (f[a] == '\'' && !(a + 1 < b && f[a + 1] == '\''))
+			continue;
+		if (o >= size - 1)
+			return -1;
+		out[o++] = f[a];
+		if (f[a] == '\'')
+			a++;
+	}
+	return o;
+}
+
+#define K95_DITEMS 64
+
+/* the date in format f with this locale's names: ddd/dddd/MMM/MMMM (outside quotes) whose name own_name() puts in
+ * become literal text, the names GetLocaleInfoA gives (98's from k95loctab.h). Every letter stays where it is, so
+ * 95's GetDateFormatA (base: the locale itself, or its donor) still formats the format whole - its day numbers,
+ * years and genitive month names see the same pictures; only the literal text around a name is joined with it into
+ * one quoted part (two quoted parts side by side would read as one quote). -1 when 95 should answer the whole call;
+ * 0 when 95 refuses the date or flags (its error). */
+static int date_named(WORD id, LCID base, DWORD flags, const SYSTEMTIME* t, const char* f, LPSTR dst, int cch)
+{
+	struct { short a, b; DWORD type; } it[K95_DITEMS];   /* type: 0 letters, 1 literal text, else the name's LCTYPE */
+	char out[384], name[96];
+	int wd, n = 0, i, j, o = 0, len;
+	SYSTEMTIME now;
+	len = lstrlenA(f);
+	if (len > 255)
+		return -1;
+	if (!t)
+	{
+		GetLocalTime(&now);
+		t = &now;
+	}
+	wd = weekday95(base, flags, t);
+	if (wd == -2)
+		return 0;
+	if (wd < 0 || t->wMonth < 1 || t->wMonth > 12)
+		return -1;
+	for (i = 0 ; i < len ; )
+	{
+		if (n >= K95_DITEMS)
+			return -1;
+		it[n].a = (short) i;
+		if (date_letter(f[i]))
+		{
+			char c = f[i];
+			int run;
+			for (run = 1 ; f[i + run] == c ; run++)
+				;
+			it[n].type = 0;
+			if ((run == 3 || run == 4) && c == 'd')
+				it[n].type = (run == 4 ? LOCALE_SDAYNAME1 : LOCALE_SABBREVDAYNAME1) + wd;
+			else if ((run == 3 || run == 4) && c == 'M')
+				it[n].type = (run == 4 ? LOCALE_SMONTHNAME1 : LOCALE_SABBREVMONTHNAME1) + t->wMonth - 1;
+			if (it[n].type && !own_name(id, it[n].type))
+				it[n].type = 0;
+			i += run;
+		}
+		else
+		{
+			BOOL quoted = FALSE;
+			while (i < len && (quoted || !date_letter(f[i])))
+			{
+				if (f[i] == '\'')
+				{
+					if (f[i + 1] == '\'')
+					{
+						i += 2;
+						continue;
+					}
+					quoted = !quoted;
+				}
+				i++;
+			}
+			it[n].type = 1;
+		}
+		it[n++].b = (short) i;
+	}
+	for (i = 0 ; i < n ; i = j)
+	{
+		BOOL any = FALSE;
+		for (j = i ; j < n && it[j].type ; j++)
+			if (it[j].type != 1)
+				any = TRUE;
+		if (j == i || !any)
+		{
+			/* letters, or literal text with no name next to it: as the format has it */
+			if (j == i)
+				j++;
+			if (o + it[j - 1].b - it[i].a >= (int) sizeof(out))
+				return -1;
+			memcpy(out + o, f + it[i].a, it[j - 1].b - it[i].a);
+			o += it[j - 1].b - it[i].a;
+			continue;
+		}
+		{
+			char text[256];
+			int tl = 0, k;
+			const char* m;
+			for (k = i ; k < j ; k++)
+			{
+				if (it[k].type == 1)
+					tl = lit_text(f, it[k].a, it[k].b, text, tl, sizeof(text));
+				else if (!get_val(id, it[k].type, flags, name, sizeof(name)) || !name[0]
+						|| tl + lstrlenA(name) >= (int) sizeof(text))
+					return -1;
+				else
+				{
+					lstrcpyA(text + tl, name);
+					tl += lstrlenA(name);
+				}
+				if (tl < 0)
+					return -1;
+			}
+			text[tl] = 0;
+			if (o + 2 * tl + 3 >= (int) sizeof(out))
+				return -1;
+			out[o++] = '\'';
+			for (m = text ; *m ; m++)
+			{
+				if (*m == '\'')
+					out[o++] = '\'';
+				out[o++] = *m;
+			}
+			out[o++] = '\'';
+		}
+	}
+	out[o] = 0;
+	return GetDateFormatA(base, flags, t, out, dst, cch);
+}
+
 K95API("KERNEL32", int, GetDateFormatA, 24, (LCID Locale, DWORD dwFlags, CONST SYSTEMTIME* lpDate, LPCSTR lpFormat,
 		LPSTR lpDateStr, int cchDate))
 {
 	WORD id = loc_id(Locale);
+	LCID base = is_added(id) ? donor(id) : Locale;
 	char fmt[128];
 	DWORD kind = dwFlags & ~LOCALE_NOUSEROVERRIDE;
+	BOOL names = has_names(id);
+	int r;
 	if (!lpFormat && unknown98(id))
 		return unknown_answer(Locale);
-	if (lpFormat || (kind != 0 && kind != DATE_SHORTDATE && kind != DATE_LONGDATE) || !uses(id, date_types, 2))
-		return GetDateFormatA(is_added(id) ? donor(id) : Locale, dwFlags, lpDate, lpFormat, lpDateStr, cchDate);
+	/* the names path reads the date and the format itself: only for arguments that cannot fault here (95 answers
+	 * any other) */
+	if (names && ((lpDate && IsBadReadPtr(lpDate, sizeof(SYSTEMTIME)))
+			|| (lpFormat && IsBadStringPtrA(lpFormat, 0x7fffffff))
+			|| (cchDate > 0 && (!lpDateStr || IsBadWritePtr(lpDateStr, cchDate)))))
+		names = FALSE;
+	if (lpFormat)
+	{
+		if (names && !kind && (r = date_named(id, base, dwFlags, lpDate, lpFormat, lpDateStr, cchDate)) >= 0)
+			return r;
+		return GetDateFormatA(base, dwFlags, lpDate, lpFormat, lpDateStr, cchDate);
+	}
+	if ((kind != 0 && kind != DATE_SHORTDATE && kind != DATE_LONGDATE) || (!uses(id, date_types, 2) && !names))
+		return GetDateFormatA(base, dwFlags, lpDate, lpFormat, lpDateStr, cchDate);
 	if (!get_val(id, kind == DATE_LONGDATE ? LOCALE_SLONGDATE : LOCALE_SSHORTDATE, dwFlags, fmt, sizeof(fmt)))
 		return GetDateFormatA(donor(id), dwFlags, lpDate, NULL, lpDateStr, cchDate);
+	if (names && (r = date_named(id, donor(id), 0, lpDate, fmt, lpDateStr, cchDate)) >= 0)
+		return r;
 	return GetDateFormatA(donor(id), 0, lpDate, fmt, lpDateStr, cchDate);
 }
 
