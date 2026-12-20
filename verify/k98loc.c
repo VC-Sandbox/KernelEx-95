@@ -327,6 +327,8 @@ static void ir_child(const char* exe, const char* log, const char* tag)
 		CloseHandle(pi.hProcess);
 	}
 	g = fopen(log, "a");
+	if (!g)
+		g = stderr;
 }
 
 static int instreg_mode(const char* exe, const char* log)
@@ -353,6 +355,11 @@ static int instreg_mode(const char* exe, const char* log)
 		sprintf(name, "%08lX", ch[i].lc);
 		oldcb[i] = sizeof(old[i]);
 		oldr[i] = RegQueryValueExA(k, name, NULL, &oldtype[i], (BYTE*) old[i], &oldcb[i]);
+		/* only a value read back whole (or absent) is changed, so the restore below cannot lose it */
+		if (oldr[i] && oldr[i] != ERROR_FILE_NOT_FOUND) {
+			fprintf(g, "instreg set %04lx: not changed, query -> %ld\n", ch[i].lc, oldr[i]);
+			continue;
+		}
 		fprintf(g, "instreg set %04lx '%s' -> %ld\n", ch[i].lc, ch[i].set,
 			RegSetValueExA(k, name, 0, REG_SZ, (const BYTE*) ch[i].set, (DWORD) strlen(ch[i].set) + 1));
 	}
@@ -361,6 +368,8 @@ static int instreg_mode(const char* exe, const char* log)
 	for (i = 0; i < 3; i++) {
 		char name[16];
 		sprintf(name, "%08lX", ch[i].lc);
+		if (oldr[i] && oldr[i] != ERROR_FILE_NOT_FOUND)
+			continue;
 		if (!oldr[i])
 			fprintf(g, "instreg restore %04lx -> %ld\n", ch[i].lc,
 				RegSetValueExA(k, name, 0, oldtype[i], (const BYTE*) old[i], oldcb[i]));
