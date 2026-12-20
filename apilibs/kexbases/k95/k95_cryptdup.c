@@ -30,8 +30,8 @@
  *  decrypts what the original encrypts. Keys from CryptGenKey and CryptGetUserKey (parity round 5, 98 SE duplicates
  *  them all - verify/k98cdup.c [genkey]/[userkey], s98r3): a CryptGetUserKey pair is copied by asking for it again,
  *  a CryptGenKey session key is made by KernelEx from its own material as a derived key (gen_own, parity round 8)
- *  and copied as one; a session key the provider had to make itself (gen_own's check failed, other flags, longer
- *  than 160 bits) by a SIMPLEBLOB export/import through its container's key exchange pair (dup_generated); such a
+ *  and copied as one (also keys longer than SHA-1's 160 bits, such as 3DES-192, parity round 10); a session key the
+ *  provider had to make itself (gen_own's check failed, other flags) by a SIMPLEBLOB export/import through its container's key exchange pair (dup_generated); such a
  *  key that is not exportable or lives in a CRYPT_VERIFYCONTEXT handle (no exchange pair), keys whose record broke
  *  (more than K95_HLOG_MAX bytes, a key parameter not listed in key_param_size, the hash's record broken) and keys
  *  of a provider without CPDuplicateKey still fail with ERROR_CALL_NOT_IMPLEMENTED. Argument errors for keys as 98 SE
@@ -1039,8 +1039,7 @@ static BOOL random_salt(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY
  * provider makes a key with the caller's own arguments first (the reference, destroyed again), and the own key is
  * used only if CryptGetKeyParam answers alike for both for every KP_ parameter (algorithm, block and key length,
  * salt - its length when random -, permissions with CRYPT_EXPORT, IV, padding, mode, mode bits, effective key
- * length); otherwise, and for keys longer than SHA-1's 160 bits (Triple DES: the hash would hold less randomness
- * than the key), other flags (CRYPT_USER_PROTECTED, ...), key pairs, a provider without CPDuplicateKey (no key of
+ * length); otherwise, other flags (CRYPT_USER_PROTECTED, ...), key pairs, a provider without CPDuplicateKey (no key of
  * it can be copied) or any failure, the provider's own CryptGenKey makes the key as before (copied through
  * dup_generated when it can be). On success the last error is what the reference CryptGenKey left (*pe in: the
  * caller's; out: the provider's), so a successful call looks as the provider's own.
@@ -1051,8 +1050,16 @@ static BOOL random_salt(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY
  * key, a SIMPLEBLOB or type 11 blob under a derived RC4 key), refuse CryptDeriveKey after
  * CryptSetHashParam(HP_HASHVAL) (error 6, SHA-1 and SSL3_SHAMD5) and take no data into CALG_SSL3_SHAMD5;
  * CryptDeriveKey makes 3DES from a SHA-1 hash by Microsoft's documented extension of its 160 bits
- * (verify/k98cdup.c [import], the same ciphertext as the model). So a 3DES-192 key of KernelEx's own would hold at most 160 bits of material:
- * left to the provider (not copied) until the user decides; [import] measures the real systems */
+ * (verify/k98cdup.c [import], the same ciphertext as the model).
+ * Parity round 10 (user rule: programs KernelEx runs get 98 SE's behaviour, and 98 SE duplicates every CryptGenKey
+ * session key): keys longer than 160 bits (3DES-192 in the enhanced provider) are made the same way, through that
+ * documented extension - the only route real 95 takes (u95k: "enhanced [import] 3DES derived from SHA-1" succeeds,
+ * the SSL3_SHAMD5 and SHA-1 HP_HASHVAL routes fail with error 87, every import form in a CRYPT_VERIFYCONTEXT
+ * handle fails). Such a key holds the seed's 160 random bits (3DES's practical strength, about 112 bits because of
+ * meet-in-the-middle, stays below that); it is used only when the provider's own CryptGenKey with the same
+ * arguments succeeds and every KP_ answer matches, like any other own key. A key length the provider cannot derive
+ * (longer than the extension's 320 bits, or an algorithm it does not extend) fails CryptDeriveKey or the KP_ check
+ * and stays the provider's own */
 static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey, DWORD* pe)
 {
 	HCRYPTKEY ref, k = 0;
@@ -1077,7 +1084,7 @@ static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* ph
 	}
 	if (!rnd)
 		rnd = random_salt(hProv, Algid, dwFlags, ref);
-	if (CryptGetKeyParam(ref, KP_KEYLEN, (BYTE*) &bits, &n, 0) && n == sizeof(bits) && bits && bits <= 160 &&
+	if (CryptGetKeyParam(ref, KP_KEYLEN, (BYTE*) &bits, &n, 0) && n == sizeof(bits) && bits &&
 			CryptGenRandom(hProv, sizeof(mat), mat))
 	{
 		if (k95_CryptCreateHash(hProv, CALG_SHA1, 0, 0, &h))

@@ -19,6 +19,8 @@
  *  the base provider's limits (56-bit RC2/RC4, DES) depend on the RSABASE.DLL version installed, not on KernelEx.
  *  Parity round 9: [import] lines (after [provider], before "done"): which forms of outside key material each
  *  provider takes in a CRYPT_VERIFYCONTEXT handle, and how it derives 3DES from a SHA-1 hash.
+ *  Parity round 10: [gen3des] lines (after [import], before "done"): 3DES and 3DES-112 CryptGenKey keys duplicated,
+ *  the copy decrypting what the original encrypts.
  *    k98cdup          (log k98cdup.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98cdup.exe k98cdup.c
  */
@@ -868,6 +870,40 @@ static void keyin(const char* name, const char* tag)
 	CryptReleaseContext(p, 0);
 }
 
+/* parity round 10: CryptGenKey session keys longer than 160 bits (3DES-192) and 3DES-112 in a CRYPT_VERIFYCONTEXT
+ * handle: duplicated, whether the copy decrypts what the original encrypts, argument errors (dupcheck). KernelEx-95
+ * makes them from its own 160-bit seed through CryptDeriveKey's documented SHA-1 extension */
+static void gen3des(const char* name, const char* tag)
+{
+	static const ALG_ID algs[] = { CALG_3DES, CALG_3DES_112 };
+	static const DWORD flags[] = { 0, CRYPT_EXPORTABLE, CRYPT_NO_SALT };
+	HCRYPTPROV p;
+	HCRYPTKEY k;
+	char what[64];
+	int i, j;
+	if (!dupk)
+		return;
+	if (!CryptAcquireContextA(&p, NULL, name, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
+	{
+		fprintf(g, "%s [gen3des]: CryptAcquireContext failed %08lx\n", tag, GetLastError());
+		return;
+	}
+	for (i = 0 ; i < 2 ; i++)
+		for (j = 0 ; j < 3 ; j++)
+		{
+			sprintf(what, "[gen3des] %04x flags %08lx", (unsigned) algs[i], flags[j]);
+			SetLastError(0x12345678);
+			if (!CryptGenKey(p, algs[i], flags[j], &k))
+				fprintf(g, "%s %s: CryptGenKey failed %08lx\n", tag, what, GetLastError());
+			else
+			{
+				dupcheck(k, tag, what);
+				CryptDestroyKey(k);
+			}
+		}
+	CryptReleaseContext(p, 0);
+}
+
 int main(void)
 {
 	char path[MAX_PATH], *s;
@@ -894,6 +930,8 @@ int main(void)
 	provinfo(MS_ENHANCED_PROV_A, "enhanced");
 	keyin(MS_DEF_PROV_A, "base");
 	keyin(MS_ENHANCED_PROV_A, "enhanced");
+	gen3des(MS_DEF_PROV_A, "base");
+	gen3des(MS_ENHANCED_PROV_A, "enhanced");
 	fprintf(g, "done\n");
 	fclose(g);
 	return 0;
