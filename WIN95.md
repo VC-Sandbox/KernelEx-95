@@ -492,7 +492,10 @@ it, drawn as 95's own); CloseEnhMetaFile / CloseMetaFile replace each tagged rec
 with 98's record of the whole pattern (EMF same handle index, iUsage 0 or the program's colour use, ppm 0; WMF style,
 usage, header, colours, bits and 98's DIB-area rounding, extra bytes 0 where 98 has left-over memory) and clear any
 other tag; a monochrome brush's 8x8 EMF record is replaced when its pixels (either polarity) match exactly one live
-large monochrome brush (else the one deleted last), keeping 95's header and colour table; the metafile is rebuilt
+large monochrome brush (else the one deleted last), keeping 95's header and colour table (95's EMF monochrome brush
+record carries no tag - a DDB brush has no header to put one in - so an 8x8 monochrome brush whose pixels equal the
+top-left 8x8 of a live, or the last deleted, large monochrome brush of the program is recorded as that large one:
+the closest answer 95 allows; it draws the same wherever the large pattern repeats every 8 pixels); the metafile is rebuilt
 (SetEnhMetaFileBits / SetMetaFileBitsEx) and returned instead - a file metafile made with CreateEnhMetaFileA /
 CreateMetaFileA is written again and reopened (W calls go through the Unicode layer to 95's A function unseen: such
 file metafiles keep 95's records in the file, the returned handle has 98's). Deleted tagged brushes are kept as
@@ -512,7 +515,8 @@ way; 95's DDB brush and the packed copy both differ); W-created file metafiles (
 (k98brush, after [wmfbits]): [emfhdr] (EMF brush record fields), [wmfsize] (where 98's 32-byte rounding becomes 4096:
 KernelEx uses 4096 from 1 MB on, not measured between 262184 and 1472908 bytes), [wmfpad] (the row padding bytes of
 98's style-3 24-bit records - KernelEx writes 0; ddb 127's WMF sum differs only if 98's are not 0) and [mfplay]
-(playback scaled, offset and through Enum callbacks).
+(playback scaled, offset and through Enum callbacks). Review: an EMR_CREATEMONOBRUSH without a colour table (bmi 40, as other writers
+make it) is played the same way as 95's and 98's (bmi 48): the colour table plays no part in a monochrome brush.
 
 **UTF-8 and UTF-7** (`apilibs/kexbases/k95/k95utf.c`). Windows 98 added CP_UTF8 (65001) and CP_UTF7 (65000) to
 KERNEL32; Windows 95 rejects them (error 87), so on 95 every program that reads UTF-8 failed - for example the

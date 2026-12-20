@@ -2678,9 +2678,25 @@ static HBRUSH po_brush(const BITMAPINFOHEADER* bh, DWORD cbBmi, const BYTE* bits
 	*bm = NULL;
 	if (cbBmi < sizeof(BITMAPINFOHEADER) || cbBmi > 4096 + 1024 || usage > DIB_PAL_COLORS)
 		return NULL;
+	if (how == 1)
+	{
+		/* EMR_CREATEMONOBRUSH: its colour table (98 and 95 write two entries, bmi 48; other writers none, bmi 40)
+		 * plays no part - a black and white one is put in front of the bits */
+		if (bh->biBitCount != 1 || bh->biSize != sizeof(BITMAPINFOHEADER))
+			return NULL;
+		cbBmi = sizeof(BITMAPINFOHEADER) + 2 * sizeof(RGBQUAD);
+	}
 	if ((pk = (BITMAPINFO*) HeapAlloc(GetProcessHeap(), 0, cbBmi + cbBits)) == NULL)
 		return NULL;
-	memcpy(pk, bh, cbBmi);
+	if (how == 1)
+	{
+		pk->bmiHeader = *bh;
+		pk->bmiHeader.biClrUsed = pk->bmiHeader.biClrImportant = 0;
+		ZeroMemory(pk->bmiColors, 2 * sizeof(RGBQUAD));
+		pk->bmiColors[1].rgbRed = pk->bmiColors[1].rgbGreen = pk->bmiColors[1].rgbBlue = 255;
+	}
+	else
+		memcpy(pk, bh, cbBmi);
 	memcpy((BYTE*) pk + cbBmi, bits, cbBits);
 	if (!dib_layout(pk, usage, &head, &total) || head != cbBmi || total > cbBmi + cbBits)
 	{
@@ -2698,19 +2714,14 @@ static HBRUSH po_brush(const BITMAPINFOHEADER* bh, DWORD cbBmi, const BYTE* bits
 	else
 	{
 		/* a bitmap's pattern brush: EMR_CREATEMONOBRUSH (a monochrome bitmap of the bits: 0 the text colour, 1 the
-		 * background colour), META_DIBCREATEPATTERNBRUSH style 3 (a 1-bit DIB: a monochrome bitmap; else a bitmap of
-		 * the screen's format, as BS_PATTERN brushes are DDBs) */
+		 * background colour), META_DIBCREATEPATTERNBRUSH style 3 (a 1-bit DIB: a monochrome bitmap, drawn in the DC's
+		 * text and background colours as 98 SE plays it - k98brush [wmf] mono16 play: the colours of [fill] mono16;
+		 * else a bitmap of the screen's format, as BS_PATTERN brushes are DDBs) */
 		HDC scr = GetDC(NULL);
 		HBITMAP b = NULL;
 		int ah = bh->biHeight < 0 ? -bh->biHeight : bh->biHeight;
 		if (pk->bmiHeader.biBitCount == 1)
 		{
-			RGBQUAD* c = (RGBQUAD*) ((BYTE*) pk + pk->bmiHeader.biSize);
-			if (how == 1 && usage == DIB_RGB_COLORS && head >= pk->bmiHeader.biSize + 2 * sizeof(RGBQUAD))
-			{
-				ZeroMemory(c, 2 * sizeof(RGBQUAD));
-				c[1].rgbRed = c[1].rgbGreen = c[1].rgbBlue = 255;
-			}
 			if ((b = CreateBitmap(pk->bmiHeader.biWidth, ah, 1, 1, NULL)) != NULL
 					&& SetDIBits(scr, b, 0, ah, (BYTE*) pk + head, pk, usage) != ah)
 			{
@@ -3018,7 +3029,8 @@ static int CALLBACK emf_scan(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, in
 			&& r->nSize >= sizeof(EMRCREATEDIBPATTERNBRUSHPT))
 	{
 		const EMRCREATEDIBPATTERNBRUSHPT* e = (const EMRCREATEDIBPATTERNBRUSHPT*) r;
-		if (e->cbBmi >= sizeof(BITMAPINFOHEADER) && e->offBmi <= r->nSize - sizeof(BITMAPINFOHEADER)
+		if (e->cbBmi >= sizeof(BITMAPINFOHEADER) && r->nSize >= sizeof(BITMAPINFOHEADER)
+				&& e->offBmi <= r->nSize - sizeof(BITMAPINFOHEADER)
 				&& big_pattern((const BITMAPINFOHEADER*) ((const BYTE*) r + e->offBmi)))
 		{
 			*(BOOL*) lp = TRUE;
