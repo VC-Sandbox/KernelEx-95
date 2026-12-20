@@ -23,6 +23,7 @@
  *    [ps2]     GetPS2ColorSpaceArray, GetPS2ColorRenderingIntent, GetPS2ColorRenderingDictionary
  *    [misc]    EnumerateMonitors, GenerateCopyFilePaths, SpoolerCopyFileEvent, InternalGet/SetDeviceConfig (zero and
  *              simple arguments; guarded: an access violation prints "fault")
+ *    [edit2]   (round 11, last) single-step profile edits with the tag table after each (98 SE's in-place layout)
  *  Test profiles: "sRGB Color Space Profile.icm" and MNB22G18.ICM from the colour directory, or from beside the EXE
  *  when the system lacks them (95 has no sRGB profile: copy 98 SE's next to k98icm.exe), and five profiles the probe
  *  builds itself from the ICC specification (matrix/TRC RGB with a gamma and with a 256-entry curve, gray, an RGB
@@ -2780,6 +2781,105 @@ static void find_profile(const char* name, char* path, BYTE** d, DWORD* n)
 	P("info: %s %s", name, *d ? "from beside the EXE" : "not found");
 }
 
+/* [edit2] (round 11, after every older line): single-step edits on a memory copy of the own RGB profile, the tag
+ * table and size field after each - the in-place layout rules of 98 SE (new tags, resizes, removals with unaligned
+ * sizes, shared tags resized and written, references, the offset of a tag's end) */
+static void e2_table(HPROFILE h)
+{
+	DWORD size = 0, i, n;
+	BYTE* b;
+	BOOL r;
+	CALL(r, pGetColorProfileFromHandle(h, NULL, &size));
+	if (!size || size > 100000)
+	{
+		P("    size %lu", size);
+		return;
+	}
+	b = (BYTE*) calloc(1, size);
+	CALL(r, pGetColorProfileFromHandle(h, b, &size));
+	n = size >= 132 ? (DWORD) (b[128] << 24 | b[129] << 16 | b[130] << 8 | b[131]) : 0;
+	P("    size %lu count %lu", size, n);
+	for (i = 0 ; i < n && 144 + 12 * i <= size && i < 40 ; i++)
+	{
+		const BYTE* t = b + 132 + 12 * i;
+		DWORD off = t[4] << 24 | t[5] << 16 | t[6] << 8 | t[7], len = t[8] << 24 | t[9] << 16 | t[10] << 8 | t[11];
+		P("    %s %lu %lu %s", sig(t[0] << 24 | t[1] << 16 | t[2] << 8 | t[3]), off, len,
+		  off < size && len <= size - off ? hex(b + off, len < 16 ? len : 16) : "(past the end)");
+	}
+	free(b);
+}
+
+static void t_edit2(void)
+{
+	static const struct { char op; DWORD tag, a, b; } steps[] = {
+		/* op: S SetColorProfileElementSize(tag, a), E SetColorProfileElement(tag, offset a, b bytes),
+		 * R SetColorProfileElementReference(tag, a), G GetColorProfileElement(tag, offset a, b bytes), O open */
+		{ 'O' }, { 'E', 'rTRC', 0, 4 }, { 'E', 'rTRC', 2, 4 }, { 'E', 'bTRC', 0, 14 }, { 'S', 'CRTr', 0 },
+		{ 'E', 'rTRC', 0, 4 },
+		{ 'O' }, { 'E', 'gTRC', 20, 4 }, { 'E', 'gTRC', 14, 4 }, { 'E', 'gTRC', 10, 8 }, { 'G', 'gTRC', 14, 4 },
+		{ 'O' }, { 'S', 'CRTg', 4 }, { 'E', 'gTRC', 0, 4 },
+		{ 'O' }, { 'R', 'K98A', 'cprt' }, { 'S', 'K98A', 40 },
+		{ 'O' }, { 'R', 'K98A', 'cprt' }, { 'S', 'K98A', 16 }, { 'G', 'K98A', 0, 4 }, { 'S', 'K98A', 24 },
+		{ 'S', 'K98B', 4 }, { 'S', 'K98A', 0 },
+		{ 'O' }, { 'R', 'K98A', 'cprt' }, { 'S', 'cprt', 40 },
+		{ 'O' }, { 'S', 'gTRC', 20 }, { 'S', 'rTRC', 8 },
+		{ 'O' }, { 'S', 'K98C', 24 }, { 'S', 'K98D', 5 }, { 'S', 'desc', 200 }, { 'S', 'wtpt', 8 }, { 'S', 'K98C', 0 },
+		{ 'S', 'K98C', 30 },
+		{ 'O' }, { 'S', 'rTRC', 0 }, { 'S', 'wtpt', 0 }, { 'S', 'desc', 0 }, { 'S', 'cprt', 0 },
+		{ 'O' }, { 'S', 'desc', 101 }, { 'S', 'cprt', 33 }, { 'S', 'bXYZ', 21 }, { 'S', 'rXYZ', 0 },
+		{ 'O' }, { 'S', 'K98Z', 5 }, { 'S', 'K98Z', 7 }, { 'S', 'K98Z', 9 }, { 'S', 'K98Z', 2 }, { 'S', 'K98Y', 3 },
+		{ 'S', 'K98Y', 0 }, { 'S', 'K98Z', 0 },
+		{ 'O' }, { 'S', 'K98Z', 5 }, { 'S', 'rTRC', 0 }, { 'E', 'gTRC', 0, 4 }, { 'R', 'K98Q', 'K98Z' },
+		{ 'S', 'K98Q', 0 }, { 'S', 'K98Z', 0 },
+	};
+	HPROFILE h = NULL;
+	BYTE data[64], *copy = NULL;
+	DWORD i, size;
+	BOOL r, ref;
+	P("[edit2]");
+	memcpy(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz", 62);
+	for (i = 0 ; i < sizeof(steps) / sizeof(steps[0]) ; i++)
+	{
+		switch (steps[i].op)
+		{
+		case 'O':
+			close_prof(h);
+			free(copy);
+			copy = (BYTE*) malloc(own_n[0]);
+			memcpy(copy, own[0], own_n[0]);
+			h = open_mem(copy, own_n[0], PROFILE_READWRITE);
+			P("open read/write memory (own RGB 2.2) -> %s", RH(h));
+			break;
+		case 'S':
+			CALL(r, pSetColorProfileElementSize(h, steps[i].tag, steps[i].a));
+			P("  SetColorProfileElementSize(%s, %lu) -> %s", sig(steps[i].tag), steps[i].a, R(r));
+			break;
+		case 'E':
+			size = steps[i].b;
+			CALL(r, pSetColorProfileElement(h, steps[i].tag, steps[i].a, &size, data));
+			P("  SetColorProfileElement(%s, offset %lu, %lu bytes) -> %s size %lu", sig(steps[i].tag), steps[i].a,
+			  steps[i].b, R(r), size);
+			break;
+		case 'R':
+			CALL(r, pSetColorProfileElementReference(h, steps[i].tag, steps[i].a));
+			P("  SetColorProfileElementReference(%s -> %s) -> %s", sig(steps[i].tag), sig(steps[i].a), R(r));
+			break;
+		case 'G':
+			size = steps[i].b;
+			ref = 77;
+			memset(data + 32, 0xcc, 32);
+			CALL(r, pGetColorProfileElement(h, steps[i].tag, steps[i].a, &size, data + 32, &ref));
+			P("  GetColorProfileElement(%s, offset %lu, %lu bytes) -> %s size %lu ref %d data %s", sig(steps[i].tag),
+			  steps[i].a, steps[i].b, R(r), size, ref, hex(data + 32, steps[i].b));
+			continue;
+		}
+		if (h)
+			e2_table(h);
+	}
+	close_prof(h);
+	free(copy);
+}
+
 int main(int argc, char** argv)
 {
 	char log[MAX_PATH], *s;
@@ -2874,6 +2974,7 @@ int main(int argc, char** argv)
 		t_cmm();
 		t_inst();
 		t_misc();
+		t_edit2();
 	}
 	close_prof(hs_srgb);
 	close_prof(hs_mnb);
