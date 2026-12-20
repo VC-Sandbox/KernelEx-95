@@ -36,6 +36,15 @@
  *  Parity round 7 (log s98g, [rows2] and [msw]): DT_RIGHT keeps a space that does not fit, and the space after a
  *  word wider than the rectangle, for the next line; with DT_MODIFYSTRING an end ellipsis does not reach past the
  *  end of the text (it cuts one unit more where "..." would end beyond it, also when that fits exactly).
+ *  Parity round 11 (log s98h/s98r8, [pe7]: DT_PATH_ELLIPSIS with DT_END_ELLIPSIS or DT_WORD_ELLIPSIS and DT_WORDBREAK,
+ *  160 cases; every value equals 98's, every drawing is confirmed by a 95 pixel hash of the same segments or by the
+ *  drawn rows' extents):
+ *  - a word-broken line without a separator gets the path "..." in front only when an end or word ellipsis also
+ *    cuts it: then "..." + the kept source units + "..." (units go until both fit); else the line stays as it is
+ *    (with DT_RIGHT such a line ends at the right edge either way, so its pixels do not tell);
+ *  - with a path and a word ellipsis the last line runs to the end of the text, as with an end ellipsis;
+ *  - DT_MODIFYSTRING writes every line's ellipsis (each "..." and terminator), a word-broken line's break unit
+ *    becomes a terminator too, and the "..." does not reach past the end of a word-broken line.
  *  The file is included by k95_drawtext.c and by the Wine test harness tools/dtexttest.c; it uses no KernelEx
  *  function and stays C and C++.
  */
@@ -394,6 +403,7 @@ typedef struct
 	int path_to;
 	int line_end;       /* the source offset after the line's last unit */
 	int drawn_end;      /* uiLengthDrawn after this line (-1: the units consumed) */
+	int brk;            /* the source offset of the break unit after a word-broken line (-1: none) */
 } dte_mod;
 
 #define DTE_PUT() do { if (j < maxl) { smap[j] = off + i; dest[j++] = str[i]; } i++; } while (0)
@@ -404,15 +414,21 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int off, int* co
 	int width, UINT format, SIZE* retsize, int last_line, dte_mod* mod, int tabwidth, int* prefix_offset, dte_ellip* pe)
 {
 	int i = 0, j = 0, plen = 0, maxl = *len - 1;
-	/* 98 SE: the last line with an end ellipsis runs to the end of the text, line ends drawn as characters */
-	int one_line = (format & DT_SINGLELINE) || (last_line && (format & DT_END_ELLIPSIS));
+	/* 98 SE: the last line with an end ellipsis runs to the end of the text, line ends drawn as characters; with
+	 * DT_WORDBREAK so does the last line with a path and a word ellipsis (k98dtxt [pe7], log s98h) */
+	int one_line = (format & DT_SINGLELINE) || (last_line && ((format & DT_END_ELLIPSIS) ||
+		(format & (DT_WORDBREAK | DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS)) ==
+			(DT_WORDBREAK | DT_PATH_ELLIPSIS | DT_WORD_ELLIPSIS)));
+	/* 98 SE, [pe7]: a word-broken line without a path separator (no DT_MODIFYSTRING) gets the "..." in front only
+	 * together with an end or word ellipsis, which then cuts the line behind it; otherwise it stays as it is */
+	int front_dots = 0, wordbreak = (format & DT_WORDBREAK) != 0;
 	SIZE size;
 	if (one_line)
 		format &= ~DT_WORDBREAK;      /* ... and is not broken at words: the ellipsis cuts it */
 	size.cx = size.cy = 0;
 	*prefix_offset = -1;
 	retsize->cy = 0;
-	mod->end_at = mod->path_from = mod->path_to = mod->drawn_end = -1;
+	mod->end_at = mod->path_from = mod->path_to = mod->drawn_end = mod->brk = -1;
 	while (*count)
 	{
 		int seg_i, seg_count, seg_j, j_in_seg, max_seg_width, num_fit, word_broken, line_fits, ellipsified, wb_end;
@@ -527,7 +543,11 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int off, int* co
 		pe->after = 0;
 		pe->len = 0;
 		ellipsified = 0;
-		if (!line_fits && (format & DT_PATH_ELLIPSIS) &&
+		if (!line_fits && (format & DT_PATH_ELLIPSIS) && !(format & DT_MODIFYSTRING) &&
+				wordbreak && (format & (DT_END_ELLIPSIS | DT_WORD_ELLIPSIS)) &&
+				!dte_has_sep(dest + seg_j, j_in_seg))
+			front_dots = 1;
+		else if (!line_fits && (format & DT_PATH_ELLIPSIS) &&
 				(!(format & DT_MODIFYSTRING) || dte_has_sep(dest + seg_j, j_in_seg)))
 		{
 			/* 98 SE: without a separator the line gets "..." in front, but not with DT_MODIFYSTRING */
@@ -555,23 +575,35 @@ static const WCHAR* dte_next_line(dte_ctx* c, const WCHAR* str, int off, int* co
 				int src_end = word_broken ? wb_end : i;
 				int k = src_end - seg_i, po;
 				/* 98 SE: with DT_MODIFYSTRING the "..." does not reach past the end of the text (System font
-				 * "andxthere" in 64 pixels: "andxthe..." fits exactly but 98 writes and draws "andxth...") */
-				if ((format & DT_MODIFYSTRING) && k > 1 && seg_i + k + 3 > i + *count)
+				 * "andxthere" in 64 pixels: "andxthe..." fits exactly but 98 writes and draws "andxth..."), and
+				 * on a word-broken line not past the line's end ([pe7], log s98h: System "andxthere andxthere
+				 * andxthere" with DT_WORD_ELLIPSIS in 64 pixels, "andxth..." on every line) */
+				int lim = word_broken ? wb_end : i + *count;
+				if ((format & DT_MODIFYSTRING) && k > 1 && seg_i + k + 3 > lim)
 				{
-					k = i + *count - seg_i - 3;
+					k = lim - seg_i - 3;
 					if (k < 1)
 						k = 1;
 				}
+				/* [pe7]: "..." in front of the kept units and "..." after them (the units go until both fit) */
+				int fd = front_dots ? 3 : 0, d;
+				for (d = 0 ; d < fd ; d++)
+				{
+					dest[seg_j + d] = '.';
+					smap[seg_j + d] = off + seg_i;
+				}
 				for (;;)
 				{
-					j_in_seg = dte_prefix_line(str + seg_i, k, off + seg_i, dest + seg_j, smap + seg_j, maxl - seg_j,
-						format, &po);
+					j_in_seg = fd + dte_prefix_line(str + seg_i, k, off + seg_i, dest + seg_j + fd, smap + seg_j + fd,
+						maxl - seg_j - fd, format, &po);
 					if (!dte_extent(c, dest + seg_j, j_in_seg, &size) || k <= 1 || size.cx <= max_seg_width)
 						break;
 					k--;
 				}
-				*prefix_offset = po < 0 ? -1 : seg_j + po;
+				*prefix_offset = po < 0 ? -1 : seg_j + fd + po;
 				mod->end_at = off + seg_i + k;
+				if (word_broken && wb_end < i)
+					mod->brk = off + wb_end;
 				/* uiLengthDrawn: up to the "..." on a single or last line, else the units consumed (98 SE) */
 				mod->drawn_end = ((format & DT_SINGLELINE) || one_line) ? mod->end_at + 3 : -1;
 				pe->before = j_in_seg;
@@ -699,6 +731,12 @@ static int dte_modify(WCHAR* str, const dte_mod* m)
 		k += 3;
 	}
 	str[k++] = 0;
+	/* 98 SE ([pe7], log s98h): a word-broken line with an ellipsis also ends at its break unit */
+	if (m->brk >= k)
+	{
+		str[m->brk] = 0;
+		k = m->brk + 1;
+	}
 	return k;
 }
 
@@ -735,8 +773,9 @@ static int dte_draw(dte_ctx* c, WCHAR* str, int count, WCHAR* line, int* smap, R
 	int len, lh, lmargin = 0, rmargin = 0, x, y, width, wrap;
 	int max_width, last_line, tabwidth = 0, prefix_offset, invert_y = 0, pass;
 	dte_ellip ellip;
-	dte_mod mod, first;
-	int have_mod = 0;
+	dte_mod mod;
+	WCHAR* mout = NULL;     /* DT_MODIFYSTRING: the text with every line's ellipsis (98 SE writes each one) */
+	int nmod = 0;
 	*modified = 0;
 	if (flags & DT_SINGLELINE)
 		flags &= ~DT_WORDBREAK;
@@ -777,7 +816,9 @@ static int dte_draw(dte_ctx* c, WCHAR* str, int count, WCHAR* line, int* smap, R
 	for (pass = 0 ; ; pass++)
 	{
 		max_width = 0;
-		have_mod = 0;
+		nmod = 0;
+		if (mout)
+			memcpy(mout, str, count * sizeof(WCHAR));
 		y = rect->top;
 		p = str;
 		if (!count && !(flags & DT_SINGLELINE))
@@ -797,10 +838,21 @@ static int dte_draw(dte_ctx* c, WCHAR* str, int count, WCHAR* line, int* smap, R
 				&mod, tabwidth, &prefix_offset, &ellip);
 			if (prefix_offset >= len)
 				line[len] = (mod.line_end < count) ? str[mod.line_end] : 0;   /* the unit the underline measures */
-			if ((flags & DT_MODIFYSTRING) && (mod.end_at >= 0 || mod.path_from >= 0) && !have_mod)
+			if ((flags & DT_MODIFYSTRING) && (mod.end_at >= 0 || mod.path_from >= 0))
 			{
-				first = mod;
-				have_mod = 1;
+				int k;
+				if (!mout)
+				{
+					mout = (WCHAR*) HeapAlloc(GetProcessHeap(), 0, (count + 8) * sizeof(WCHAR));
+					if (mout)
+						memcpy(mout, str, count * sizeof(WCHAR));
+				}
+				if (mout)
+				{
+					k = dte_modify(mout, &mod);
+					if (k > nmod)
+						nmod = k;
+				}
 			}
 			if (flags & DT_CENTER)
 				x = dte_half(rect->left + lmargin + rect->right - rmargin - size.cx);
@@ -832,13 +884,21 @@ static int dte_draw(dte_ctx* c, WCHAR* str, int count, WCHAR* line, int* smap, R
 							q++;
 						len_seg = (int) (q - s);
 						if (len_seg != n && !dte_extent(c, s, len_seg, &ss))
+						{
+							if (mout)
+								HeapFree(GetProcessHeap(), 0, mout);
 							return 0;
+						}
 					}
 					else
 						len_seg = n;
 					if (len_seg && !c->draw(c, xseg, y, ((flags & DT_NOCLIP) ? 0 : ETO_CLIPPED) |
 							((flags & DT_RTLREADING) ? ETO_RTLREADING : 0), rect, s, len_seg))
+					{
+						if (mout)
+							HeapFree(GetProcessHeap(), 0, mout);
 						return 0;
+					}
 					if (prefix_offset != -1 && prefix_offset <= len_seg && (prefix_offset < len_seg || len_seg == n))
 						dte_underscore(c, xseg, y + tm.tmAscent + 1, s, prefix_offset,
 							(flags & DT_NOCLIP) ? NULL : rect);
@@ -873,8 +933,15 @@ static int dte_draw(dte_ctx* c, WCHAR* str, int count, WCHAR* line, int* smap, R
 			break;
 		wrap = max_width;
 	}
-	if (have_mod)
-		*modified = dte_modify(str, &first);
+	if (mout)
+	{
+		if (nmod)
+		{
+			memcpy(str, mout, nmod * sizeof(WCHAR));
+			*modified = nmod;
+		}
+		HeapFree(GetProcessHeap(), 0, mout);
+	}
 	if (flags & DT_CALCRECT)
 	{
 		rect->right = rect->left + max_width;
