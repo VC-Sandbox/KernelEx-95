@@ -543,6 +543,17 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	}
 	if (bpp <= 8)
 		return DrawCaption(hwnd, hdc, lprc, uFlags);
+	/* 95's DrawCaption on the target itself, before anything else of ours: what it writes into the icon's last column
+	 * depends on the DrawCaption calls made before it. k98capt [drawa] 002d arow 3-14, column 17: 95's own
+	 * DrawCaption over the 0x77 fill gives alpha 50/40/20 ([drawa] 000d on u95h/u95i, and natively flags 002d =
+	 * 000d: [draw] crc 111a109e on u95b/u95c), as 98 SE does for 002d, but 00 when it came right after our two
+	 * drawings over the 00 and ff fills - over a copy of the target in our own DC (round 7, u95h, written back in
+	 * one BitBlt that kept columns 4-16's alpha cf/df/...) and on the target itself (round 8, u95i) alike. Drawn
+	 * first, the target gets exactly what 95's DrawCaption gives it; the gradient then goes, run by run, only into
+	 * the pixels it painted in the caption colour (found from the two drawings over the 00 and ff fills) and every
+	 * other pixel stays exactly as 95 wrote it. 95's DrawCaption ignores DC_GRADIENT (k98capt, u95c: the same pixels
+	 * with and without it); left out all the same. When anything below fails, the solid caption stays: 95's own */
+	ret = DrawCaption(hwnd, hdc, lprc, uFlags & ~DC_GRADIENT);
 	memset(&bi, 0, sizeof(bi));
 	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
 	bi.bmiHeader.biWidth = w;
@@ -553,7 +564,7 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	grad = (DWORD*) HeapAlloc(GetProcessHeap(), 0, w * sizeof(DWORD));
 	if (mdc && grad)
 	{
-		bt = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, (void**) &pt, NULL, 0);   /* the target's pixels */
+		bt = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, (void**) &pt, NULL, 0);   /* the gradient */
 		bo = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, (void**) &po, NULL, 0);   /* 95's caption over 00 */
 		bc = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, (void**) &pc, NULL, 0);   /* 95's caption over ff */
 	}
@@ -564,11 +575,11 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 		if (bo) DeleteObject(bo);
 		if (bc) DeleteObject(bc);
 		if (mdc) DeleteDC(mdc);
-		return DrawCaption(hwnd, hdc, lprc, uFlags);
+		return ret;
 	}
 	n = w * h;
 	SetRect(&r, 0, 0, w, h);
-	/* the target's pixels first: when they cannot be read, 95's DrawCaption on the target itself */
+	/* the target's pixels must be readable (checked as before: not a printer or other device without them) */
 	o1 = (HBITMAP) SelectObject(mdc, bt);
 	if (!BitBlt(mdc, 0, 0, w, h, hdc, lprc->left, lprc->top, SRCCOPY))
 	{
@@ -578,10 +589,8 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 		DeleteObject(bo);
 		DeleteObject(bc);
 		DeleteDC(mdc);
-		return DrawCaption(hwnd, hdc, lprc, uFlags);
+		return ret;
 	}
-	/* 95's DrawCaption ignores DC_GRADIENT (k98capt, u95c: the same pixels with and without it); left out all the
-	 * same */
 	SelectObject(mdc, bo);
 	memset(po, 0x00, n * 4);
 	GdiFlush();
@@ -590,13 +599,7 @@ K95API("USER32", BOOL, DrawCaption, 16, (HWND hwnd, HDC hdc, LPCRECT lprc, UINT 
 	memset(pc, 0xFF, n * 4);
 	GdiFlush();
 	DrawCaption(hwnd, mdc, &r, uFlags & ~DC_GRADIENT);
-	/* 95's DrawCaption on the target itself, then the gradient only into the pixels it painted in the caption
-	 * colour: every other pixel stays exactly as 95 wrote it. A third DrawCaption over a copy of the target (round 7)
-	 * did not keep it: the icon's last column takes an alpha byte that depends on the old pixel (k98capt [drawa]
-	 * 002d: 50/40/20 over the 0x77 fill on 98, and in 95's own DrawCaption = [drawa] 000d on u95h), but came out 00
-	 * from the copy (u95f/u95h [drawa] 002d arow 3-14, column 17). 98 SE's 002d alpha rows equal its 000d rows. */
 	GdiFlush();
-	ret = DrawCaption(hwnd, hdc, lprc, uFlags & ~DC_GRADIENT);
 	/* 98 SE: the icon area is the rectangle's height wide (with or without DC_ICON), none with DC_SMALLCAP; the
 	 * gradient runs to the right edge */
 	xs = (uFlags & DC_SMALLCAP) ? 0 : h;
