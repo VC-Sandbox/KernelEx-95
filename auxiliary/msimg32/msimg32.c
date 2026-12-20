@@ -115,6 +115,11 @@ typedef struct
 /* RGB of pixel x of a row of d's format (8-bit: through d's colour table) */
 static DWORD k95dib_rowrgb(const k95dib* d, const BYTE* row, int x)
 {
+	if ( d->bpp == 16 )
+	{
+		unsigned v = row[x * 2] | (row[x * 2 + 1] << 8);
+		return RGB((v >> 10 & 31) << 3, (v >> 5 & 31) << 3, (v & 31) << 3);
+	}
 	if ( d->bpp <= 8 )
 	{
 		int i = d->bpp == 1 ? (row[x >> 3] >> (7 - (x & 7))) & 1 : row[x];
@@ -195,8 +200,11 @@ static BOOL k95dib_order(HDC dc, k95dib* d)
 	return ok;
 }
 
-/* mono: a 1-bit DIB section is taken as well (a TransparentBlt source only: k95dib_get reads it, nothing writes it) */
-static BOOL k95dib_open_any(HDC dc, k95dib* d, BOOL mono)
+/* mono: a 1-bit DIB section is taken as well (a TransparentBlt source only: k95dib_get reads it, nothing writes it);
+ * K95DIB_16: a BI_RGB 16-bit (5-5-5) one as well (GradientFill only: k95dib_put_dither writes it, nothing reads it) */
+#define K95DIB_MONO 1
+#define K95DIB_16 2
+static BOOL k95dib_open_any(HDC dc, k95dib* d, int mono)
 {
 	HGDIOBJ h;
 	DIBSECTION ds;
@@ -209,7 +217,8 @@ static BOOL k95dib_open_any(HDC dc, k95dib* d, BOOL mono)
 	ZeroMemory(&ds, sizeof(ds));
 	if ( GetObject(h, sizeof(ds), &ds) != (int) sizeof(ds) || !ds.dsBm.bmBits || ds.dsBmih.biCompression != BI_RGB
 		|| (ds.dsBmih.biBitCount != 8 && ds.dsBmih.biBitCount != 24 && ds.dsBmih.biBitCount != 32
-			&& !(mono && ds.dsBmih.biBitCount == 1))
+			&& !((mono & K95DIB_MONO) && ds.dsBmih.biBitCount == 1)
+			&& !((mono & K95DIB_16) && ds.dsBmih.biBitCount == 16))
 		|| ds.dsBm.bmWidth <= 0 || ds.dsBm.bmHeight <= 0 )
 		return FALSE;
 	d->bits = (BYTE*) ds.dsBm.bmBits;
@@ -333,6 +342,60 @@ static void k95dib_put(const k95dib* d, int x, int y, const BYTE* rgba, short* c
 		p[3] = rgba[3];
 }
 
+/* win95 port (round 8): a GradientFill pixel as 98 SE's MSIMG32 writes it. 16- and 8-bit DIB sections get an
+ * ordered dither to the 6x6x6 cube (levels 0, 51, ..., 255 of each channel): level = (c + t) / 51, c the 8-bit
+ * channel, t = M * 51 / 256 with M = 16 * D[y & 3][x & 3] + D[(y >> 2) & 3][(x >> 2) & 3] (bitmap coordinates)
+ * and D the 4x4 Bayer matrix with its lowest bit flipped. Derived from verify/k98img.c [r7pix] "dith y0".."dith y15"
+ * on 98 SE (s98h: one threshold per pixel, the same for R, G and B and for every level, 240 of the 256 pixels
+ * measured - row 7's child died on 98 - all of them reproduced, the matrix leaves no freedom); "dith low ff": the
+ * low 8 bits of the colour do not count. Checked against [r6pix] "RECT_H row 10 raw" (x 4..59: tied to the bitmap,
+ * not the rectangle; the period 16 holds there), "gtri rows" (every row's ends) and [r7pix] "tri alpha", 16 and 8
+ * bits. 16 bits: the cube level as 5 bits (0, 6, 12, 19, 25, 31). 8 bits: the colour table entry k95dib_index picks
+ * for the cube colour (its 5-bit cut sends level 2 of a grey, 102, to the probe's grey 104 - 98's "dith" lines on
+ * 8 bits show such a non-cube entry at every pixel; with the cube colour as is they would not); cc: 216 entries,
+ * entry + 1, 0 = not yet. 24 and 32 bits: as k95dib_put (98: no dither there, [r7pix] 32/24 equal). */
+static const BYTE k95_dith4[4][4] = { { 1, 9, 3, 11 }, { 13, 5, 15, 7 }, { 2, 10, 0, 8 }, { 14, 6, 12, 4 } };
+
+static void k95dib_put_dither(const k95dib* d, int x, int y, const BYTE* rgba, short* cc)
+{
+	static const BYTE l5[6] = { 0, 6, 12, 19, 25, 31 };
+	int t, ch, l[3];
+	BYTE* p;
+	if ( d->bpp != 16 && d->bpp != 8 )
+	{
+		k95dib_put(d, x, y, rgba, NULL);
+		return;
+	}
+	t = (16 * k95_dith4[y & 3][x & 3] + k95_dith4[(y >> 2) & 3][(x >> 2) & 3]) * 51 / 256;
+	for (ch = 0 ; ch < 3 ; ch++)
+	{
+		l[ch] = (rgba[ch] + t) / 51;
+		if ( l[ch] > 5 )
+			l[ch] = 5;
+	}
+	p = k95dib_px(d, x, y);
+	if ( d->bpp == 16 )
+	{
+		unsigned v = (unsigned) l5[l[0]] << 10 | (unsigned) l5[l[1]] << 5 | l5[l[2]];
+		p[0] = (BYTE) v;
+		p[1] = (BYTE) (v >> 8);
+	}
+	else
+	{
+		int k = l[0] + 6 * l[1] + 36 * l[2];
+		if ( !cc || !cc[k] )
+		{
+			BYTE c[3];
+			c[0] = (BYTE) (l[0] * 51); c[1] = (BYTE) (l[1] * 51); c[2] = (BYTE) (l[2] * 51);
+			*p = k95dib_index(d, c, NULL, TRUE);
+			if ( cc )
+				cc[k] = (short) (*p + 1);
+		}
+		else
+			*p = (BYTE) (cc[k] - 1);
+	}
+}
+
 /* a rectangle in logical units of dc to device units; FALSE when it turns into an empty or mirrored one */
 static BOOL k95_rect_to_dev(HDC dc, int x, int y, int w, int h, RECT* r)
 {
@@ -426,7 +489,7 @@ static BOOL k95_transparent_dib(HDC hdcDest, int xd, int yd, int wd, int hd, HDC
 		return FALSE;
 	if ( !k95dib_open(hdcDest, &d) )
 		return FALSE;
-	if ( !k95dib_open_any(hdcSrc, &s, TRUE) )
+	if ( !k95dib_open_any(hdcSrc, &s, K95DIB_MONO) )
 	{
 		k95dib_close(&d);
 		return FALSE;
@@ -719,8 +782,8 @@ static BYTE k95_grad_step(COLOR16 c1, COLOR16 c2, int i, int n)
 /* win95 port (round 6): one GRADIENT_RECT as 98 SE draws it: the two vertices go to device units first (98's
  * MM_ANISOTROPIC x2 checksums: LPtoDP's rounding), the rectangle spans [min, max) on both axes, colours run from the
  * vertex with the smaller x (RECT_H) or y (RECT_V). In a 24- or 32-bit DIB section the pixels are written on the
- * bits, in a 32-bit one the alpha byte too (98: "RECT_V with alpha"); elsewhere through GDI as before (16- and 8-bit
- * targets: 98 gives other bits there - "low colour bits 0x80" changes them - not measured pixel by pixel yet). */
+ * bits, in a 32-bit one the alpha byte too (98: "RECT_V with alpha"); round 8: in a BI_RGB 16-bit or an 8-bit one
+ * dithered as 98 does (k95dib_put_dither); elsewhere through GDI as before. */
 static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL vertical)
 {
 	POINT pt[2];
@@ -728,6 +791,7 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 	int lo, hi, from, to, n, k, kfirst, klast;
 	k95dib d;
 	BOOL bits, saved = FALSE;
+	short* cc;
 	DWORD err = GetLastError();     /* the helper calls leave the last error as 98 leaves it */
 	DWORD type = GetObjectType(hdc);
 	/* a metafile DC (98 not measured there) is drawn in logical units as 4.5.2 did: no LPtoDP, no mapping change
@@ -760,7 +824,9 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 		SetLastError(err);
 		return;
 	}
-	bits = k95dib_open(hdc, &d) && d.bpp >= 24;
+	bits = k95dib_open_any(hdc, &d, K95DIB_16) && d.bpp >= 8;
+	/* the 8-bit colour table entries of the 216 cube colours (NULL: looked up every time) */
+	cc = bits && d.bpp == 8 ? (short*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 216 * sizeof(short)) : NULL;
 	if ( bits )
 		GdiFlush();
 	else
@@ -825,7 +891,7 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 			{
 				int x = vertical ? m : from + k, y = vertical ? from + k : m;
 				if ( x >= 0 && x < d.w && y >= 0 && y < d.h && k95dib_visible(&d, x, y) )
-					k95dib_put(&d, x, y, c, NULL);
+					k95dib_put_dither(&d, x, y, c, cc);
 			}
 		}
 		else
@@ -839,6 +905,8 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
 			DeleteObject(SelectObject(hdc, old));
 		}
 	}
+	if ( cc )
+		HeapFree(GetProcessHeap(), 0, cc);
 	k95dib_close(&d);
 	if ( saved )
 		RestoreDC(hdc, -1);
@@ -854,6 +922,7 @@ static void k95_grad_rect(HDC hdc, const TRIVERTEX* a, const TRIVERTEX* b, BOOL 
  * three 16-bit vertex colours at (x, y), rounded to the nearest, top 8 bits. The alpha byte of a 32-bit pixel is
  * mixed the same way (98's triangles with an alpha are not measured; its rectangles write the alpha byte). Only an
  * MM_TEXT-like DC (device units = logical units at the vertices) and vertices within +-2^20 (exact 64-bit sums);
+ * round 8: 16- and 8-bit DIB sections too, dithered (k95dib_put_dither; 98's "gtri rows" and "tri alpha" there);
  * FALSE = not drawn here (the caller draws it as before). The caller has rejected a degenerate triangle. */
 static BOOL k95_grad_tri(HDC hdc, const TRIVERTEX* t0, const TRIVERTEX* t1, const TRIVERTEX* t2)
 {
@@ -863,6 +932,7 @@ static BOOL k95_grad_tri(HDC hdc, const TRIVERTEX* t0, const TRIVERTEX* t1, cons
 	LONGLONG den;
 	LONG ymin, ymax, y;
 	int k;
+	short* cc;
 	DWORD err = GetLastError();     /* the helper calls leave the last error as 98 leaves it */
 	v[0] = t0; v[1] = t1; v[2] = t2;
 	for (k = 0 ; k < 3 ; k++)
@@ -882,7 +952,7 @@ static BOOL k95_grad_tri(HDC hdc, const TRIVERTEX* t0, const TRIVERTEX* t1, cons
 			SetLastError(err);
 			return FALSE;
 		}
-	if ( !k95dib_open(hdc, &d) || d.bpp < 24 )
+	if ( !k95dib_open_any(hdc, &d, K95DIB_16) || d.bpp < 8 )
 	{
 		k95dib_close(&d);
 		SetLastError(err);
@@ -897,6 +967,7 @@ static BOOL k95_grad_tri(HDC hdc, const TRIVERTEX* t0, const TRIVERTEX* t1, cons
 		return FALSE;
 	}
 	GdiFlush();
+	cc = d.bpp == 8 ? (short*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 216 * sizeof(short)) : NULL;
 	ymin = min(min(v[0]->y, v[1]->y), v[2]->y);
 	ymax = max(max(v[0]->y, v[1]->y), v[2]->y);
 	for (y = max(ymin, 0) ; y < ymax && y < d.h ; y++)
@@ -958,9 +1029,11 @@ static BOOL k95_grad_tri(HDC hdc, const TRIVERTEX* t0, const TRIVERTEX* t1, cons
 					val = 0xffff;
 				c[ch] = (BYTE) (val >> 8);
 			}
-			k95dib_put(&d, x, y, c, NULL);
+			k95dib_put_dither(&d, x, y, c, cc);
 		}
 	}
+	if ( cc )
+		HeapFree(GetProcessHeap(), 0, cc);
 	k95dib_close(&d);
 	SetLastError(err);
 	return TRUE;

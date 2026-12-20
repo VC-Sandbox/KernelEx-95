@@ -568,6 +568,22 @@ static HBRUSH full_packed_brush(BITMAPINFO* pk, int w, int h)
 	return b;
 }
 
+/* the header fields 98 SE writes into the WMF dibpattern record (style 5) of a full-size DIB section brush (k98brush
+ * [wmfhdr], s98h: biSizeImage the size of the bits - 16384 for 64x64/32, 12288 for 64x64/24, 4096 for 64x64/8,
+ * 64516 for 127x127/32 - and biClrUsed 256 for the 8-bit one, where KernelEx-95's packed copy had 0 and 0; the
+ * probe's DIB sections were made with both 0). 95 writes the record from the real brush's packed DIB as it is, so the
+ * copy carries them; the colour table keeps its 1 << bpp entries (0 meant the same). Packed DIB and DDB brushes keep
+ * what they have (98: 0 there too, [wmfhdr] packed8, packed32 64, ddb64, ddb8x8) */
+static void dibsec_record_header(BITMAPINFO* pk)
+{
+	if (!pk)
+		return;
+	pk->bmiHeader.biSizeImage = (DWORD) dib_stride(pk->bmiHeader.biWidth, pk->bmiHeader.biBitCount)
+			* (DWORD) (pk->bmiHeader.biHeight < 0 ? -pk->bmiHeader.biHeight : pk->bmiHeader.biHeight);
+	if (pk->bmiHeader.biBitCount <= 8)
+		pk->bmiHeader.biClrUsed = 1u << pk->bmiHeader.biBitCount;
+}
+
 static HBRUSH real_create(int api, UINT style, ULONG_PTR hatch, UINT usage)
 {
 	switch (api)
@@ -696,6 +712,7 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 	{
 		/* a 32-bit DIB section: the whole pattern, where 95 makes that brush (full_packed_brush) */
 		BITMAPINFO* pk = packed_from_sheet(r.sheet, r.sw, r.sh, r.w, r.ht);
+		dibsec_record_header(pk);
 		if ((h = full_packed_brush(pk, r.w, r.ht)) != NULL)
 		{
 			r.cropmem = pk;
@@ -709,6 +726,7 @@ static HBRUSH pb_from_bitmap(int api, HBITMAP bm, DWORD* err)
 		 * so the real brush is a full-size packed copy at that depth where 95 makes it. 1-, 4- and 16-bit ones are
 		 * not measured: the 8x8 corner below */
 		BITMAPINFO* pk = packed_from_dibsec(bm, r.w, r.ht, ds.dsBmih.biBitCount);
+		dibsec_record_header(pk);
 		if ((h = full_packed_brush(pk, r.w, r.ht)) != NULL)
 		{
 			r.cropmem = pk;

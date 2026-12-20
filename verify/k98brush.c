@@ -35,6 +35,8 @@
  *  controls of other styles, inside a child window, in a dialog, after SetWindowText) and, only with a printer name
  *  as second argument, [printer] (one page per brush printed
  *  into K98PRN.PRN beside the log: size and checksum; needs the same driver on both systems).
+ *  Last, after every older line: [getobj], [wmfhdr] (round 7, the WMF dibpattern record's header fields) and
+ *  [wmfbits] (round 8, that record's bits area: pixel part and the 24 bytes after it).
  *  FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
  *  Usage: k98brush [log [printer]]       (default C:\K98BRUSH.LOG; [printer] only with a printer name)
@@ -2133,6 +2135,90 @@ static void sec_wmfhdr(void)
 	}
 }
 
+/* [wmfbits] (added in round 8) where the "bits" of [wmfhdr] differ: the record's bits area (after the header and
+ * the colour table) is 24 bytes longer than the pixels for the style-5 (dibpattern) records on both systems (16408 =
+ * 16384 + 24 for 64x64/32), and the probe's pattern alone matches neither sum - so per brush: the bits length, the
+ * pixel bytes expected (stride x height), the sum of the first "pixel bytes" of the area and of the rest, and the
+ * first and last 24 bytes of the area in hex. Only bytes inside the record are read. */
+static void sec_wmfbits(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 32, 64, 64, "dibsec32 64" }, { K_DIBSEC, 24, 64, 64, "dibsec24 64" },
+		{ K_DIBSEC, 8, 64, 64, "dibsec8 64" }, { K_DDB, 32, 64, 64, "ddb64" }, { K_DDB, 32, 8, 8, "ddb8x8" },
+		{ K_PACKED, 8, 128, 96, "packed8" }, { K_PACKED, 32, 64, 64, "packed32 64" }, { K_MONO, 1, 16, 16, "mono16" } };
+	unsigned k;
+	LOG("[wmfbits] WMF dibpattern record bits area of a FillRect (added in round 8)\n");
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+	{
+		pbrush b;
+		HDC m;
+		HMETAFILE hw;
+		RECT rc = { 0, 0, 40, 30 };
+		UINT n, off;
+		BYTE* p;
+		int found = 0;
+		make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+		if (!b.br || (m = CreateMetaFileA(NULL)) == NULL)
+		{
+			LOG("  %-13s no brush or metafile\n", br[k].name);
+			free_brush(&b);
+			continue;
+		}
+		FillRect(m, &rc, b.br);
+		hw = CloseMetaFile(m);
+		n = hw ? GetMetaFileBitsEx(hw, 0, NULL) : 0;
+		p = n ? (BYTE*) malloc(n) : NULL;
+		if (p && GetMetaFileBitsEx(hw, n, p))
+			for (off = ((METAHEADER*) p)->mtHeaderSize * 2 ; off + 6 <= n ; )
+			{
+				DWORD sz = *(DWORD*) (p + off) * 2;
+				WORD fn = *(WORD*) (p + off + 4);
+				if (sz < 6 || off + sz > n || fn == 0)
+					break;
+				if (fn == 0x0142 && sz >= 10 + sizeof(BITMAPINFOHEADER))
+				{
+					const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) (p + off + 10);
+					DWORD ncol = bh->biBitCount <= 8 ? (bh->biClrUsed ? bh->biClrUsed : 1u << bh->biBitCount) : 0;
+					DWORD hdr = bh->biSize + ncol * (*(WORD*) (p + off + 8) == DIB_PAL_COLORS ? 2 : 4);
+					DWORD len, pixb, i;
+					const BYTE* a;
+					char line[256];
+					if (bh->biCompression == BI_BITFIELDS)
+						hdr += 12;
+					if (bh->biSize > sz - 10 || ncol > 256 || hdr > sz - 10 || bh->biWidth <= 0 || bh->biWidth > 4096
+							|| bh->biHeight == 0 || bh->biHeight > 4096 || bh->biHeight < -4096 || bh->biBitCount > 32)
+					{
+						LOG("  %-13s header does not fit the record\n", br[k].name);
+						found = 1;
+						break;
+					}
+					a = p + off + 10 + hdr;
+					len = sz - 10 - hdr;
+					pixb = (DWORD) stride(bh->biWidth, bh->biBitCount)
+						* (DWORD) (bh->biHeight < 0 ? -bh->biHeight : bh->biHeight);
+					line[0] = 0;
+					for (i = 0 ; i < 24 && i < len ; i++)
+						sprintf(line + strlen(line), "%02x", a[i]);
+					strcat(line, " last");
+					for (i = len > 24 ? len - 24 : 0 ; i < len ; i++)
+						sprintf(line + strlen(line), " %02x" + (i != (len > 24 ? len - 24 : 0) ? 0 : 1), a[i]);
+					LOG("  %-13s bits %lu pixels %lu sum %08lx rest %lu sum %08lx first %s\n", br[k].name, len, pixb,
+						bytes_sum(a, pixb <= len ? pixb : len), pixb <= len ? len - pixb : 0,
+						pixb <= len ? bytes_sum(a + pixb, len - pixb) : 0, line);
+					found = 1;
+					break;
+				}
+				off += sz;
+			}
+		if (!found)
+			LOG("  %-13s no dibpattern record (metafile %u bytes)\n", br[k].name, n);
+		free(p);
+		if (hw)
+			DeleteMetaFile(hw);
+		free_brush(&b);
+	}
+}
+
 /* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
  * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
  * the file's size and checksum. Equal files need the same driver on both systems. */
@@ -2243,6 +2329,7 @@ int main(int argc, char** argv)
 	if (argc >= 3)
 		sec_printer(argv[2]);
 	sec_wmfhdr();   /* added in round 7: after every older line */
+	sec_wmfbits();  /* added in round 8: after every older line */
 	LOG("done\n");
 	fclose(g);
 	return 0;
