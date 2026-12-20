@@ -898,6 +898,25 @@ both). Native 95 answers 0 too; that is the machine's registry, not a function, 
 (0002 ... 001F): round 12's code-page fallback made IsValidLocale(LCID_INSTALLED) 1 for them on 95 (u95n: 16 "valid
 00xx sup 0 inst 1" lines), because 95's GetLocaleInfoA answers a neutral LCID with the language's default locale;
 98 SE and native 95 refuse them in every k98loc log, so the fallback now skips sublanguage 0 and language 0.
+**Parity round 14 (same-order final run s98z / u95z).** Both systems ran every probe in one order after a fresh boot,
+the k98loc heap rows first. Their scan fills the shared NLS heap of both systems, so every later NLS probe of that
+boot ran on a full heap: k98cpt on 98 SE fails IsValidCodePage with error 8 (and every other function with 87) for
+the 14 code pages nothing had loaded yet (737 775 850 852 855 857 866 869 1257 20866 28591 28592 28595 28597, plus
+the 775 and 28597 cases of the edge section) - 57938 lines; 437, 1250-1254 (loaded before: OEM, ANSI and the ANSI
+code pages of the locales the scan made installed) are identical, and native 95 (k98cpt_off) fails the same 14.
+Against 98 SE with room (s98r10, the old order) 95 with KernelEx is identical but for the version line. KernelEx
+keeps answering from its own tables there: a heap that ran out is a resource failure, not 98's function (as for the
+locales, round 12), and 95's heap is half of 98's, so failing with 95 would lose code pages long before 98 SE does.
+IsValidCodePage now calls 95's own function first for every code page (its answer and error dropped for the ones
+KernelEx answers), so a KernelEx program makes the same code page nodes in that heap as natively (as nls_touch
+does for locales). In k98loc (main and range rows) every line that differs, beside the W lines stock 98 lacks and
+the registry / NLS file lines (machine data), is heap state: locale blocks whose locale had no node on 98 SE (040C
+080C 0810 0C0C 100C 140C 0410 040D 040E 500A: no answers) or on 95 (the Latin American Spanish xx0A, 2409, 2809,
+2C09: only `k95loctab.h`'s values, or not valid at all), 180C and 081A (no node and no registry name on 98 SE), and
+LCID_INSTALLED from each machine's registry names (0418 041A-041C 0422-0427, as 'heap after-all 0418' in round 13).
+None of these lines can be compared after the heap rows, so the parity test script now runs the
+heap rows only on request, as the first program of a boot of their own, and the main run keeps the order in which
+k98cpt matched (k98cpt with room, then k98loc filling the heap the same way on both systems).
 The W format
 functions and EnumSystemLocalesW are served by MSLU from 95's data. The k98loc log of 95 with KernelEx has 12706 lines
 against 98's 6839 because KernelEx's GetLocaleInfoW answers on 95 (5924 W lines, one per A line), while stock 98 SE

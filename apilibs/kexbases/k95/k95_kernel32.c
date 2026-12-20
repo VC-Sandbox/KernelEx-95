@@ -1040,11 +1040,19 @@ static BOOL k95_cp_ours(UINT cp)
 
 K95API("KERNEL32", BOOL, IsValidCodePage, 4, (UINT CodePage))
 {
-	if (k95utf_supported(CodePage))
+	/* 95's own function runs first, also for the code pages KernelEx answers itself (parity round 14): it makes the
+	 * code page's node in the system-wide NLS heap (16 KB, never freed until the next boot) as the same call made by
+	 * a native program does - measured: native 95 fails it with error 8 once that heap is full (k98cpt_off after the
+	 * k98loc heap rows, u95z) - so a KernelEx program leaves the room native programs see later in the boot as it
+	 * would natively (the same rule as nls_touch in k95_locale.c). Its answer and last error are dropped for these. */
+	DWORD le = GetLastError();
+	BOOL r = IsValidCodePage(CodePage);
+	if (k95utf_supported(CodePage) || k95_cp_ours(CodePage))
+	{
+		SetLastError(le);
 		return TRUE;
-	if (k95_cp_ours(CodePage))
-		return TRUE;
-	if (IsValidCodePage(CodePage))
+	}
+	if (r)
 		return TRUE;
 	/* 98 fails every unknown code page with 123; 95 says 3 for a known one whose NLS file is not installed (932,
 	 * 949 - measured) */
