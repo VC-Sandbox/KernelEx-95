@@ -2743,6 +2743,15 @@ static void t_misc(void)
 	a[0] = sizeof(buf);
 	CALL(r, pEnumerateMonitors((DWORD) buf, (DWORD) &a[0], (DWORD) &a[1]));
 	P("EnumerateMonitors(buffer, &size, &count) -> %s size %lu count %lu data %s", R(r), a[0], a[1], hex(buf, 32));
+	if (r && a[0] <= sizeof(buf))         /* round 10: the whole list (98 SE and 95 differ in size) */
+	{
+		DWORD i;
+		char t[700];
+		for (i = 0 ; i < a[0] && i < sizeof(t) - 1 ; i++)
+			t[i] = buf[i] ? buf[i] : '|';
+		t[i] = 0;
+		P("  EnumerateMonitors list: %s", t);
+	}
 	CALL(r, pInternalGetDeviceConfig(0, 0, 0, 0, 0));
 	P("InternalGetDeviceConfig(0, 0, 0, 0, 0) -> %s", R(r));
 	CALL(r, pInternalSetDeviceConfig(0, 0, 0, 0, 0));
