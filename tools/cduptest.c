@@ -23,8 +23,8 @@
  *  PStoreCreateInstance; Wine's is a stub). Set HKCU\Software\Wine "Version" to win95 so that the providers take
  *  their Windows 95 code paths (with NT reported they use HKU\<SID>; the [import] and [genprop] lines are the same
  *  either way). A CryptDeriveKey that 95's providers refuse faults inside them under Wine (a read at the ALG_ID +
- *  0x10: 3DES in the base provider, any key after CryptSetHashParam(HP_HASHVAL)); Wine's own RSAENH overflows its
- *  stack at [import] "RC4 exported as SIMPLEBLOB with an RC4 key".
+ *  0x10: 3DES in the base provider; after CryptSetHashParam(HP_HASHVAL) RSAENH answers error 6); Wine's own
+ *  RSAENH overflows its stack at [import] "RC4 exported as SIMPLEBLOB with an RC4 key".
  */
 #include <windows.h>
 

@@ -724,7 +724,7 @@ static void keyin(const char* name, const char* tag)
 	HCRYPTKEY k, e, x;
 	BYTE b[400], seed[8] = "seed123";
 	DWORD n, i;
-	BOOL r;
+	BOOL r, des3;
 	struct { BLOBHEADER h; DWORD n; BYTE k[24]; } pt;
 	if (!CryptAcquireContextA(&p, NULL, name, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
 	{
@@ -789,6 +789,18 @@ static void keyin(const char* name, const char* tag)
 					fprintf(g, "%s [import] RC4 exported as %s with an RC4 key -> %d error %08lx\n", tag,
 						i ? "type 11" : "SIMPLEBLOB", r, r ? 0 : GetLastError());
 				}
+				/* a blob of KernelEx's own under that session key (the export above cannot make one) */
+				for (i = 0 ; i < 2 ; i++)
+				{
+					memset(b, 0, 52);
+					b[0] = (BYTE) (i ? 11 : SIMPLEBLOB); b[1] = 2;
+					*(ALG_ID*) (b + 4) = CALG_3DES;
+					*(ALG_ID*) (b + 8) = CALG_RC4;
+					for (n = 0 ; n < 24 ; n++)
+						b[12 + n] = (BYTE) (0x10 + 7 * n);
+					kin_one(p, tag, i ? "type 11 3DES under an RC4 key" : "SIMPLEBLOB 3DES under an RC4 key", b,
+						i ? 52 : 36, e, CRYPT_EXPORTABLE, TRUE, NULL);
+				}
 				CryptDestroyKey(e);
 			}
 			CryptDestroyHash(h);
@@ -801,6 +813,7 @@ static void keyin(const char* name, const char* tag)
 	 * Only where the provider makes 3DES keys: under Wine a CryptDeriveKey that 95's providers refuse faults inside
 	 * them (a read at the ALG_ID + 0x10) */
 	r = CryptGenKey(p, CALG_3DES, 0, &k);
+	des3 = r;
 	if (r)
 		CryptDestroyKey(k);
 	else
@@ -815,6 +828,40 @@ static void keyin(const char* name, const char* tag)
 		{
 			kin_enc(k, tag, "3DES derived from SHA-1");
 			CryptDestroyKey(k);
+		}
+		CryptDestroyHash(h);
+	}
+	/* a hash value set by CryptSetHashParam(HP_HASHVAL), the only way to give CryptDeriveKey more than 160 bits
+	 * (CALG_SSL3_SHAMD5: 36 bytes). The value is K (above) and on: 10 17 1e .. Computed offline, a key from the first
+	 * 24 bytes gives ecb ba94a501ec8ac5a7862574d6ae661670, the documented extension of the 20-byte SHA-1 value
+	 * e76485e4adc8949b7027811897c631e9, of the 36-byte value a72dc449af02401e81da1a213212db98. Under Wine 95's
+	 * RSAENH 5.0.1877.8 refuses both (error 6). The log is flushed first in case a provider faults here */
+	for (i = 0 ; des3 && i < 2 ; i++)
+	{
+		const char* what = i ? "3DES derived from SSL3_SHAMD5 HP_HASHVAL" : "3DES derived from SHA-1 HP_HASHVAL";
+		DWORD j;
+		for (j = 0 ; j < 36 ; j++)
+			b[j] = (BYTE) (0x10 + 7 * j);
+		fflush(g);
+		if (!CryptCreateHash(p, i ? CALG_SSL3_SHAMD5 : CALG_SHA1, 0, 0, &h))
+		{
+			fprintf(g, "%s [import] %s: CryptCreateHash failed %08lx\n", tag, what, GetLastError());
+			continue;
+		}
+		SetLastError(0x12345678);
+		r = CryptSetHashParam(h, HP_HASHVAL, b, 0);
+		fprintf(g, "%s [import] %s: CryptSetHashParam -> %d error %08lx\n", tag, what, r, r ? 0 : GetLastError());
+		fflush(g);
+		if (r)
+		{
+			SetLastError(0x12345678);
+			r = CryptDeriveKey(p, CALG_3DES, h, CRYPT_EXPORTABLE, &k);
+			fprintf(g, "%s [import] %s -> %d error %08lx\n", tag, what, r, r ? 0 : GetLastError());
+			if (r)
+			{
+				kin_enc(k, tag, what);
+				CryptDestroyKey(k);
+			}
 		}
 		CryptDestroyHash(h);
 	}
