@@ -2736,6 +2736,81 @@ static void sec_printer(const char* printer)
 	}
 }
 
+/* (added in round 12) [mfrec]: the [mfplay] EMF (FillRect, SetBrushOrgEx(5, 3), PatBlt PATINVERT) of a 64x64 32-bit DIB
+ * section brush, record by record: the types (decimal) as CloseEnhMetaFile wrote them and, for EMR_SETBRUSHORGEX (13),
+ * its origin. On 95 with the round-11 build the [mfplay] EMF sums stayed those of brush origin 0,0, as if the playback
+ * never saw an EMR_SETBRUSHORGEX record - does 95's GDI write one? Then the same EMF through EnumEnhMetaFile: the
+ * DC's brush origin (GetBrushOrgEx) after each record is played. */
+static int CALLBACK mfrec_cb(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, int n, LPARAM lp)
+{
+	char* line = (char*) lp;
+	POINT o = { -1, -1 };
+	PlayEnhMetaFileRecord(dc, ht, r, n);
+	GetBrushOrgEx(dc, &o);
+	if (strlen(line) < 900)
+		sprintf(line + strlen(line), " %lu@%ld,%ld", r->iType, o.x, o.y);
+	return 1;
+}
+
+static void sec_round12(void)
+{
+	pbrush b;
+	HDC scr = GetDC(NULL), m;
+	HENHMETAFILE he;
+	RECT r = { 0, 0, TW, TH }, fr, off = { 37, 23, TW + 37, TH + 23 };
+	target t;
+	char line[1024];
+	LOG("[mfrec] the [mfplay] EMF record by record (added in round 12)\n");
+	fr.left = fr.top = 0;
+	fr.right = MulDiv(TW, GetDeviceCaps(scr, HORZSIZE) * 100, GetDeviceCaps(scr, HORZRES));
+	fr.bottom = MulDiv(TH, GetDeviceCaps(scr, VERTSIZE) * 100, GetDeviceCaps(scr, VERTRES));
+	make_brush(&b, K_DIBSEC, 64, 64, 32);
+	if (!b.br || (m = CreateEnhMetaFileA(scr, NULL, &fr, NULL)) == NULL)
+	{
+		LOG("  no brush or metafile\n");
+		free_brush(&b);
+		ReleaseDC(NULL, scr);
+		return;
+	}
+	FillRect(m, &r, b.br);
+	SelectObject(m, b.br);
+	SetBrushOrgEx(m, 5, 3, NULL);
+	PatBlt(m, 100, 50, 300, 200, PATINVERT);
+	SelectObject(m, GetStockObject(WHITE_BRUSH));
+	he = CloseEnhMetaFile(m);
+	if (he)
+	{
+		UINT n = GetEnhMetaFileBits(he, 0, NULL), o;
+		BYTE* p = n ? (BYTE*) malloc(n) : NULL;
+		line[0] = 0;
+		if (p && GetEnhMetaFileBits(he, n, p) == n)
+			for (o = 0 ; o + 8 <= n ; )
+			{
+				const ENHMETARECORD* e = (const ENHMETARECORD*) (p + o);
+				if (e->nSize < 8 || o + e->nSize > n || strlen(line) > 900)
+					break;
+				sprintf(line + strlen(line), " %lu", e->iType);
+				if (e->iType == EMR_SETBRUSHORGEX && e->nSize >= sizeof(EMRSETBRUSHORGEX))
+					sprintf(line + strlen(line), "(%ld,%ld)", ((const EMRSETBRUSHORGEX*) e)->ptlOrigin.x,
+						((const EMRSETBRUSHORGEX*) e)->ptlOrigin.y);
+				o += e->nSize;
+			}
+		free(p);
+		LOG("  dibsec32 64  records%s\n", line);
+		if (target_new(&t, T_DIB32))
+		{
+			line[0] = 0;
+			BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+			EnumEnhMetaFile(t.dc, he, mfrec_cb, line, &off);
+			LOG("  dibsec32 64  EnumEnhMetaFile at 37,23: record@brush origin%s\n", line);
+			target_free(&t);
+		}
+		DeleteEnhMetaFile(he);
+	}
+	free_brush(&b);
+	ReleaseDC(NULL, scr);
+}
+
 int main(int argc, char** argv)
 {
 	GetModuleFileNameA(NULL, g_self, sizeof(g_self));
@@ -2786,6 +2861,7 @@ int main(int argc, char** argv)
 	sec_wmfbits();  /* added in round 8: after every older line */
 	sec_mfround10(); /* added in round 10: [emfhdr] [wmfsize] [wmfpad] [mfplay], after every older line */
 	sec_round11();   /* added in round 11: [mfplay24] [dib8raw], after every older line */
+	sec_round12();   /* added in round 12: [mfrec], after every older line */
 	LOG("done\n");
 	fclose(g);
 	return 0;

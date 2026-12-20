@@ -85,9 +85,21 @@ K95API("CFGMGR32", DWORD, CM_Locate_DevNode_ExA, 16, (DWORD* pdn, LPCSTR id, ULO
 	CM_EX(m, "CM_Locate_DevNodeA", cm_locate_t, (pdn, id, f));
 }
 
+/* parity round 12 (k98auxp "r11: CM_Get_Child_Ex(no machine)", the root devnode): 98 SE answers CR_SUCCESS with the
+ * last error 0 (s98m), 4.10.1422's plain CM_Get_Child leaves it untouched (u95m). 98's _Ex form only calls its plain
+ * function (no SetLastError import in 98's CFGMGR32), so the 0 is the plain function's, as for the marks functions
+ * above. Copied for the measured outcome, CR_SUCCESS; a failing call keeps the installed DLL's last error (98's not
+ * measured: the probe's "r12" lines ask). */
 K95API("CFGMGR32", DWORD, CM_Get_Child_Ex, 16, (DWORD* pdn, DWORD dn, ULONG f, HANDLE m))
 {
-	CM_EX(m, "CM_Get_Child", cm_rel_t, (pdn, dn, f));
+	cm_rel_t plain = m ? NULL : (cm_rel_t) cm_proc("CM_Get_Child");
+	DWORD cr;
+	if (!plain)
+		return CR_CALL_NOT_IMPLEMENTED;
+	cr = plain(pdn, dn, f);
+	if (!cr)
+		SetLastError(0);
+	return cr;
 }
 
 K95API("CFGMGR32", DWORD, CM_Get_Sibling_Ex, 16, (DWORD* pdn, DWORD dn, ULONG f, HANDLE m))

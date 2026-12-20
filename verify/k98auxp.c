@@ -251,6 +251,31 @@ static void t_cfgmgr(void)
 			P(" r11: %s(no machine) = %s", ex[i], gc(f, 4, a, 0xffffffff));
 		}
 	}
+	{
+		/* added round 12: the last error of the plain CM_Get_Child and of failing calls (98 SE left 0 after
+		   CM_Get_Child_Ex(root, no machine); 95's CFGMGR32 4.10.1422 leaves it untouched) */
+		FARPROC f = fn(m, "CM_Get_Child"), fx = fn(m, "CM_Get_Child_Ex");
+		DWORD a[4];
+		c = 0;
+		a[0] = (DWORD) &c; a[1] = root; a[2] = 0; a[3] = 0;
+		if (f)
+		{
+			P(" r12: CM_Get_Child(root) = %s", gc(f, 3, a, 0xffffffff));
+			a[1] = leaf;
+			P(" r12: CM_Get_Child(leaf) = %s", gc(f, 3, a, 0xffffffff));
+			a[1] = 0x7fff1234;
+			P(" r12: CM_Get_Child(bad devnode) = %s", gc(f, 3, a, 0xffffffff));
+			a[1] = root; a[2] = 0x80;
+			P(" r12: CM_Get_Child(root, flags 0x80) = %s", gc(f, 3, a, 0xffffffff));
+		}
+		if (fx)
+		{
+			a[1] = leaf; a[2] = 0; a[3] = 0;
+			P(" r12: CM_Get_Child_Ex(leaf, no machine) = %s", gc(fx, 4, a, 0xffffffff));
+			a[1] = 0x7fff1234;
+			P(" r12: CM_Get_Child_Ex(bad devnode, no machine) = %s", gc(fx, 4, a, 0xffffffff));
+		}
+	}
 }
 
 /******************************** POWRPROF ********************************/
@@ -430,6 +455,38 @@ static void t_powrprof(void)
 		ok = GetSystemPowerStatus(&ps);
 		P(" info: GetSystemPowerStatus = %d AC %u flag %u percent %u life %ld full %ld", ok, ps.ACLineStatus,
 		  ps.BatteryFlag, ps.BatteryLifePercent, (long) ps.BatteryLifeTime, (long) ps.BatteryFullLifeTime);
+	}
+	{
+		/* added round 12 (machine state): GetSystemPowerStatus is the same on the 98 SE and the 95 machine, yet 98's
+		   GetPwrCapabilities says no APM / no S1 / no S5 and 95's KernelEx POWRPROF APM, S1, S5 - which power
+		   drivers each machine has: the APM and ACPI devices in the registry and VPOWERD's VxD key */
+		static const char* keys[] = { "Enum\\Root\\*PNP0C05", "Enum\\ACPI", "Enum\\Root\\*PNP0C08",
+			"System\\CurrentControlSet\\Services\\VxD\\VPOWERD", "System\\CurrentControlSet\\Services\\VxD\\NTKERN", NULL };
+		HKEY k;
+		char sub[64], line[512];
+		DWORD n, j;
+		for (i = 0 ; keys[i] ; i++)
+		{
+			if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, keys[i], 0, KEY_READ, &k))
+			{
+				P(" info r12: key %s: none", keys[i]);
+				continue;
+			}
+			line[0] = 0;
+			for (j = 0 ; j < 16 ; j++)
+			{
+				n = sizeof(sub);
+				if (RegEnumKeyExA(k, j, sub, &n, NULL, NULL, NULL, NULL))
+					break;
+				if (strlen(line) + strlen(sub) + 2 < sizeof(line))
+				{
+					strcat(line, " ");
+					strcat(line, sub);
+				}
+			}
+			RegCloseKey(k);
+			P(" info r12: key %s: subkeys%s", keys[i], line);
+		}
 	}
 }
 
