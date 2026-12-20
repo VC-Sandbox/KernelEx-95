@@ -39,8 +39,13 @@
  *  and after the dumps); r40 (40h-7Fh) has no valid locale. Windows 95 answers some of them itself (Russian 0419
  *  in full, Japanese 0411 in part) and KernelEx gave 042F/0C1A Russian's font signature and formats; for the
  *  programs KernelEx runs these now answer as 98 SE (silent98 below). The measured 98 SE ran with system and user
- *  locale 0409; how 98 SE answers a locale of the language its user or system locale has is not measured, so a
- *  locale of that language keeps 95's answers (a 95 set up for Russian keeps its own locale's data). The last
+ *  locale 0409. User decision 2026-12-19: copy 98 SE strictly, also when the system or user locale has such a
+ *  language (LOCALE_SYSTEM_DEFAULT / LOCALE_USER_DEFAULT then answer nothing either; the round-5 exemption for
+ *  the own language is gone). KernelEx itself does not depend on these answers: its code pages come from GetACP /
+ *  GetOEMCP and the keyboard layout (User32/thuni_stuff.c GetCPFromLocale calls 95's own GetLocaleInfoA), the
+ *  calendar functions (k95_kernel32.c) and SHLWAPI's decimal separator (k95_shlwapi.c) call 95's own
+ *  GetLocaleInfoA, and KernelEx's GetLocaleInfoW (Kernel32/unikernel32.c) converts only after an answer, so it
+ *  answers 0 as well; the functions below reach ansi_cp / get_val only for a locale that is not silent. The last
  *  error of the format functions is not in the log (ERROR_INVALID_PARAMETER, as GetLocaleInfoA's), and their
  *  answers with a caller's format are 95's (not measured).
  *  French Monaco 180C: valid (supported and installed) with the same answers in every fresh-boot run of the current
@@ -48,8 +53,10 @@
  *  only the very first run (s98, round-1 probe) refused it - its table rows now come from s98r + s98f. Its date,
  *  time, number and currency lines equal French 040C's on 98 SE, which is its donor here. Not listed by
  *  EnumSystemLocalesA on 98 SE (either list), so not here either.
- *  Not covered: IsValidLocale(LCID_INSTALLED) of 98 SE for Finnish 040B (0 in every 98 run although listed and named
- *  in its registry) - not copied. The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep
+ *  Finnish 040B: IsValidLocale(0x040B, LCID_INSTALLED) is 0 on 98 SE in every run (s98r6 k98loc, k98loc_r01 and the
+ *  earlier rounds) although EnumSystemLocalesA(LCID_INSTALLED) lists it and its registry names it; copied (user
+ *  decision 2026-12-19): 0 with the last error untouched, as 98 logged no error; it stays in the installed list and
+ *  its GetLocaleInfoA answers are unchanged, as on 98 SE. The W functions MSLU serves (date, time, number, currency, EnumSystemLocalesW) keep
  *  95's data.
  *  Windows 98/ME: none of this (Windows 95 tables only).
  */
@@ -161,14 +168,11 @@ static BOOL user_changed(WORD id, DWORD type)
 
 static UINT ansi_cp(WORD id);
 
-/* a locale 98 SE answers nothing for (see the top): primary language 11h and up, unless the system or the user
- * locale has that language (not measured on 98 SE: 95's answers stay) */
+/* a locale 98 SE answers nothing for (see the top): primary language 11h and up, also the system or user locale's
+ * own language (copied strictly, user decision 2026-12-19) */
 static BOOL silent98(WORD id)
 {
-	WORD lang = PRIMARYLANGID(id);
-	if (!id || lang < 0x11)
-		return FALSE;
-	return lang != PRIMARYLANGID(LOWORD(GetSystemDefaultLCID())) && lang != PRIMARYLANGID(LOWORD(GetUserDefaultLCID()));
+	return id && PRIMARYLANGID(id) >= 0x11;
 }
 
 /* 98 SE's answer for such a locale: 0 with ERROR_INVALID_PARAMETER */
@@ -291,6 +295,8 @@ K95API("KERNEL32", BOOL, IsValidLocale, 8, (LCID Locale, DWORD dwFlags))
 	if (!HIWORD(Locale) && (dwFlags == LCID_SUPPORTED || dwFlags == LCID_INSTALLED))
 	{
 		WORD id = LOWORD(Locale);
+		if (id == 0x040b && dwFlags == LCID_INSTALLED)
+			return FALSE;   /* Finnish: 98 SE's answer in every run (see the top) */
 		if (is_removed(id))
 			return FALSE;
 		if (is_added(id))
