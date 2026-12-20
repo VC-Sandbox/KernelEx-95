@@ -687,7 +687,7 @@ typedef BOOL (*MONFN)(const char* id, const char* driver, void* ctx);
 static BOOL present_id(const char* path, char* id, DWORD size, BOOL* have)
 {
 	HKEY cm, d;
-	char sub[64], hw[300];
+	char sub[MAX_PATH], hw[300];
 	DWORD i, n, type;
 	BOOL found = FALSE;
 	*have = FALSE;
@@ -796,7 +796,10 @@ static int device_key(const char* device, char* key, const char** value, int loo
 			return DEV_PRINTER;
 		}
 	}
-	if ((look & LOOK_STI) && device[0])
+	/* a name with an empty part (\\.\DISPLAY1, a leading, trailing or double backslash) is no class key: 98 SE
+	 * fails it with error 0, whatever 95's registry makes of such a path */
+	if ((look & LOOK_STI) && device[0] && device[0] != '\\' && device[strlen(device) - 1] != '\\'
+	    && !strstr(device, "\\\\"))
 	{
 		strcpy(key, CLASSKEY "\\");
 		strcat(key, device);

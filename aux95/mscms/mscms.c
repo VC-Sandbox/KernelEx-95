@@ -975,7 +975,8 @@ static BOOL lcs_profile(const LOGCOLORSPACEA* l, PBYTE* out)
 	static const DWORD lens[9] = { 114, 20, 20, 20, 20, 16, 16, 16, 56 };
 	static const LONG d50[3] = { 0x3db573ea, 0x40000000, 0x34cb295e };   /* 0.9642, 1, 0.8249 in 2.30 */
 	const CIEXYZ* ep = &l->lcsEndpoints.ciexyzRed;
-	/* measured: GlobalSize of 98 SE's buffer is below its size - 98 SE hands out a locked moveable block */
+	/* measured: GlobalSize of 98 SE's buffer is below its size - 98 SE hands out a locked moveable block (its DLL
+	 * under wine: GlobalHandle(buffer) differs from the buffer, GlobalFlags lock count 1) */
 	HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 538);
 	BYTE* d = g ? (BYTE*) GlobalLock(g) : NULL;
 	DWORD i, c, gam[3];
@@ -1052,7 +1053,9 @@ X95 BOOL WINAPI x95_CreateProfileFromLogColorSpaceA(LPLOGCOLORSPACEA l, PBYTE* o
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	/* measured: a NULL buffer pointer is TRUE on 98 SE, the last error left alone (nothing is returned) */
+	/* measured: a NULL buffer pointer is TRUE on 98 SE, the last error left alone. 98 SE stores its block's address
+	 * through the NULL pointer (its DLL under wine faults writing address 0; 9x lets the write through) and loses
+	 * the block: only the answer is copied, nothing is made or written */
 	if (!out)
 		return TRUE;
 	return lcs_profile(l, out);
@@ -1310,7 +1313,7 @@ X95 BOOL WINAPI x95_CreateDeviceLinkProfile(PHPROFILE list, DWORD n, PDWORD inte
 	K95XFORM* x;
 	DWORD i, err = 0, size;
 	BYTE* d;
-	/* measured: a NULL buffer pointer is TRUE with error 0 on 98 SE (the link is made, nothing is returned) */
+	/* measured: a NULL buffer pointer is TRUE with error 0 on 98 SE (the answer only; nothing is written through it) */
 	if (!list || n < 2 || n > 0x0fffffff || !intents || !ni || ni > n || cmm != INDEX_DONT_CARE
 	    || IsBadReadPtr(list, n * sizeof(HPROFILE)) || (out && IsBadWritePtr(out, sizeof(*out))))
 	{

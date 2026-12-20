@@ -1182,8 +1182,11 @@ so wine gives the same answers as 98 for everything but devices (below).
   named ones), InternalGet/SetDeviceConfig (20 argument bytes; ERROR_INVALID_PARAMETER), GenerateCopyFilePaths (FALSE,
   last error left), SpoolerCopyFileEvent (TRUE; events 1, 2, 3 and 5 leave ERROR_FILE_NOT_FOUND, black box under
   wine). Every transform made, device link and association leaves error 0 as on 98 SE; CreateProfileFromLogColorSpace
-  and CreateDeviceLinkProfile with a NULL buffer pointer are TRUE (98 SE; nothing is returned); the logical colour
-  space profile is a locked moveable block as 98 SE's (GlobalSize of the pointer is below its size on 98 SE).
+  and CreateDeviceLinkProfile with a NULL buffer pointer are TRUE (98 SE; CreateProfileFromLogColorSpace writes the block's
+  address through the NULL pointer - its DLL faults at address 0 under wine - which KernelEx does not copy: nothing is written); the
+  logical colour space profile is a locked moveable block as 98 SE's (GlobalSize of the pointer is below its size on
+  98 SE; 98 SE's DLL under wine: GlobalHandle(buffer) differs from the buffer, lock count 1). STI names with an
+  empty part (\\.\DISPLAY1) are never looked up as class keys.
 - Colour values (round 7, first 98 SE vs 95 measurement): 98 SE's module (ICM32.DLL, called as a black box under wine
   - its answers there are 98 SE's bit for bit) works in fixed point: TranslateColors and TranslateBitmapBits are the
   same function (TranslateColors of i * 257 equals the bitmap answer for i), monotonic, with an input index close to
