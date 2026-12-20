@@ -131,6 +131,7 @@ typedef struct
 	int nmf;                   /* metafile DCs made with a file name (CreateEnhMetaFileA / CreateMetaFileA) */
 	struct { HDC dc; char* file; } mfn[8];
 	struct k95_porg porg[8];   /* EMR_SETBRUSHORGEX of EMF playbacks (see "metafile playback"), per handle table */
+	LONG borg;                 /* brush origins SetBrushOrgEx left in EMFs as comments (see k95_borg) */
 } k95_pbtab;
 
 /* a brush KernelEx made while a metafile record was played (handle table slot ht->objectHandle[...]) */
@@ -2430,6 +2431,98 @@ static BOOL write_file(const char* file, const BYTE* p, DWORD n)
 	return ok;
 }
 
+/* EMR_SETBRUSHORGEX (parity round 14, verify/k98brush.c [mfrec]: FillRect, SelectObject, SetBrushOrgEx(5, 3),
+ * PatBlt into an EMF): 98 SE's GDI records SetBrushOrgEx on an enhanced metafile DC - its records are 1 94 37 77 37
+ * 13(5,3) 77 14 - and 95's GDI writes no record for it (1 94 37 77 37 77 14), so a played EMF never moves the brush
+ * origin on 95 (the round-11 [mfplay] sums stayed those of origin 0,0). For programs KernelEx runs, a successful
+ * SetBrushOrgEx on an EMF DC leaves a GdiComment holding the origin as given, in the place the record belongs, and
+ * CloseEnhMetaFile turns each such comment into 98's EMR_SETBRUSHORGEX record (16 bytes, the origin; one record for
+ * one, so the record count stays). A comment left in an EMF that some other code closes is ignored by every player.
+ * 98's record for a failed call, or whether it also records an unchanged origin, is not measured (a call that
+ * fails here records nothing). */
+typedef struct { DWORD sig1, sig2; LONG x, y; } k95_borg;
+#define BORG_SIG1 0x3539584B   /* "KX95" */
+#define BORG_SIG2 0x47524F42   /* "BORG" */
+
+K95API("GDI32", BOOL, SetBrushOrgEx, 16, (HDC hdc, int nXOrg, int nYOrg, LPPOINT lppt))
+{
+	BOOL r = SetBrushOrgEx(hdc, nXOrg, nYOrg, lppt);
+	if (r && GetObjectType(hdc) == OBJ_ENHMETADC)
+	{
+		DWORD e = GetLastError();
+		k95_pbtab* t = pb_table(TRUE);
+		k95_borg d;
+		d.sig1 = BORG_SIG1;
+		d.sig2 = BORG_SIG2;
+		d.x = nXOrg;
+		d.y = nYOrg;
+		if (t && GdiComment(hdc, sizeof(d), (const BYTE*) &d))
+			InterlockedIncrement(&t->borg);
+		SetLastError(e);
+	}
+	return r;
+}
+
+static BOOL borg_any(void)
+{
+	k95_pbtab* t = pb_table(FALSE);
+	return t && t->borg;
+}
+
+/* the EMF p (n bytes) with every brush-origin comment replaced by EMR_SETBRUSHORGEX (heap, *size); NULL: none */
+static BYTE* emf_borg(const BYTE* p, DWORD n, DWORD* size)
+{
+	DWORD off = 0, o = 0;
+	BYTE* q = NULL;
+	BOOL found = FALSE;
+	while (off + 8 <= n)
+	{
+		const ENHMETARECORD* r = (const ENHMETARECORD*) (p + off);
+		const EMRGDICOMMENT* c = (const EMRGDICOMMENT*) r;
+		DWORD sz = r->nSize;
+		if (sz < 8 || (sz & 3) || sz > n - off)
+			break;
+		if (r->iType == EMR_GDICOMMENT && sz >= 12 + sizeof(k95_borg) && c->cbData == sizeof(k95_borg)
+				&& ((const k95_borg*) c->Data)->sig1 == BORG_SIG1 && ((const k95_borg*) c->Data)->sig2 == BORG_SIG2)
+		{
+			const k95_borg* d = (const k95_borg*) c->Data;
+			EMRSETBRUSHORGEX* b;
+			if (!q && (q = (BYTE*) HeapAlloc(GetProcessHeap(), 0, n)) == NULL)
+				return NULL;
+			if (!found)
+			{
+				memcpy(q, p, off);     /* everything before the first comment */
+				o = off;
+				found = TRUE;
+			}
+			b = (EMRSETBRUSHORGEX*) (q + o);
+			b->emr.iType = EMR_SETBRUSHORGEX;
+			b->emr.nSize = sizeof(EMRSETBRUSHORGEX);
+			b->ptlOrigin.x = d->x;
+			b->ptlOrigin.y = d->y;
+			o += sizeof(EMRSETBRUSHORGEX);
+		}
+		else if (found)
+		{
+			memcpy(q + o, r, sz);
+			o += sz;
+		}
+		off += sz;
+		if (r->iType == EMR_EOF)
+			break;
+	}
+	if (!found)
+		return NULL;
+	if (off < n)
+	{
+		memcpy(q + o, p + off, n - off);
+		o += n - off;
+	}
+	((ENHMETAHEADER*) q)->nBytes = o;
+	*size = o;
+	return q;
+}
+
 K95API("GDI32", HDC, CreateEnhMetaFileA, 16, (HDC hdcRef, LPCSTR lpFilename, const RECT* lpRect, LPCSTR lpDescription))
 {
 	HDC h = CreateEnhMetaFileA(hdcRef, lpFilename, lpRect, lpDescription);
@@ -2456,37 +2549,51 @@ K95API("GDI32", HENHMETAFILE, CloseEnhMetaFile, 4, (HDC hdc))
 	HENHMETAFILE h = CloseEnhMetaFile(hdc);
 	DWORD e = GetLastError(), n;
 	BYTE* p;
-	if (h && pb_any() && (n = GetEnhMetaFileBits(h, 0, NULL)) >= sizeof(ENHMETAHEADER)
+	if (h && (pb_any() || borg_any()) && (n = GetEnhMetaFileBits(h, 0, NULL)) >= sizeof(ENHMETAHEADER)
 			&& (p = (BYTE*) HeapAlloc(GetProcessHeap(), 0, n)) != NULL)
 	{
 		k95_mfedit ed[MF_EDITS];
 		int ne = 0;
-		if (GetEnhMetaFileBits(h, n, p) == n && emf_edits(p, n, ed, &ne) && ne)
+		BOOL changed = FALSE;
+		if (GetEnhMetaFileBits(h, n, p) == n)
 		{
 			DWORD size;
-			BYTE* q = mf_apply(p, n, ed, ne, &size);
-			HENHMETAFILE nh;
+			BYTE* q = borg_any() ? emf_borg(p, n, &size) : NULL;
 			if (q)
 			{
-				((ENHMETAHEADER*) q)->nBytes = size;
-				if ((nh = SetEnhMetaFileBits(size, q)) != NULL)
+				HeapFree(GetProcessHeap(), 0, p);
+				p = q;
+				n = size;
+				changed = TRUE;
+			}
+			if (pb_any() && emf_edits(p, n, ed, &ne) && ne && (q = mf_apply(p, n, ed, ne, &size)) != NULL)
+			{
+				HeapFree(GetProcessHeap(), 0, p);
+				p = q;
+				n = size;
+				changed = TRUE;
+			}
+		}
+		if (changed)
+		{
+			HENHMETAFILE nh;
+			((ENHMETAHEADER*) p)->nBytes = n;
+			if ((nh = SetEnhMetaFileBits(n, p)) != NULL)
+			{
+				if (file)
 				{
-					if (file)
+					/* a disk metafile: its file written again and opened (the memory copy if that fails) */
+					HENHMETAFILE fh;
+					DeleteEnhMetaFile(h);
+					if (write_file(file, p, n) && (fh = GetEnhMetaFileA(file)) != NULL)
 					{
-						/* a disk metafile: its file written again and opened (the memory copy if that fails) */
-						HENHMETAFILE fh;
-						DeleteEnhMetaFile(h);
-						if (write_file(file, q, size) && (fh = GetEnhMetaFileA(file)) != NULL)
-						{
-							DeleteEnhMetaFile(nh);
-							nh = fh;
-						}
+						DeleteEnhMetaFile(nh);
+						nh = fh;
 					}
-					else
-						DeleteEnhMetaFile(h);
-					h = nh;
 				}
-				HeapFree(GetProcessHeap(), 0, q);
+				else
+					DeleteEnhMetaFile(h);
+				h = nh;
 			}
 		}
 		HeapFree(GetProcessHeap(), 0, p);

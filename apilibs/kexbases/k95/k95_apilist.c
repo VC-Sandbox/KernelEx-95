@@ -363,6 +363,7 @@ extern "C" void k95sym_PlayEnhMetaFile(void) __asm__("_k95_PlayEnhMetaFile@12");
 extern "C" void k95sym_PlayEnhMetaFileRecord(void) __asm__("_k95_PlayEnhMetaFileRecord@16");
 extern "C" void k95sym_PlayMetaFile(void) __asm__("_k95_PlayMetaFile@8");
 extern "C" void k95sym_PlayMetaFileRecord(void) __asm__("_k95_PlayMetaFileRecord@16");
+extern "C" void k95sym_SetBrushOrgEx(void) __asm__("_k95_SetBrushOrgEx@16");
 extern "C" void k95sym_SetICMMode(void) __asm__("_k95_SetICMMode@8");
 UNIMPL_FUNC(GDI32_SetLayout, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetMagicColors(void) __asm__("_k95_SetMagicColors@12");
@@ -392,6 +393,7 @@ static const apilib_named_api k95_gdi32_named_apis[] =
 	DECL_API("PlayEnhMetaFileRecord", k95sym_PlayEnhMetaFileRecord),
 	DECL_API("PlayMetaFile", k95sym_PlayMetaFile),
 	DECL_API("PlayMetaFileRecord", k95sym_PlayMetaFileRecord),
+	DECL_API("SetBrushOrgEx", k95sym_SetBrushOrgEx),
 	DECL_API("SetICMMode", k95sym_SetICMMode),
 	DECL_API("SetLayout", GDI32_SetLayout_stub),
 	DECL_API("SetMagicColors", k95sym_SetMagicColors),
@@ -399,7 +401,7 @@ static const apilib_named_api k95_gdi32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_gdi32_kinds[] = "oofoooooofooofoooooooooffo";
+static const char k95_gdi32_kinds[] = "oofoooooofooofooooooooooffo";
 
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameA, 0x05); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_BuildExplicitAccessWithNameW, 0x05); /* as on Windows 98 */
@@ -1807,6 +1809,7 @@ extern "C" DWORD WINAPI CFGMGR32_CM_Free_Range_List(DWORD a0, DWORD a1) { return
 extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" void k95sym_CM_Free_Res_Des_Ex(void) __asm__("_k95_CM_Free_Res_Des_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des_Handle(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Child(void) __asm__("_k95_CM_Get_Child@12");
 extern "C" void k95sym_CM_Get_Child_Ex(void) __asm__("_k95_CM_Get_Child_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_NameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" void k95sym_CM_Get_Class_Key_NameW(void) __asm__("_k95_CM_Get_Class_Key_NameW@16");
@@ -1975,6 +1978,7 @@ static const apilib_named_api k95_cfgmgr32_named_apis[] =
 	DECL_API("CM_Free_Res_Des", CFGMGR32_CM_Free_Res_Des),
 	DECL_API("CM_Free_Res_Des_Ex", k95sym_CM_Free_Res_Des_Ex),
 	DECL_API("CM_Free_Res_Des_Handle", CFGMGR32_CM_Free_Res_Des_Handle),
+	DECL_API("CM_Get_Child", k95sym_CM_Get_Child),
 	DECL_API("CM_Get_Child_Ex", k95sym_CM_Get_Child_Ex),
 	DECL_API("CM_Get_Class_Key_NameA", CFGMGR32_CM_Get_Class_Key_NameA),
 	DECL_API("CM_Get_Class_Key_NameW", k95sym_CM_Get_Class_Key_NameW),
@@ -2099,7 +2103,7 @@ static const apilib_named_api k95_cfgmgr32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it), u = stands in for a stub of an installed Microsoft copy (dropped without one) */
-static const char k95_cfgmgr32_kinds[] = "fufuuuffuuufuuuffufuffufuuffufufuuufffufffufufuuufuuuuuuuuuuuuuuuuuufffffffffffffufufuuufuuufffufuufufuuufffuuuffufuffuuuufufufufufufffffuufoufufffuuufufuuufuffuffff";
+static const char k95_cfgmgr32_kinds[] = "fufuuuffuuufuuuffufuffufuuffufufuuufffufffufoufuuufuuuuuuuuuuuuuuuuuufffffffffffffufufuuufuuufffufuufufuuufffuuuffufuffuuuufufufufufufffffuufoufufffuuufufuuufuffuffff";
 
 extern "C" void k95sym_DeskSetCurrentScheme(void) __asm__("_k95_DeskSetCurrentScheme@4");
 extern "C" void k95sym_DeskSetCurrentSchemeA(void) __asm__("_k95_DeskSetCurrentSchemeA@4");
@@ -2194,9 +2198,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[1008];
-apilib_named_api k95_kept_apis[1008];
-extern "C" const int k95_kept_apis_size = 1008;
+extern "C" apilib_named_api k95_kept_apis[1010];
+apilib_named_api k95_kept_apis[1010];
+extern "C" const int k95_kept_apis_size = 1010;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2353,6 +2357,7 @@ extern "C" const int k95_kept_apis_size = 1008;
  *   GDI32.PlayEnhMetaFileRecord: k95/*.c
  *   GDI32.PlayMetaFile: k95/*.c
  *   GDI32.PlayMetaFileRecord: k95/*.c
+ *   GDI32.SetBrushOrgEx: k95/*.c
  *   GDI32.SetICMMode: k95/*.c
  *   GDI32.SetMagicColors: k95/*.c
  *   GDI32.TextOutA: k95/*.c
@@ -2932,7 +2937,7 @@ extern "C" const int k95_kept_apis_size = 1008;
  *   CFGMGR32.CM_Enumerate_Enumerators_ExW: k95/*.c
  *   CFGMGR32.CM_Free_Log_Conf_Ex: k95/*.c
  *   CFGMGR32.CM_Free_Res_Des_Ex: k95/*.c
- *   CFGMGR32.CM_Get_Child: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Child: k95/*.c
  *   CFGMGR32.CM_Get_Child_Ex: k95/*.c
  *   CFGMGR32.CM_Get_Class_Key_NameW: k95/*.c
  *   CFGMGR32.CM_Get_Class_Key_Name_ExA: k95/*.c
