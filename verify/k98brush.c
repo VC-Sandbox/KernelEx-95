@@ -36,7 +36,11 @@
  *  as second argument, [printer] (one page per brush printed
  *  into K98PRN.PRN beside the log: size and checksum; needs the same driver on both systems).
  *  Last, after every older line: [getobj], [wmfhdr] (round 7, the WMF dibpattern record's header fields) and
- *  [wmfbits] (round 8, that record's bits area: pixel part and the 24 bytes after it).
+ *  [wmfbits] (round 8, that record's bits area: pixel part and the 24 bytes after it), then (round 10) [emfhdr]
+ *  (the EMF brush record's fields and header), [wmfsize] (WMF dibpattern DIB area of 32-bit packed brushes from
+ *  256x256 to 700x700: where the rounding to 32 bytes becomes 4096), [wmfpad] (the row padding of 24-bit style-3
+ *  records of DDBs) and [mfplay] (metafiles of large brushes played back scaled, offset and through the
+ *  EnumEnhMetaFile / EnumMetaFile callbacks).
  *  FillRect's return value is logged as "nonzero" / "0" (98's is 16-bit junk).
  *
  *  Usage: k98brush [log [printer]]       (default C:\K98BRUSH.LOG; [printer] only with a printer name)
@@ -2219,6 +2223,316 @@ static void sec_wmfbits(void)
 	}
 }
 
+/* (added in round 10) the brush record of a FillRect recorded into an EMF with brush b: its fields, header and sums */
+static void emf_brush_fields(const char* name, pbrush* b)
+{
+	HDC scr = GetDC(NULL), m;
+	RECT fr = { 0, 0, 1000, 1000 }, rc = { 0, 0, 40, 30 };
+	HENHMETAFILE he;
+	UINT n, off;
+	BYTE* p;
+	int found = 0;
+	m = CreateEnhMetaFileA(scr, NULL, &fr, NULL);
+	ReleaseDC(NULL, scr);
+	if (!m)
+	{
+		LOG("  %-13s no metafile\n", name);
+		return;
+	}
+	FillRect(m, &rc, b->br);
+	he = CloseEnhMetaFile(m);
+	n = he ? GetEnhMetaFileBits(he, 0, NULL) : 0;
+	p = n ? (BYTE*) malloc(n) : NULL;
+	if (p && GetEnhMetaFileBits(he, n, p) == n)
+		for (off = 0 ; off + 8 <= n ; )
+		{
+			const ENHMETARECORD* r = (const ENHMETARECORD*) (p + off);
+			if (r->nSize < 8 || r->nSize > n - off)
+				break;
+			if ((r->iType == EMR_CREATEDIBPATTERNBRUSHPT || r->iType == EMR_CREATEMONOBRUSH)
+					&& r->nSize >= sizeof(EMRCREATEDIBPATTERNBRUSHPT))
+			{
+				const EMRCREATEDIBPATTERNBRUSHPT* e = (const EMRCREATEDIBPATTERNBRUSHPT*) r;
+				const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) (p + off + e->offBmi);
+				if (e->offBmi > r->nSize || e->cbBmi > r->nSize - e->offBmi || e->cbBmi < sizeof(BITMAPINFOHEADER)
+						|| e->offBits > r->nSize || e->cbBits > r->nSize - e->offBits)
+					LOG("  %-13s record fields do not fit (size %lu)\n", name, r->nSize);
+				else
+					LOG("  %-13s %s size %lu usage %lu bmi %lu+%lu bits %lu+%lu | size %lu %ldx%ld planes %u bpp %u "
+						"comp %lu image %lu ppm %ld,%ld used %lu important %lu colours sum %08lx bits sum %08lx\n", name,
+						r->iType == EMR_CREATEMONOBRUSH ? "mono" : "dibpt", r->nSize, e->iUsage, e->offBmi, e->cbBmi,
+						e->offBits, e->cbBits, bh->biSize, bh->biWidth, bh->biHeight, bh->biPlanes, bh->biBitCount,
+						bh->biCompression, bh->biSizeImage, bh->biXPelsPerMeter, bh->biYPelsPerMeter, bh->biClrUsed,
+						bh->biClrImportant, bytes_sum((const BYTE*) bh + bh->biSize, e->cbBmi - bh->biSize),
+						bytes_sum(p + off + e->offBits, e->cbBits));
+				found = 1;
+				break;
+			}
+			off += r->nSize;
+			if (r->iType == EMR_EOF)
+				break;
+		}
+	if (!found)
+		LOG("  %-13s no brush record (metafile %u bytes)\n", name, n);
+	free(p);
+	if (he)
+		DeleteEnhMetaFile(he);
+}
+
+/* (added in round 10) the size of the dibpattern record of a FillRect recorded into a WMF with brush b, and the
+ * packed DIB's size (header, colours, pixels): where 98's rounding of the record's DIB area changes */
+static void wmf_brush_size(const char* name, pbrush* b, DWORD packed)
+{
+	HDC m = CreateMetaFileA(NULL);
+	RECT rc = { 0, 0, 40, 30 };
+	HMETAFILE hw;
+	UINT n, off;
+	BYTE* p;
+	int found = 0;
+	if (!m)
+	{
+		LOG("  %-13s no metafile\n", name);
+		return;
+	}
+	FillRect(m, &rc, b->br);
+	hw = CloseMetaFile(m);
+	n = hw ? GetMetaFileBitsEx(hw, 0, NULL) : 0;
+	p = n ? (BYTE*) malloc(n) : NULL;
+	if (p && GetMetaFileBitsEx(hw, n, p))
+		for (off = ((METAHEADER*) p)->mtHeaderSize * 2 ; off + 6 <= n ; )
+		{
+			DWORD sz = *(DWORD*) (p + off) * 2;
+			WORD fn = *(WORD*) (p + off + 4);
+			if (sz < 6 || off + sz > n || fn == 0)
+				break;
+			if (fn == 0x0142 && sz >= 10 + sizeof(BITMAPINFOHEADER))
+			{
+				const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) (p + off + 10);
+				LOG("  %-13s style %u %ldx%ld/%u record %lu area %lu packed %lu (+%ld)\n", name, *(WORD*) (p + off + 6),
+					bh->biWidth, bh->biHeight, bh->biBitCount, sz, sz - 10, packed, (long) (sz - 10) - (long) packed);
+				found = 1;
+				break;
+			}
+			off += sz;
+		}
+	if (!found)
+		LOG("  %-13s no dibpattern record (metafile %u bytes)\n", name, n);
+	free(p);
+	if (hw)
+		DeleteMetaFile(hw);
+}
+
+/* (added in round 10) the padding bytes of the 24-bit rows of a style-3 WMF record (127x127 DDB: 3 bytes a row) */
+static void wmf_row_padding(const char* name, pbrush* b)
+{
+	HDC m = CreateMetaFileA(NULL);
+	RECT rc = { 0, 0, 40, 30 };
+	HMETAFILE hw;
+	UINT n, off;
+	BYTE* p;
+	int found = 0;
+	if (!m)
+		return;
+	FillRect(m, &rc, b->br);
+	hw = CloseMetaFile(m);
+	n = hw ? GetMetaFileBitsEx(hw, 0, NULL) : 0;
+	p = n ? (BYTE*) malloc(n) : NULL;
+	if (p && GetMetaFileBitsEx(hw, n, p))
+		for (off = ((METAHEADER*) p)->mtHeaderSize * 2 ; off + 6 <= n ; )
+		{
+			DWORD sz = *(DWORD*) (p + off) * 2;
+			WORD fn = *(WORD*) (p + off + 4);
+			if (sz < 6 || off + sz > n || fn == 0)
+				break;
+			if (fn == 0x0142 && sz >= 10 + sizeof(BITMAPINFOHEADER))
+			{
+				const BITMAPINFOHEADER* bh = (const BITMAPINFOHEADER*) (p + off + 10);
+				int w = bh->biWidth, h = bh->biHeight < 0 ? -bh->biHeight : bh->biHeight, st, y, pad;
+				const BYTE* a = p + off + 10 + bh->biSize;
+				DWORD ps = 0, xs = 0, nz = 0;
+				char line[160];
+				if (bh->biBitCount != 24 || w <= 0 || w > 4096 || h > 4096 || bh->biSize > 64
+						|| 10 + bh->biSize + (DWORD) stride(w, 24) * h > sz)
+				{
+					LOG("  %-13s not a 24-bit record that fits (%ux%u/%u)\n", name, w, h, bh->biBitCount);
+					found = 1;
+					break;
+				}
+				st = stride(w, 24);
+				pad = st - 3 * w;
+				line[0] = 0;
+				for (y = 0 ; y < h ; y++)
+				{
+					int i;
+					xs = xs * 31 + bytes_sum(a + st * y, 3 * w);
+					for (i = 0 ; i < pad ; i++)
+					{
+						BYTE v = a[st * y + 3 * w + i];
+						ps = ps * 31 + v;
+						nz += v != 0;
+						if (y < 6)
+							sprintf(line + strlen(line), "%02x", v);
+					}
+					if (y < 6)
+						strcat(line, " ");
+				}
+				LOG("  %-13s %dx%d pad %d a row: pixels sum %08lx, padding sum %08lx (%lu nonzero) first rows %s\n",
+					name, w, h, pad, xs, ps, nz, line);
+				found = 1;
+				break;
+			}
+			off += sz;
+		}
+	if (!found)
+		LOG("  %-13s no dibpattern record (metafile %u bytes)\n", name, n);
+	free(p);
+	if (hw)
+		DeleteMetaFile(hw);
+}
+
+/* (added in round 10) an EMF FillRect / PatBlt with the brush played back scaled (into the left half of the target,
+ * half height) and through EnumEnhMetaFile with a callback that plays each record; a WMF the same with a viewport
+ * offset: the played-back pixels' sums */
+static int CALLBACK mfplay_cb(HDC dc, HANDLETABLE* ht, const ENHMETARECORD* r, int n, LPARAM lp)
+{
+	(void) lp;
+	PlayEnhMetaFileRecord(dc, ht, r, n);
+	return 1;
+}
+
+static int CALLBACK mfplay_wcb(HDC dc, HANDLETABLE* ht, METARECORD* r, int n, LPARAM lp)
+{
+	(void) lp;
+	PlayMetaFileRecord(dc, ht, r, n);
+	return 1;
+}
+
+static void mf_play_line(const char* name, const char* how, target* t)
+{
+	int i, changed = 0;
+	read_dc(t->dc, &g_out);
+	for (i = 0 ; i < TW * TH ; i++)
+		changed += (g_out.px[i] & 0xffffff) != (g_pre.px[i] & 0xffffff);
+	LOG("  %-13s %-28s changed %d sum %08lx\n", name, how, changed,
+		bytes_sum((const BYTE*) g_out.px, (DWORD) TW * TH * 4));
+}
+
+static void sec_mfround10(void)
+{
+	static const struct { int kind, bpp, w, h; const char* name; } br[] = {
+		{ K_DIBSEC, 32, 64, 64, "dibsec32 64" }, { K_DIBSEC, 32, 753, 489, "dibsec32 753" },
+		{ K_DIBSEC, 24, 64, 64, "dibsec24 64" }, { K_DIBSEC, 24, 200, 200, "dibsec24 200" },
+		{ K_DIBSEC, 8, 64, 64, "dibsec8 64" }, { K_DIBSEC, 8, 300, 300, "dibsec8 300" },
+		{ K_DDB, 32, 64, 64, "ddb64" }, { K_DDB, 32, 128, 128, "ddb128" }, { K_DDB, 32, 8, 8, "ddb8x8" },
+		{ K_PACKED, 8, 128, 96, "packed8" }, { K_PACKED, 32, 128, 128, "packed32 128" }, { K_MONO, 1, 16, 16, "mono16" },
+		{ K_MONO, 1, 64, 64, "mono64" } };
+	static const int sizes[] = { 256, 300, 362, 400, 450, 512, 600, 700 };
+	unsigned k;
+	target t;
+	HDC scr = GetDC(NULL);
+	RECT fr;
+	fr.left = fr.top = 0;
+	fr.right = MulDiv(TW, GetDeviceCaps(scr, HORZSIZE) * 100, GetDeviceCaps(scr, HORZRES));
+	fr.bottom = MulDiv(TH, GetDeviceCaps(scr, VERTSIZE) * 100, GetDeviceCaps(scr, VERTRES));
+	LOG("[emfhdr] EMF brush record fields of a FillRect (added in round 10)\n");
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+	{
+		pbrush b;
+		make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+		if (!b.br)
+			LOG("  %-13s no brush\n", br[k].name);
+		else
+			emf_brush_fields(br[k].name, &b);
+		free_brush(&b);
+	}
+	LOG("[wmfsize] WMF dibpattern record of 32-bit packed DIB brushes: DIB area and packed size (added in round 10)\n");
+	for (k = 0 ; k < sizeof(sizes) / sizeof(sizes[0]) ; k++)
+	{
+		pbrush b;
+		char nm[32];
+		sprintf(nm, "packed32 %d", sizes[k]);
+		make_brush(&b, K_PACKED, sizes[k], sizes[k], 32);
+		if (!b.br)
+			LOG("  %-13s no brush\n", nm);
+		else
+			wmf_brush_size(nm, &b, sizeof(BITMAPINFOHEADER) + 4u * sizes[k] * sizes[k]);
+		free_brush(&b);
+	}
+	LOG("[wmfpad] row padding of 24-bit style-3 WMF records (added in round 10)\n");
+	{
+		pbrush b;
+		make_brush(&b, K_DDB, 127, 127, 32);
+		if (b.br)
+			wmf_row_padding("ddb 127", &b);
+		free_brush(&b);
+		make_brush(&b, K_DDB, 63, 9, 32);
+		if (b.br)
+			wmf_row_padding("ddb 63x9", &b);
+		free_brush(&b);
+	}
+	LOG("[mfplay] metafile playback scaled, through EnumEnhMetaFile / EnumMetaFile callbacks (added in round 10)\n");
+	if (!target_new(&t, T_DIB32))
+	{
+		ReleaseDC(NULL, scr);
+		return;
+	}
+	for (k = 0 ; k < sizeof(br) / sizeof(br[0]) ; k++)
+	{
+		pbrush b;
+		HDC m;
+		HENHMETAFILE he;
+		HMETAFILE hw;
+		RECT r = { 0, 0, TW, TH }, half = { 0, 0, TW / 2, TH / 2 }, off = { 37, 23, TW + 37, TH + 23 };
+		if (br[k].kind == K_DIBSEC && br[k].bpp != 32 && br[k].w > 64)
+			continue;
+		make_brush(&b, br[k].kind, br[k].w, br[k].h, br[k].bpp);
+		if (!b.br || (m = CreateEnhMetaFileA(scr, NULL, &fr, NULL)) == NULL)
+		{
+			LOG("  %-13s no brush or metafile\n", br[k].name);
+			free_brush(&b);
+			continue;
+		}
+		FillRect(m, &r, b.br);
+		SelectObject(m, b.br);
+		SetBrushOrgEx(m, 5, 3, NULL);
+		PatBlt(m, 100, 50, 300, 200, PATINVERT);
+		SelectObject(m, GetStockObject(WHITE_BRUSH));
+		he = CloseEnhMetaFile(m);
+		BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+		read_dc(t.dc, &g_pre);
+		PlayEnhMetaFile(t.dc, he, &half);
+		mf_play_line(br[k].name, "emf PlayEnhMetaFile half", &t);
+		BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+		EnumEnhMetaFile(t.dc, he, mfplay_cb, NULL, &off);
+		mf_play_line(br[k].name, "emf EnumEnhMetaFile at 37,23", &t);
+		DeleteEnhMetaFile(he);
+		if ((m = CreateMetaFileA(NULL)) != NULL)
+		{
+			FillRect(m, &r, b.br);
+			SelectObject(m, b.br);
+			PatBlt(m, 100, 50, 300, 200, PATINVERT);
+			SelectObject(m, GetStockObject(WHITE_BRUSH));
+			hw = CloseMetaFile(m);
+			BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+			SetViewportOrgEx(t.dc, 37, 23, NULL);
+			PlayMetaFile(t.dc, hw);
+			SetViewportOrgEx(t.dc, 0, 0, NULL);
+			mf_play_line(br[k].name, "wmf PlayMetaFile vporg 37,23", &t);
+			BitBlt(t.dc, 0, 0, TW, TH, g_bg.dc, 0, 0, SRCCOPY);
+			SetMapMode(t.dc, MM_ANISOTROPIC);
+			SetWindowExtEx(t.dc, 2, 2, NULL);
+			SetViewportExtEx(t.dc, 1, 1, NULL);
+			EnumMetaFile(t.dc, hw, mfplay_wcb, 0);
+			SetMapMode(t.dc, MM_TEXT);
+			mf_play_line(br[k].name, "wmf EnumMetaFile aniso /2", &t);
+			DeleteMetaFile(hw);
+		}
+		free_brush(&b);
+	}
+	target_free(&t);
+	ReleaseDC(NULL, scr);
+}
+
 /* [printer] only with a printer name on the command line (k98brush log "printer name"): one page per brush with
  * FillRect, PatBlt and Rectangle, printed into a file beside the log (DOCINFO lpszOutput, so no port is used);
  * the file's size and checksum. Equal files need the same driver on both systems. */
@@ -2330,6 +2644,7 @@ int main(int argc, char** argv)
 		sec_printer(argv[2]);
 	sec_wmfhdr();   /* added in round 7: after every older line */
 	sec_wmfbits();  /* added in round 8: after every older line */
+	sec_mfround10(); /* added in round 10: [emfhdr] [wmfsize] [wmfpad] [mfplay], after every older line */
 	LOG("done\n");
 	fclose(g);
 	return 0;
