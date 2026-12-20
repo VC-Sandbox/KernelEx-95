@@ -88,7 +88,10 @@ static void drop(k95_proc* p, HCRYPTHASH h)
 			k95_hlog* l = *pl;
 			*pl = l->next;
 			if (l->ops)
+			{
+				memset(l->ops, 0, l->cap);    /* hashed data (gen_own's key material): not left in the heap */
 				HeapFree(GetProcessHeap(), 0, l->ops);
+			}
 			HeapFree(GetProcessHeap(), 0, l);
 			return;
 		}
@@ -493,14 +496,24 @@ static k95_klog* kfind(k95_proc* p, HCRYPTKEY k)
 	return NULL;
 }
 
+/* the record's data (plaintext, the hash's data - gen_own's key material -, key blobs) is zeroed before it is freed */
 static void kfree(k95_klog* l)
 {
 	if (l->ops)
+	{
+		memset(l->ops, 0, l->cap);
 		HeapFree(GetProcessHeap(), 0, l->ops);
+	}
 	if (l->hash.ops)
+	{
+		memset(l->hash.ops, 0, l->hash.cap);
 		HeapFree(GetProcessHeap(), 0, l->hash.ops);
+	}
 	if (l->blob)
+	{
+		memset(l->blob, 0, l->bloblen);
 		HeapFree(GetProcessHeap(), 0, l->blob);
+	}
 	HeapFree(GetProcessHeap(), 0, l);
 }
 
@@ -1027,9 +1040,11 @@ static BOOL random_salt(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY
  * used only if CryptGetKeyParam answers alike for both for every KP_ parameter (algorithm, block and key length,
  * salt - its length when random -, permissions with CRYPT_EXPORT, IV, padding, mode, mode bits, effective key
  * length); otherwise, and for keys longer than SHA-1's 160 bits (Triple DES: the hash would hold less randomness
- * than the key), other flags (CRYPT_USER_PROTECTED, ...), key pairs or any failure, the provider's own CryptGenKey
- * makes the key as before (copied through dup_generated when it can be) */
-static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey)
+ * than the key), other flags (CRYPT_USER_PROTECTED, ...), key pairs, a provider without CPDuplicateKey (no key of
+ * it can be copied) or any failure, the provider's own CryptGenKey makes the key as before (copied through
+ * dup_generated when it can be). On success the last error is what the reference CryptGenKey left (*pe in: the
+ * caller's; out: the provider's), so a successful call looks as the provider's own */
+static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey, DWORD* pe)
 {
 	HCRYPTKEY ref, k = 0;
 	HCRYPTHASH h;
@@ -1039,8 +1054,18 @@ static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* ph
 	if (!phKey || IsBadWritePtr(phKey, sizeof(*phKey)) || GET_ALG_CLASS(Algid) != ALG_CLASS_DATA_ENCRYPT ||
 			(dwFlags & 0xffff & ~(CRYPT_EXPORTABLE | CRYPT_CREATE_SALT | CRYPT_NO_SALT)) || !k95_get_proc())
 		return FALSE;
+	/* the reference key, made exactly as the caller asked: the last error it leaves is the caller's on success */
+	SetLastError(*pe);
 	if (!CryptGenKey(hProv, Algid, dwFlags, &ref))
 		return FALSE;
+	*pe = GetLastError();
+	/* a provider that cannot copy keys at all (no CPDuplicateKey: CryptDuplicateKey fails for every key) keeps
+	 * making its own */
+	if (!provider_has(hProv, "CPDuplicateKey"))
+	{
+		CryptDestroyKey(ref);
+		return FALSE;
+	}
 	if (!rnd)
 		rnd = random_salt(hProv, Algid, dwFlags, ref);
 	if (CryptGetKeyParam(ref, KP_KEYLEN, (BYTE*) &bits, &n, 0) && n == sizeof(bits) && bits && bits <= 160 &&
@@ -1079,11 +1104,11 @@ static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* ph
 
 K95API("ADVAPI32", BOOL, CryptGenKey, 16, (HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey))
 {
-	DWORD e0 = GetLastError();
+	DWORD e0 = GetLastError(), e = e0;
 	BOOL r;
-	if (gen_own(hProv, Algid, dwFlags, phKey))
+	if (gen_own(hProv, Algid, dwFlags, phKey, &e))
 	{
-		SetLastError(e0);
+		SetLastError(e);      /* as the provider's CryptGenKey left it for the same call */
 		return TRUE;
 	}
 	SetLastError(e0);
@@ -1229,11 +1254,20 @@ K95API("ADVAPI32", BOOL, CryptDuplicateKey, 16, (HCRYPTKEY hKey, DWORD* pdwReser
 		}
 	}
 	if (ops)
+	{
+		memset(ops, 0, copy.len);
 		HeapFree(GetProcessHeap(), 0, ops);
+	}
 	if (hops)
+	{
+		memset(hops, 0, copy.hash.len);
 		HeapFree(GetProcessHeap(), 0, hops);
+	}
 	if (blob)
+	{
+		memset(blob, 0, copy.bloblen);
 		HeapFree(GetProcessHeap(), 0, blob);
+	}
 	if (!have || !ok)
 	{
 		/* not known, not rebuildable, or the provider cannot: the answer KernelEx gave before */
