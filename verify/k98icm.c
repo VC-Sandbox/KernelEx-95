@@ -1487,6 +1487,9 @@ static void lcs_profile(const char* what, LOGCOLORSPACEA* l, BOOL w)
 			dump_from_handle("  lcs", h);
 		}
 		close_prof(h);
+		/* new (round 7): whether the caller's GlobalFree takes the buffer (98 SE hands out a locked moveable block) */
+		P("  GlobalFree(buffer) -> %s", GlobalFree(buf) ? "not freed" : "NULL");
+		return;
 	}
 	GlobalFree(buf);
 }
@@ -2541,6 +2544,37 @@ static void t_inst(void)
 		{
 			CALL(r, pEnumerateMonitors((DWORD) mon, (DWORD) &msize, (DWORD) &mcount));
 			P("info: EnumerateMonitors -> %s count %lu first \"%s\"", R(r), mcount, mon);
+		}
+		/* new (round 7): the monitors Config Manager has devnodes for (present) and every Enum\MONITOR entry */
+		{
+			HKEY cm, d;
+			char sub[64], hw[300];
+			DWORD j, hn, ht;
+			if (!RegOpenKeyA(HKEY_DYN_DATA, "Config Manager\\Enum", &cm))
+			{
+				for (j = 0 ; !RegEnumKeyA(cm, j, sub, sizeof(sub)) ; j++)
+					if (!RegOpenKeyA(cm, sub, &d))
+					{
+						hn = sizeof(hw);
+						if (!RegQueryValueExA(d, "HardWareKey", NULL, &ht, (BYTE*) hw, &hn) && !_strnicmp(hw, "MONITOR\\", 8))
+							P("info: present devnode HardWareKey \"%s\"", hw);
+						RegCloseKey(d);
+					}
+				RegCloseKey(cm);
+			}
+			if (!RegOpenKeyA(HKEY_LOCAL_MACHINE, "Enum\\MONITOR", &cm))
+			{
+				for (j = 0 ; !RegEnumKeyA(cm, j, sub, sizeof(sub)) ; j++)
+				{
+					DWORD q;
+					if (RegOpenKeyA(cm, sub, &d))
+						continue;
+					for (q = 0 ; !RegEnumKeyA(d, q, hw, sizeof(hw)) ; q++)
+						P("info: registry Enum\\MONITOR\\%s\\%s", sub, hw);
+					RegCloseKey(d);
+				}
+				RegCloseKey(cm);
+			}
 		}
 		for (i = 0 ; i < 7 ; i++)
 		{

@@ -1140,16 +1140,25 @@ so wine gives the same answers as 98 for everything but devices (below).
   path under ICM\RegisteredProfiles named by the id's four characters (sRGB without a value is the colour directory's
   "sRGB Color Space Profile.icm"; the Windows colour space is sRGB; other ids without a value ERROR_FILE_NOT_FOUND);
   InstallColorProfileA/W copies the file into the colour directory (only valid profiles) and writes ICM\<class>
-  "<file>" = 12 bytes {number of devices it is associated with, the header's manufacturer and model bytes};
+  "<file>" = 12 bytes {number of devices it is associated with, the header's manufacturer and model bytes}; a
+  profile already installed under its class is TRUE at once (no copy, the count kept; error 0);
   UninstallColorProfileA/W refuses while that count is not 0, deletes the file when asked; EnumColorProfilesA/W lists
   the installed profiles class by class (mntr, prtr, scnr, link, abst, spac, nmcl, each list newest first, names only)
   filtered by every ENUMTYPE header field, or a device's own list (a device without profiles: TRUE with a count of 0);
   Associate/DisassociateColorProfileWithDeviceA/W keep printers' lists in PrinterDriverData "Files" (REG_MULTI_SZ)
-  and the monitor's in its driver key "ICMProfile" (98: REG_BINARY name list) and count the associations; a printer
-  profile is looked for among printers only (ERROR_FILE_NOT_FOUND), a monitor profile among printers and monitors
-  (203), scanner profiles are refused (203: 98 looks for scanners through STI). Monitors are named by their device
-  instance id: EnumerateMonitors (98-only export, 12 argument bytes) lists them as a double-zero list
-  (Enum\MONITOR\<model>\<instance> with a Driver value on 95). RegisterCMMA/W (ICMatchers "<id>" = DLL) takes a
+  and the monitor's in its driver key "ICMProfile" (98: REG_BINARY name list) and count the associations. Where a
+  device is looked for (98 SE's calls watched as a black box under wine, its answers measured on 98 SE): monitors by
+  their device instance id (case-sensitive), then printers, then STI, Windows 98's still image service, which keeps
+  device values in Services\Class\<device name>\DeviceData (98 SE wrote the ICMProfile list of the names DISPLAY and
+  Monitor to Class\Display\DeviceData and Class\Monitor\DeviceData as REG_BINARY, and failed with error 0 for names
+  without such a class key); Windows 95 has no STI, so KernelEx serves that registry layout itself. A monitor
+  profile is looked for in all three, a printer profile among printers only (ERROR_FILE_NOT_FOUND), a scanner
+  profile among STI devices only; not found otherwise is FALSE with error 0, and EnumColorProfiles of an unknown
+  device TRUE with a count of 0 and error 0. Monitors are named by their device instance id: EnumerateMonitors
+  (98-only export, 12 argument bytes; error 0) lists them as a double-zero list (Enum\MONITOR\<model>\<instance>
+  with a Driver value on 95); 98 SE lists present monitors only (SetupDiGetClassDevs with DIGCF_PRESENT), so only
+  monitors Config Manager has a devnode for (HKEY_DYN_DATA\Config Manager\Enum, HardWareKey; the id as Config
+  Manager spells it) are listed, all of them when that key cannot be read. RegisterCMMA/W (ICMatchers "<id>" = DLL) takes a
   DLL with the ICM 2.0 module entry points whose CMGetInfo(CMM_IDENT) is the id (measured: 98 SE's own ICM32.DLL
   under another id is ERROR_INVALID_CMM), UnregisterCMMA/W ERROR_FILE_NOT_FOUND when there is none, SelectCMM TRUE
   for 'Win ' and a registered module, else ERROR_INVALID_CMM; transforms always use KernelEx's module.
@@ -1159,6 +1168,8 @@ so wine gives the same answers as 98 for everything but devices (below).
   sampled RenderTable from the B2A table of the intent - measured: no fallback, a matrix/TRC RGB profile is
   ERROR_INVALID_PROFILE), GetPS2ColorRenderingIntent (a ps2i tag, else ERROR_TAG_NOT_PRESENT); a profile's own
   ps2s/psd0..3 tags are passed on. 98 SE's text differs; a size query is TRUE with the exact size (98: an upper bound).
+  A colour space array KernelEx made leaves error 0, or ERROR_TAG_NOT_PRESENT for an RGB/Lab array of a matrix
+  profile without A2B0 (98 SE looked for the table first).
 - Hostile input (review of ICM2): every profile length, table count and tag size is checked without wrap-around
   (curv point counts, lut8/lut16 grid points checked per input channel - 255^8 wraps a DWORD -, the PCS side of a
   LUT must have three channels, GetColorProfileElementTag indexes), as are caller sizes (colour counts,
@@ -1169,7 +1180,19 @@ so wine gives the same answers as 98 for everything but devices (below).
   Closing a handle while another thread still uses it is the caller's error, as with any Win32 handle.
 - The rest with 98's answers: named colour functions (ERROR 2302 for profiles that are not named; ncl2 read for
   named ones), InternalGet/SetDeviceConfig (20 argument bytes; ERROR_INVALID_PARAMETER), GenerateCopyFilePaths (FALSE,
-  last error left), SpoolerCopyFileEvent (TRUE).
+  last error left), SpoolerCopyFileEvent (TRUE; events 1, 2, 3 and 5 leave ERROR_FILE_NOT_FOUND, black box under
+  wine). Every transform made, device link and association leaves error 0 as on 98 SE; CreateProfileFromLogColorSpace
+  and CreateDeviceLinkProfile with a NULL buffer pointer are TRUE (98 SE; nothing is returned); the logical colour
+  space profile is a locked moveable block as 98 SE's (GlobalSize of the pointer is below its size on 98 SE).
+- Colour values (round 7, first 98 SE vs 95 measurement): 98 SE's module (ICM32.DLL, called as a black box under wine
+  - its answers there are 98 SE's bit for bit) works in fixed point: TranslateColors and TranslateBitmapBits are the
+  same function (TranslateColors of i * 257 equals the bitmap answer for i), monotonic, with an input index close to
+  (v - v / 256) / 64 (8.2 bits; reproduces its steps on linear profiles but for 82 of 65536 inputs), RGB results of
+  matrix destinations as 8-bit * 257, gray and CMYK-source results as 8-bit * 256 and other LUT results with more
+  bits. The full chain (PCS precision, output tables, gamut answers) is not derived; KernelEx keeps its double
+  precision module, so colours differ by up to a few 1/255 (more in dark colours and for 98's gamut quirks). 98 SE's
+  device link is desc, wtpt, cprt, pseq, A2B0 as lut8 with 32 grid points, its pseq holding uninitialised bytes;
+  KernelEx's keeps its own layout (lut16, 25 points).
 - 95 only: Windows 95's COLOR folder has no "sRGB Color Space Profile.icm" (only its ICM 1.0 monitor profiles):
   reading that standard path when the file is missing gives an sRGB profile of KernelEx's own (IEC 61966-2-1: the
   1024-point curve, the Bradford-adapted D50 primaries ICC publishes), so LCS_sRGB transforms work; nothing is written

@@ -975,11 +975,16 @@ static BOOL lcs_profile(const LOGCOLORSPACEA* l, PBYTE* out)
 	static const DWORD lens[9] = { 114, 20, 20, 20, 20, 16, 16, 16, 56 };
 	static const LONG d50[3] = { 0x3db573ea, 0x40000000, 0x34cb295e };   /* 0.9642, 1, 0.8249 in 2.30 */
 	const CIEXYZ* ep = &l->lcsEndpoints.ciexyzRed;
-	HGLOBAL g = GlobalAlloc(GMEM_FIXED | GMEM_ZEROINIT, 538);
-	BYTE* d = (BYTE*) g;
+	/* measured: GlobalSize of 98 SE's buffer is below its size - 98 SE hands out a locked moveable block */
+	HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 538);
+	BYTE* d = g ? (BYTE*) GlobalLock(g) : NULL;
 	DWORD i, c, gam[3];
 	if (!d)
+	{
+		if (g)
+			GlobalFree(g);
 		return FALSE;
+	}
 	put32(d, 538);
 	put32(d + 4, 'Win ');
 	put32(d + 8, 0x02000000);
@@ -1042,11 +1047,14 @@ static BOOL lcs_profile(const LOGCOLORSPACEA* l, PBYTE* out)
 
 X95 BOOL WINAPI x95_CreateProfileFromLogColorSpaceA(LPLOGCOLORSPACEA l, PBYTE* out)
 {
-	if (!l || !out || IsBadWritePtr(out, 4) || l->lcsFilename[0])
+	if (!l || (out && IsBadWritePtr(out, 4)) || l->lcsFilename[0])
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
+	/* measured: a NULL buffer pointer is TRUE on 98 SE, the last error left alone (nothing is returned) */
+	if (!out)
+		return TRUE;
 	return lcs_profile(l, out);
 }
 
@@ -1086,6 +1094,8 @@ static HTRANSFORM new_transform(K95PROF** profs, DWORD n, const DWORD* intents, 
 	}
 	if (!(h = k95_handle_new(x, K95H_TRANSFORM)))
 		k95_cmm_delete(x);
+	else
+		SetLastError(0);                     /* measured: 98 SE leaves 0 after every transform it makes */
 	return h;
 }
 
@@ -1124,7 +1134,11 @@ static HPROFILE lcs_open(const LOGCOLORSPACEA* l)
 		pr.pProfileData = d;
 		pr.cbDataSize = be32(d);
 		h = k95_open_profile(&pr, PROFILE_READ, 0, OPEN_EXISTING, FALSE);
-		GlobalFree(d);
+		{
+			HGLOBAL g = GlobalHandle(d);
+			GlobalUnlock(g);
+			GlobalFree(g);
+		}
 		return h;
 	}
 }
@@ -1166,6 +1180,8 @@ X95 HTRANSFORM WINAPI x95_CreateColorTransformA(LPLOGCOLORSPACEA l, HPROFILE des
 		it[2] = flags & USE_RELATIVE_COLORIMETRIC ? INTENT_RELATIVE_COLORIMETRIC : INTENT_ABSOLUTE_COLORIMETRIC;
 	x = new_transform(p, n, it, n, flags);
 	x95_CloseColorProfile(src);
+	if (x)
+		SetLastError(0);
 	return x;
 }
 
@@ -1294,8 +1310,9 @@ X95 BOOL WINAPI x95_CreateDeviceLinkProfile(PHPROFILE list, DWORD n, PDWORD inte
 	K95XFORM* x;
 	DWORD i, err = 0, size;
 	BYTE* d;
-	if (!list || n < 2 || n > 0x0fffffff || !intents || !ni || ni > n || cmm != INDEX_DONT_CARE || !out
-	    || IsBadReadPtr(list, n * sizeof(HPROFILE)) || IsBadWritePtr(out, sizeof(*out)))
+	/* measured: a NULL buffer pointer is TRUE with error 0 on 98 SE (the link is made, nothing is returned) */
+	if (!list || n < 2 || n > 0x0fffffff || !intents || !ni || ni > n || cmm != INDEX_DONT_CARE
+	    || IsBadReadPtr(list, n * sizeof(HPROFILE)) || (out && IsBadWritePtr(out, sizeof(*out))))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -1319,7 +1336,11 @@ X95 BOOL WINAPI x95_CreateDeviceLinkProfile(PHPROFILE list, DWORD n, PDWORD inte
 	k95_free(p);
 	if (!d)
 		return FALSE;
-	*out = d;
+	if (out)
+		*out = d;
+	else
+		GlobalFree(d);
+	SetLastError(0);                         /* measured: 98 SE leaves 0 */
 	return TRUE;
 }
 

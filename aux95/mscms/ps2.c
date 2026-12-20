@@ -441,10 +441,18 @@ X95 BOOL WINAPI x95_GetPS2ColorSpaceArray(HPROFILE h, DWORD intent, DWORD type, 
 		SetLastError(ERROR_INVALID_PROFILE);
 		return FALSE;
 	}
-	if (!own_ps(p, 'ps2s', &o) && !csa(h, p, intent, type, &o))
+	if (!own_ps(p, 'ps2s', &o))
 	{
-		k95_free(o.b);
-		return FALSE;
+		DWORD len;
+		if (!csa(h, p, intent, type, &o))
+		{
+			k95_free(o.b);
+			return FALSE;
+		}
+		/* measured: 98 SE leaves error 0 after a colour space array it made, ERROR_TAG_NOT_PRESENT when an
+		 * RGB or Lab array came from the matrix of a profile without A2B0 (it looked for the table first) */
+		SetLastError((type == CSA_RGB || type == CSA_Lab) && be32(p->data + 16) == 'RGB '
+		             && !k95_prof_tag_data(p, 'A2B0', &len) ? ERROR_TAG_NOT_PRESENT : 0);
 	}
 	return answer(&o, buf, size, binary);
 }

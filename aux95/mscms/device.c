@@ -13,6 +13,7 @@
  *    ...\ICM\ICMatchers                                          colour matching modules, "<id>" = DLL
  *    printers: ...\Control\Print\Printers\<name>\PrinterDriverData  Files = REG_MULTI_SZ of the profile names
  *    monitors: the monitor's driver key, ICMProfile = the profile names (98 SE: REG_BINARY with a double zero)
+ *    STI devices (98's still image service, served here): Services\Class\<device name>\DeviceData, ICMProfile the same
  *  Monitors are named by their device instance id (EnumerateMonitors lists them: Enum\MONITOR\... on Windows 95).
  *  95 only: Windows 95's own GDI (ICM 1.0) reads the monitor's ICMProfile as a string (its monitor INFs write
  *  REG_SZ), so a list of one profile is written as REG_SZ there and longer lists as 98 SE's binary list; both
@@ -23,6 +24,20 @@
 
 #define ICMKEY "Software\\Microsoft\\Windows\\CurrentVersion\\ICM"
 #define PRINTERS "System\\CurrentControlSet\\Control\\Print\\Printers"
+
+enum { DEV_NONE, DEV_PRINTER, DEV_MONITOR, DEV_STI };
+
+/* where a device is looked for (98 SE, its calls watched as a black box under wine and its answers measured):
+ * monitors by their device instance id (case-sensitive), then printers, then STI - Windows 98's still image
+ * service, whose device values live in Services\Class\<device name>\DeviceData (98 SE wrote the ICMProfile list
+ * of the names DISPLAY and Monitor there and failed with error 0 for names without such a class key; 95 has no
+ * STI, so its registry layout is served here). Monitor profiles are looked for in all three, printer profiles
+ * among printers only, scanner profiles in STI only. */
+#define LOOK_MON 1
+#define LOOK_PRN 2
+#define LOOK_STI 4
+#define LOOK_ALL 7
+#define CLASSKEY "System\\CurrentControlSet\\Services\\Class"
 
 /* the device classes in the order Windows 98 SE enumerates installed profiles (results are prepended) */
 static const DWORD classes[7] = { 'mntr', 'prtr', 'scnr', 'link', 'abst', 'spac', 'nmcl' };
@@ -340,23 +355,34 @@ X95 BOOL WINAPI x95_InstallColorProfileA(PCSTR machine, PCSTR path)
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	CreateDirectoryA(dst, NULL);
-	strcat(dst, "\\");
-	strcat(dst, name);
-	if (lstrcmpiA(dst, path) && strchr(path, '\\'))
-		CopyFileA(path, dst, FALSE);
 	k95_sig_name(be32(hdr + 12), cls);
 	strcpy(key, ICMKEY "\\");
 	strcat(key, cls);
-	/* measured: the number of devices the profile is associated with (0 when installed), then the header's
-	 * manufacturer and model bytes; installing it again starts at 0 again */
-	memset(val, 0, 4);
-	memcpy(val + 4, hdr + 48, 8);
 	if ((e = RegCreateKeyA(HKEY_LOCAL_MACHINE, key, &k)) != ERROR_SUCCESS)
 	{
 		SetLastError(e);
 		return FALSE;
 	}
+	/* 98 SE (its calls watched as a black box): a profile already installed under its class is TRUE at once -
+	 * no copy, its association count kept - with error 0 */
+	{
+		DWORD t, nn = sizeof(val);
+		if (!RegQueryValueExA(k, name, NULL, &t, val, &nn))
+		{
+			RegCloseKey(k);
+			SetLastError(0);
+			return TRUE;
+		}
+	}
+	CreateDirectoryA(dst, NULL);
+	strcat(dst, "\\");
+	strcat(dst, name);
+	if (lstrcmpiA(dst, path) && strchr(path, '\\'))
+		CopyFileA(path, dst, FALSE);
+	/* measured: the number of devices the profile is associated with (0 when installed), then the header's
+	 * manufacturer and model bytes */
+	memset(val, 0, 4);
+	memcpy(val + 4, hdr + 48, 8);
 	e = RegSetValueExA(k, name, 0, REG_BINARY, val, sizeof(val));
 	RegCloseKey(k);
 	if (e)
@@ -364,6 +390,7 @@ X95 BOOL WINAPI x95_InstallColorProfileA(PCSTR machine, PCSTR path)
 		SetLastError(e);
 		return FALSE;
 	}
+	SetLastError(0);                         /* measured: 98 SE leaves 0 */
 	return TRUE;
 }
 
@@ -384,7 +411,7 @@ X95 BOOL WINAPI x95_InstallColorProfileW(PCWSTR machine, PCWSTR path)
 }
 
 /* the names of a device's profiles as a double-zero list (caller frees); NULL when it has none or is unknown */
-static char* device_list(const char* device, int* kind, char* where, DWORD* err);
+static char* device_list(const char* device, int* kind, char* where, DWORD* err, int look);
 static BOOL use_count(const char* name, DWORD cls, int add, DWORD* count);
 
 X95 BOOL WINAPI x95_UninstallColorProfileA(PCSTR machine, PCSTR path, BOOL del)
@@ -530,13 +557,16 @@ X95 BOOL WINAPI x95_EnumColorProfilesA(PCSTR machine, PENUMTYPEA e, PBYTE buf, P
 	{
 		int kind;
 		DWORD err;
-		char* list = device_list(e->pDeviceName, &kind, NULL, &err), *s;
-		/* measured: a device without profiles (or unknown) is TRUE at once, with a count of 0 */
+		char* list = device_list(e->pDeviceName, &kind, NULL, &err, LOOK_ALL), *s;
+		/* measured: a device without profiles (or unknown) is TRUE at once, with a count of 0; for an unknown
+		 * one 98 SE leaves error 0 (from STI) */
 		if (!list || !*list)
 		{
 			k95_free(list);
 			if (count)
 				*count = 0;
+			if (kind == DEV_NONE)
+				SetLastError(0);
 			return TRUE;
 		}
 		for (s = list ; *s ; s += strlen(s) + 1)
@@ -644,16 +674,48 @@ X95 BOOL WINAPI x95_EnumColorProfilesW(PCWSTR machine, PENUMTYPEW ew, PBYTE buf,
 
 /******************************** devices ********************************/
 
-enum { DEV_NONE, DEV_PRINTER, DEV_MONITOR };
 
-/* monitors: Enum\MONITOR\<model>\<instance> keys with Class=Monitor; the id is MONITOR\<model>\<instance>, the
- * driver key Services\Class\<Driver> (Windows 95 and 98 keep them there) */
+/* monitors: Enum\MONITOR\<model>\<instance> keys with a Driver value; the id is MONITOR\<model>\<instance>, the
+ * driver key Services\Class\<Driver> (Windows 95 and 98 keep them there). 98 SE lists the present monitors only
+ * (SetupDiGetClassDevs with DIGCF_PRESENT): a device is present when Config Manager has a devnode for it
+ * (HKEY_DYN_DATA\Config Manager\Enum\*, HardWareKey = its Enum path, the id as Config Manager spells it); without
+ * that key every monitor of the registry is listed. */
 typedef BOOL (*MONFN)(const char* id, const char* driver, void* ctx);
+
+/* the id of a present device whose Enum path is path (case-insensitive), copied to id; FALSE when it is absent.
+ * *have is set when Config Manager's list could be read at all. */
+static BOOL present_id(const char* path, char* id, DWORD size, BOOL* have)
+{
+	HKEY cm, d;
+	char sub[64], hw[300];
+	DWORD i, n, type;
+	BOOL found = FALSE;
+	*have = FALSE;
+	if (RegOpenKeyA(HKEY_DYN_DATA, "Config Manager\\Enum", &cm))
+		return FALSE;
+	*have = TRUE;
+	for (i = 0 ; !found && !RegEnumKeyA(cm, i, sub, sizeof(sub)) ; i++)
+	{
+		if (RegOpenKeyA(cm, sub, &d))
+			continue;
+		n = sizeof(hw) - 1;
+		memset(hw, 0, sizeof(hw));
+		if (!RegQueryValueExA(d, "HardWareKey", NULL, &type, (BYTE*) hw, &n) && type == REG_SZ
+		    && hw[0] && !lstrcmpiA(hw, path) && strlen(hw) < size)
+		{
+			strcpy(id, hw);
+			found = TRUE;
+		}
+		RegCloseKey(d);
+	}
+	RegCloseKey(cm);
+	return found;
+}
 
 static void each_monitor(MONFN fn, void* ctx)
 {
 	HKEY e, m, inst;
-	char model[128], id[128], drv[128], path[300];
+	char model[128], id[128], drv[128], path[300], pid[300];
 	DWORD i, j, n, type;
 	if (RegOpenKeyA(HKEY_LOCAL_MACHINE, "Enum\\MONITOR", &e))
 		return;
@@ -665,19 +727,23 @@ static void each_monitor(MONFN fn, void* ctx)
 		{
 			if (RegOpenKeyA(m, id, &inst))
 				continue;
-			n = sizeof(drv);
-			drv[0] = 0;
+			n = sizeof(drv) - 1;
+			memset(drv, 0, sizeof(drv));
 			if (!RegQueryValueExA(inst, "Driver", NULL, &type, (BYTE*) drv, &n) && type == REG_SZ && drv[0])
 			{
 				char full[300];
+				BOOL have;
 				wsprintfA(path, "MONITOR\\%s\\%s", model, id);
-				wsprintfA(full, "System\\CurrentControlSet\\Services\\Class\\%s", drv);
-				if (!fn(path, full, ctx))
+				wsprintfA(full, CLASSKEY "\\%s", drv);
+				if (present_id(path, pid, sizeof(pid), &have) || !have)
 				{
-					RegCloseKey(inst);
-					RegCloseKey(m);
-					RegCloseKey(e);
-					return;
+					if (!fn(have ? pid : path, full, ctx))
+					{
+						RegCloseKey(inst);
+						RegCloseKey(m);
+						RegCloseKey(e);
+						return;
+					}
 				}
 			}
 			RegCloseKey(inst);
@@ -692,19 +758,33 @@ typedef struct { const char* id; char* key; BOOL found; } FINDMON;
 static BOOL find_mon(const char* id, const char* driver, void* ctx)
 {
 	FINDMON* f = (FINDMON*) ctx;
-	if (lstrcmpiA(id, f->id))
+	if (lstrcmpA(id, f->id))
 		return TRUE;
 	strcpy(f->key, driver);
 	f->found = TRUE;
 	return FALSE;
 }
 
-/* the registry key and value of a device's list */
-static int device_key(const char* device, char* key, const char** value)
+/* the registry key and value of a device's list, looked for where look says */
+static int device_key(const char* device, char* key, const char** value, int look)
 {
 	FINDMON f;
 	HKEY k;
-	if (strlen(device) < 200)
+	if (look & LOOK_MON)
+	{
+		f.id = device;
+		f.key = key;
+		f.found = FALSE;
+		each_monitor(find_mon, &f);
+		if (f.found)
+		{
+			*value = "ICMProfile";
+			return DEV_MONITOR;
+		}
+	}
+	if (strlen(device) >= 200)
+		return DEV_NONE;
+	if (look & LOOK_PRN)
 	{
 		strcpy(key, PRINTERS "\\");
 		strcat(key, device);
@@ -716,26 +796,29 @@ static int device_key(const char* device, char* key, const char** value)
 			return DEV_PRINTER;
 		}
 	}
-	f.id = device;
-	f.key = key;
-	f.found = FALSE;
-	each_monitor(find_mon, &f);
-	if (f.found)
+	if ((look & LOOK_STI) && device[0])
 	{
-		*value = "ICMProfile";
-		return DEV_MONITOR;
+		strcpy(key, CLASSKEY "\\");
+		strcat(key, device);
+		if (!RegOpenKeyA(HKEY_LOCAL_MACHINE, key, &k))
+		{
+			RegCloseKey(k);
+			strcat(key, "\\DeviceData");
+			*value = "ICMProfile";
+			return DEV_STI;
+		}
 	}
 	return DEV_NONE;
 }
 
-static char* device_list(const char* device, int* kind, char* where, DWORD* err)
+static char* device_list(const char* device, int* kind, char* where, DWORD* err, int look)
 {
 	char key[300];
 	const char* value;
 	HKEY k;
 	DWORD n = 0, type;
 	char* list;
-	*kind = device_key(device, key, &value);
+	*kind = device_key(device, key, &value, look);
 	if (where)
 		strcpy(where, key);
 	if (*kind == DEV_NONE)
@@ -745,6 +828,8 @@ static char* device_list(const char* device, int* kind, char* where, DWORD* err)
 	}
 	if (RegOpenKeyA(HKEY_LOCAL_MACHINE, key, &k))
 	{
+		if (*kind == DEV_STI)                /* no DeviceData yet: no profiles */
+			return (char*) k95_alloc(2);
 		*err = ERROR_FILE_NOT_FOUND;
 		return NULL;
 	}
@@ -805,9 +890,9 @@ static BOOL write_list(int kind, const char* key, const char* l)
 	return TRUE;
 }
 
-/* measured: the profile must be readable in the colour directory (ERROR_INVALID_PROFILE); a scanner profile is
- * refused for any device (203; 98 SE looks for scanners through STI, which has none here); printers take monitor
- * profiles. Other classes are refused like scanner profiles. */
+/* measured: the profile must be readable in the colour directory (ERROR_INVALID_PROFILE); printers take monitor
+ * profiles; scanner profiles go to STI devices only (see device_key); other classes are refused (203). 98 SE
+ * leaves error 0 after an association or disassociation it made. */
 static BOOL associate(const char* machine, const char* profile, const char* device, BOOL add)
 {
 	char key[300], path[MAX_PATH], *list, *n;
@@ -839,19 +924,19 @@ static BOOL associate(const char* machine, const char* profile, const char* devi
 		if (!file_header(path, hdr, NULL))
 			return FALSE;
 		cls = be32(hdr + 12);
-		if (cls != 'mntr' && cls != 'prtr')
+		if (cls != 'mntr' && cls != 'prtr' && cls != 'scnr')
 		{
 			SetLastError(ERROR_ENVVAR_NOT_FOUND);
 			return FALSE;
 		}
 	}
-	list = device_list(device, &kind, key, &err);
 	/* measured: a printer profile is looked for among printers only (ERROR_FILE_NOT_FOUND), a monitor profile
-	 * among printers and monitors (not found: 203) */
-	if (add && (!list ? cls == 'mntr' : kind == DEV_MONITOR && cls == 'prtr'))
+	 * among monitors, printers and STI devices, a scanner profile among STI devices only (not found: error 0) */
+	list = device_list(device, &kind, key, &err, !add ? LOOK_ALL : cls == 'prtr' ? LOOK_PRN : cls == 'scnr' ? LOOK_STI
+	                   : LOOK_ALL);
+	if (add && !list && kind == DEV_NONE)
 	{
-		k95_free(list);
-		SetLastError(cls == 'mntr' ? ERROR_ENVVAR_NOT_FOUND : ERROR_FILE_NOT_FOUND);
+		SetLastError(cls == 'prtr' ? ERROR_FILE_NOT_FOUND : 0);
 		return FALSE;
 	}
 	if (!list)
@@ -908,6 +993,8 @@ static BOOL associate(const char* machine, const char* profile, const char* devi
 		if (add || file_header(path, h2, NULL))
 			use_count(name, be32((add ? hdr : h2) + 12), add ? 1 : -1, &c);
 	}
+	if (r)
+		SetLastError(0);
 	return r;
 }
 
@@ -1024,6 +1111,7 @@ X95 BOOL WINAPI x95_EnumerateMonitors(PBYTE buf, PDWORD size, PDWORD count)
 	buf[n.len] = 0;
 	*size = need;
 	k95_free(n.buf);
+	SetLastError(0);                         /* measured: 98 SE leaves 0 */
 	return TRUE;
 }
 
@@ -1172,7 +1260,9 @@ X95 BOOL WINAPI x95_InternalSetDeviceConfig(DWORD a, DWORD b, DWORD c, DWORD d, 
 }
 
 /* Windows NT spooler helpers; measured on 98 SE: GenerateCopyFilePaths FALSE with the last error left alone,
- * SpoolerCopyFileEvent TRUE */
+ * SpoolerCopyFileEvent TRUE, for the events 1, 2, 3 and 5 (COPYFILE_EVENT_SET_PRINTER_DATAEX, _DELETE_PRINTER,
+ * _SET_PRINTER_DATA, _DELETE_PRINTER_CONNECTION) with ERROR_FILE_NOT_FOUND whatever the names (98 SE's MSCMS
+ * called as a black box under wine: the other event numbers leave the error alone) */
 X95 BOOL WINAPI x95_GenerateCopyFilePaths(DWORD a, DWORD b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g, DWORD h, DWORD i)
 {
 	return FALSE;
@@ -1180,5 +1270,7 @@ X95 BOOL WINAPI x95_GenerateCopyFilePaths(DWORD a, DWORD b, DWORD c, DWORD d, DW
 
 X95 BOOL WINAPI x95_SpoolerCopyFileEvent(DWORD a, DWORD b, DWORD c)
 {
+	if (c == 1 || c == 2 || c == 3 || c == 5)
+		SetLastError(ERROR_FILE_NOT_FOUND);
 	return TRUE;
 }
