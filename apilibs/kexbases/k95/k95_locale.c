@@ -785,9 +785,10 @@ K95API("KERNEL32", int, GetDateFormatA, 24, (LCID Locale, DWORD dwFlags, CONST S
 	int r;
 	if (!lpFormat && unknown98(id))
 		return unknown_answer(Locale);
-	/* the names path reads the date and the format itself: only for arguments that cannot fault here (95 answers
-	 * any other) */
-	if (names && ((lpDate && IsBadReadPtr(lpDate, sizeof(SYSTEMTIME)))
+	/* the names path reads the date and the format itself: only for arguments that cannot fault here, and not for a
+	 * negative cchDate (its own call to 95 with the date first could set another last error than 95's answer to the
+	 * whole call; 95 answers any of these) */
+	if (names && (cchDate < 0 || (lpDate && IsBadReadPtr(lpDate, sizeof(SYSTEMTIME)))
 			|| (lpFormat && IsBadStringPtrA(lpFormat, 0x7fffffff))
 			|| (cchDate > 0 && (!lpDateStr || IsBadWritePtr(lpDateStr, cchDate)))))
 		names = FALSE;
