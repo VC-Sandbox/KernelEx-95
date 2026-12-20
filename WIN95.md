@@ -2109,6 +2109,12 @@ invalid instruction there, and works with the VxD). That is a system-wide change
 user chooses it. Making it per program would need the VxD to set CR4.OSFXSR at each thread switch only for threads of
 processes KernelEx runs with its extensions (KernelEx telling the VxD which processes those are); not built.
 
+Fixed after pre-release 1: on the path for a thread switched to without a save area, the hook called a C helper
+(note_noarea) while EDX held the saved CR0, and wrote EDX back to CR0 when CR0.TS had been set. The helper may change
+EDX, so CR0 could become 8 (protected mode and paging off): seen on 95 under KVM as an emulation failure right after
+a restart that started about 50 programs at once (RunOnce). EDX is now saved around the call. ksse and that restart
+pass with the fixed VxD.
+
 Install: copy SSE95.VXD to `C:\WINDOWS\KERNELEX` and import `sse95/sse95.reg` (StaticVxD key), then restart;
 deleting the key turns it off.
 
