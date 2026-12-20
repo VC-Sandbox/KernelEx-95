@@ -797,9 +797,11 @@ K95API("USER32", int, GetMouseMovePoints, 20, (UINT cbSize, LPMOUSEMOVEPOINT lpp
  * (1) answer a millisecond clock on 98 SE (16120/16124 in one boot, 30181/30186 in another, 1010 more after
  * Sleep(1000), the same value for 0 and 1 a moment apart) and 0 for 2 and 3. The probe's "clock:" lines (s98g, one
  * boot) show GetTickCount minus exactly 131072 (20000h), twice 0.9 s apart, growing 501 ms over Sleep(500) and not
- * reset by a mouse move or a key press - not an idle timer. Whether 131072 is the same in every boot and what 98
- * answers while the uptime is below it is not measured (one boot only; the round-7 "clock: GetTickCount" line in a
- * second fresh boot settles it), so 0 stays here for every argument. None of them changes the last error. */
+ * reset by a mouse move or a key press - not an idle timer. Parity round 14 (s98z, the probe's "clock late:" line at
+ * an uptime of 231235 ms): the value was 34627 = GetTickCount - 196608, the low 16 bits of GetTickCount (in every
+ * earlier boot the uptime lay between 131072 and 196607 ms, where both readings agree). So UserTickleTimer(0) and
+ * (1) answer GetTickCount's low word, 2 and 3 answer 0, as measured; other arguments are not measured and answer 0.
+ * None of them changes the last error. */
 K95API("USER32", BOOL, HasSystemSleepStarted, 0, (void))
 {
 	return FALSE;
@@ -817,7 +819,7 @@ K95API("USER32", DWORD, UserSetDeviceHoldState, 8, (DWORD a, DWORD b))
 
 K95API("USER32", DWORD, UserTickleTimer, 4, (DWORD a))
 {
-	return 0;
+	return a <= 1 ? (GetTickCount() & 0xFFFF) : 0;
 }
 
 /******************************** clipboard ********************************/
