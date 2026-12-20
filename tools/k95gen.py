@@ -88,7 +88,7 @@ def stub_zero(code):
 
 # K95API functions of an OPTIONAL DLL that stand in for "not implemented" stubs of a copy Microsoft's updates
 # install on Windows 95 ('u': kept only while such a copy is installed and exports the name as a stub or not at
-# all - e.g. CFGMGR32 4.10.1422, whose _Ex forms only return 2Ch) or that adjust that copy's real function ('o').
+# all - e.g. CFGMGR32 4.10.1422, whose _Ex and W forms only return 2Ch) or that adjust that copy's real function ('o').
 # aux95's own copy has them all, so neither kind is used without an installed copy.
 OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o'})}
 

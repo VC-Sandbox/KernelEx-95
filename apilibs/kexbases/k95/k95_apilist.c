@@ -1764,61 +1764,72 @@ static const apilib_named_api k95_setupapi_named_apis[] =
 static const char k95_setupapi_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 extern "C" DWORD WINAPI CFGMGR32_CM_Add_Empty_Log_Conf(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Add_Empty_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Add_Empty_Log_Conf_Ex(void) __asm__("_k95_CM_Add_Empty_Log_Conf_Ex@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Add_IDA(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Add_IDW(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Add_ID_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Add_ID_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Add_IDW(void) __asm__("_k95_CM_Add_IDW@12");
+extern "C" void k95sym_CM_Add_ID_ExA(void) __asm__("_k95_CM_Add_ID_ExA@16");
+extern "C" void k95sym_CM_Add_ID_ExW(void) __asm__("_k95_CM_Add_ID_ExW@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Add_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Add_Res_Des(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Add_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Add_Res_Des_Ex(void) __asm__("_k95_CM_Add_Res_Des_Ex@28");
+extern "C" void k95sym_CM_Connect_MachineA(void) __asm__("_k95_CM_Connect_MachineA@8");
+extern "C" void k95sym_CM_Connect_MachineW(void) __asm__("_k95_CM_Connect_MachineW@8");
 extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNodeA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNodeW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNode_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Create_DevNode_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Create_DevNodeW(void) __asm__("_k95_CM_Create_DevNodeW@16");
+extern "C" void k95sym_CM_Create_DevNode_ExA(void) __asm__("_k95_CM_Create_DevNode_ExA@20");
+extern "C" void k95sym_CM_Create_DevNode_ExW(void) __asm__("_k95_CM_Create_DevNode_ExW@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Create_Range_List(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Delete_Class_Key(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Delete_Class_Key_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Delete_Class_Key_Ex(void) __asm__("_k95_CM_Delete_Class_Key_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Delete_DevNode_Key(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Delete_DevNode_Key_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Delete_DevNode_Key_Ex(void) __asm__("_k95_CM_Delete_DevNode_Key_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Delete_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Detect_Resource_Conflict(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Detect_Resource_Conflict_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Detect_Resource_Conflict_Ex(void) __asm__("_k95_CM_Detect_Resource_Conflict_Ex@28");
 extern "C" DWORD WINAPI CFGMGR32_CM_Disable_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Disable_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Disable_DevNode_Ex(void) __asm__("_k95_CM_Disable_DevNode_Ex@12");
+extern "C" void k95sym_CM_Disconnect_Machine(void) __asm__("_k95_CM_Disconnect_Machine@4");
 extern "C" DWORD WINAPI CFGMGR32_CM_Dup_Range_List(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Enable_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Enable_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Enable_DevNode_Ex(void) __asm__("_k95_CM_Enable_DevNode_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Classes(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Classes_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Enumerate_Classes_Ex(void) __asm__("_k95_CM_Enumerate_Classes_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_EnumeratorsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_EnumeratorsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Enumerators_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Enumerate_Enumerators_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Enumerate_EnumeratorsW(void) __asm__("_k95_CM_Enumerate_EnumeratorsW@16");
+extern "C" void k95sym_CM_Enumerate_Enumerators_ExA(void) __asm__("_k95_CM_Enumerate_Enumerators_ExA@20");
+extern "C" void k95sym_CM_Enumerate_Enumerators_ExW(void) __asm__("_k95_CM_Enumerate_Enumerators_ExW@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Find_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_First_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Free_Log_Conf(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Free_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Free_Log_Conf_Ex(void) __asm__("_k95_CM_Free_Log_Conf_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Free_Log_Conf_Handle(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Free_Range_List(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Free_Res_Des_Ex(void) __asm__("_k95_CM_Free_Res_Des_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Free_Res_Des_Handle(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" void k95sym_CM_Get_Child_Ex(void) __asm__("_k95_CM_Get_Child_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_NameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_NameW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_Name_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Key_Name_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Class_Key_NameW(void) __asm__("_k95_CM_Get_Class_Key_NameW@16");
+extern "C" void k95sym_CM_Get_Class_Key_Name_ExA(void) __asm__("_k95_CM_Get_Class_Key_Name_ExA@20");
+extern "C" void k95sym_CM_Get_Class_Key_Name_ExW(void) __asm__("_k95_CM_Get_Class_Key_Name_ExW@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_NameA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_NameW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Name_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Class_Name_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Class_NameW(void) __asm__("_k95_CM_Get_Class_NameW@16");
+extern "C" void k95sym_CM_Get_Class_Name_ExA(void) __asm__("_k95_CM_Get_Class_Name_ExA@20");
+extern "C" void k95sym_CM_Get_Class_Name_ExW(void) __asm__("_k95_CM_Get_Class_Name_ExW@20");
 extern "C" void k95sym_CM_Get_Depth_Ex(void) __asm__("_k95_CM_Get_Depth_Ex@16");
+extern "C" void k95sym_CM_Get_DevNode_Registry_PropertyW(void) __asm__("_k95_CM_Get_DevNode_Registry_PropertyW@24");
 extern "C" void k95sym_CM_Get_DevNode_Registry_Property_ExA(void) __asm__("_k95_CM_Get_DevNode_Registry_Property_ExA@28");
+extern "C" void k95sym_CM_Get_DevNode_Registry_Property_ExW(void) __asm__("_k95_CM_Get_DevNode_Registry_Property_ExW@28");
 extern "C" void k95sym_CM_Get_DevNode_Status_Ex(void) __asm__("_k95_CM_Get_DevNode_Status_Ex@20");
+extern "C" void k95sym_CM_Get_Device_IDW(void) __asm__("_k95_CM_Get_Device_IDW@16");
 extern "C" void k95sym_CM_Get_Device_ID_ExA(void) __asm__("_k95_CM_Get_Device_ID_ExA@20");
+extern "C" void k95sym_CM_Get_Device_ID_ExW(void) __asm__("_k95_CM_Get_Device_ID_ExW@20");
+extern "C" void k95sym_CM_Get_Device_ID_ListW(void) __asm__("_k95_CM_Get_Device_ID_ListW@16");
 extern "C" void k95sym_CM_Get_Device_ID_List_ExA(void) __asm__("_k95_CM_Get_Device_ID_List_ExA@20");
+extern "C" void k95sym_CM_Get_Device_ID_List_ExW(void) __asm__("_k95_CM_Get_Device_ID_List_ExW@20");
+extern "C" void k95sym_CM_Get_Device_ID_List_SizeW(void) __asm__("_k95_CM_Get_Device_ID_List_SizeW@12");
 extern "C" void k95sym_CM_Get_Device_ID_List_Size_ExA(void) __asm__("_k95_CM_Get_Device_ID_List_Size_ExA@16");
+extern "C" void k95sym_CM_Get_Device_ID_List_Size_ExW(void) __asm__("_k95_CM_Get_Device_ID_List_Size_ExW@16");
 extern "C" void k95sym_CM_Get_Device_ID_Size_Ex(void) __asm__("_k95_CM_Get_Device_ID_Size_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_AliasA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_AliasW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
@@ -1833,84 +1844,86 @@ extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_SizeW(DWORD a0, DW
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_Size_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Device_Interface_List_Size_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_First_Log_Conf(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_First_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_First_Log_Conf_Ex(void) __asm__("_k95_CM_Get_First_Log_Conf_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Global_State(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Global_State_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Global_State_Ex(void) __asm__("_k95_CM_Get_Global_State_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_FlagsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_FlagsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_Flags_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_HW_Prof_Flags_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_HW_Prof_FlagsW(void) __asm__("_k95_CM_Get_HW_Prof_FlagsW@16");
+extern "C" void k95sym_CM_Get_HW_Prof_Flags_ExA(void) __asm__("_k95_CM_Get_HW_Prof_Flags_ExA@20");
+extern "C" void k95sym_CM_Get_HW_Prof_Flags_ExW(void) __asm__("_k95_CM_Get_HW_Prof_Flags_ExW@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_InfoA(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_InfoW(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_Info_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Hardware_Profile_Info_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Hardware_Profile_InfoW(void) __asm__("_k95_CM_Get_Hardware_Profile_InfoW@12");
+extern "C" void k95sym_CM_Get_Hardware_Profile_Info_ExA(void) __asm__("_k95_CM_Get_Hardware_Profile_Info_ExA@16");
+extern "C" void k95sym_CM_Get_Hardware_Profile_Info_ExW(void) __asm__("_k95_CM_Get_Hardware_Profile_Info_ExW@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Log_Conf_Priority(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Log_Conf_Priority_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Log_Conf(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Log_Conf_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Next_Log_Conf_Ex(void) __asm__("_k95_CM_Get_Next_Log_Conf_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Res_Des(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Next_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Next_Res_Des_Ex(void) __asm__("_k95_CM_Get_Next_Res_Des_Ex@24");
 extern "C" void k95sym_CM_Get_Parent_Ex(void) __asm__("_k95_CM_Get_Parent_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Res_Des_Data_Ex(void) __asm__("_k95_CM_Get_Res_Des_Data_Ex@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data_Size(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Get_Res_Des_Data_Size_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Get_Res_Des_Data_Size_Ex(void) __asm__("_k95_CM_Get_Res_Des_Data_Size_Ex@16");
 extern "C" void k95sym_CM_Get_Sibling_Ex(void) __asm__("_k95_CM_Get_Sibling_Ex@16");
 extern "C" void k95sym_CM_Get_Version_Ex(void) __asm__("_k95_CM_Get_Version_Ex@4");
 extern "C" DWORD WINAPI CFGMGR32_CM_Intersect_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Invert_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Is_Dock_Station_Present(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Locate_DevNodeW(void) __asm__("_k95_CM_Locate_DevNodeW@12");
 extern "C" void k95sym_CM_Locate_DevNode_ExA(void) __asm__("_k95_CM_Locate_DevNode_ExA@16");
+extern "C" void k95sym_CM_Locate_DevNode_ExW(void) __asm__("_k95_CM_Locate_DevNode_ExW@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Merge_Range_List(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Modify_Res_Des(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Modify_Res_Des_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Modify_Res_Des_Ex(void) __asm__("_k95_CM_Modify_Res_Des_Ex@28");
 extern "C" DWORD WINAPI CFGMGR32_CM_Move_DevNode(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Move_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Move_DevNode_Ex(void) __asm__("_k95_CM_Move_DevNode_Ex@16");
 extern "C" DWORD WINAPI CFGMGR32_CM_Next_Range(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_KeyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_KeyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_Key_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Open_Class_Key_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Open_Class_KeyW(void) __asm__("_k95_CM_Open_Class_KeyW@24");
+extern "C" void k95sym_CM_Open_Class_Key_ExA(void) __asm__("_k95_CM_Open_Class_Key_ExA@28");
+extern "C" void k95sym_CM_Open_Class_Key_ExW(void) __asm__("_k95_CM_Open_Class_Key_ExW@28");
 extern "C" void k95sym_CM_Open_DevNode_Key_Ex(void) __asm__("_k95_CM_Open_DevNode_Key_Ex@28");
 extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Data(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Data_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Query_Arbitrator_Free_Data_Ex(void) __asm__("_k95_CM_Query_Arbitrator_Free_Data_Ex@24");
 extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Size(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Query_Arbitrator_Free_Size_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Query_Arbitrator_Free_Size_Ex(void) __asm__("_k95_CM_Query_Arbitrator_Free_Size_Ex@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Query_Remove_SubTree(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Query_Remove_SubTree_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Query_Remove_SubTree_Ex(void) __asm__("_k95_CM_Query_Remove_SubTree_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Reenumerate_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Reenumerate_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Reenumerate_DevNode_Ex(void) __asm__("_k95_CM_Reenumerate_DevNode_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Driver(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Driver_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Register_Device_Driver_Ex(void) __asm__("_k95_CM_Register_Device_Driver_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_InterfaceA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_InterfaceW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Interface_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Register_Device_Interface_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Remove_SubTree(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Remove_SubTree_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Remove_SubTree_Ex(void) __asm__("_k95_CM_Remove_SubTree_Ex@12");
 extern "C" void k95sym_CM_Remove_Unmarked_Children_Ex(void) __asm__("_k95_CM_Remove_Unmarked_Children_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Request_Eject_PC(void) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" void k95sym_CM_Reset_Children_Marks(void) __asm__("_k95_CM_Reset_Children_Marks@8");
 extern "C" void k95sym_CM_Reset_Children_Marks_Ex(void) __asm__("_k95_CM_Reset_Children_Marks_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Run_Detection(DWORD a0) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Run_Detection_Ex(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Run_Detection_Ex(void) __asm__("_k95_CM_Run_Detection_Ex@8");
 extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Problem(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Problem_Ex(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_PropertyA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_PropertyW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_Property_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Set_DevNode_Registry_Property_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Set_DevNode_Registry_PropertyW(void) __asm__("_k95_CM_Set_DevNode_Registry_PropertyW@20");
+extern "C" void k95sym_CM_Set_DevNode_Registry_Property_ExA(void) __asm__("_k95_CM_Set_DevNode_Registry_Property_ExA@24");
+extern "C" void k95sym_CM_Set_DevNode_Registry_Property_ExW(void) __asm__("_k95_CM_Set_DevNode_Registry_Property_ExW@24");
 extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Set_HW_Prof_Ex(void) __asm__("_k95_CM_Set_HW_Prof_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_FlagsA(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_FlagsW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_Flags_ExA(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Set_HW_Prof_Flags_ExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Set_HW_Prof_FlagsW(void) __asm__("_k95_CM_Set_HW_Prof_FlagsW@16");
+extern "C" void k95sym_CM_Set_HW_Prof_Flags_ExA(void) __asm__("_k95_CM_Set_HW_Prof_Flags_ExA@20");
+extern "C" void k95sym_CM_Set_HW_Prof_Flags_ExW(void) __asm__("_k95_CM_Set_HW_Prof_Flags_ExW@20");
 extern "C" DWORD WINAPI CFGMGR32_CM_Setup_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Setup_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Setup_DevNode_Ex(void) __asm__("_k95_CM_Setup_DevNode_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Test_Range_Available(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Uninstall_DevNode(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
-extern "C" DWORD WINAPI CFGMGR32_CM_Uninstall_DevNode_Ex(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
+extern "C" void k95sym_CM_Uninstall_DevNode_Ex(void) __asm__("_k95_CM_Uninstall_DevNode_Ex@12");
 extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_InterfaceA(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_InterfaceW(DWORD a0, DWORD a1) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_Interface_ExA(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 0x34; } /* as aux95 */
@@ -1919,61 +1932,72 @@ extern "C" DWORD WINAPI CFGMGR32_CM_Unregister_Device_Interface_ExW(DWORD a0, DW
 static const apilib_named_api k95_cfgmgr32_named_apis[] =
 {
 	DECL_API("CM_Add_Empty_Log_Conf", CFGMGR32_CM_Add_Empty_Log_Conf),
-	DECL_API("CM_Add_Empty_Log_Conf_Ex", CFGMGR32_CM_Add_Empty_Log_Conf_Ex),
+	DECL_API("CM_Add_Empty_Log_Conf_Ex", k95sym_CM_Add_Empty_Log_Conf_Ex),
 	DECL_API("CM_Add_IDA", CFGMGR32_CM_Add_IDA),
-	DECL_API("CM_Add_IDW", CFGMGR32_CM_Add_IDW),
-	DECL_API("CM_Add_ID_ExA", CFGMGR32_CM_Add_ID_ExA),
-	DECL_API("CM_Add_ID_ExW", CFGMGR32_CM_Add_ID_ExW),
+	DECL_API("CM_Add_IDW", k95sym_CM_Add_IDW),
+	DECL_API("CM_Add_ID_ExA", k95sym_CM_Add_ID_ExA),
+	DECL_API("CM_Add_ID_ExW", k95sym_CM_Add_ID_ExW),
 	DECL_API("CM_Add_Range", CFGMGR32_CM_Add_Range),
 	DECL_API("CM_Add_Res_Des", CFGMGR32_CM_Add_Res_Des),
-	DECL_API("CM_Add_Res_Des_Ex", CFGMGR32_CM_Add_Res_Des_Ex),
+	DECL_API("CM_Add_Res_Des_Ex", k95sym_CM_Add_Res_Des_Ex),
+	DECL_API("CM_Connect_MachineA", k95sym_CM_Connect_MachineA),
+	DECL_API("CM_Connect_MachineW", k95sym_CM_Connect_MachineW),
 	DECL_API("CM_Create_DevNodeA", CFGMGR32_CM_Create_DevNodeA),
-	DECL_API("CM_Create_DevNodeW", CFGMGR32_CM_Create_DevNodeW),
-	DECL_API("CM_Create_DevNode_ExA", CFGMGR32_CM_Create_DevNode_ExA),
-	DECL_API("CM_Create_DevNode_ExW", CFGMGR32_CM_Create_DevNode_ExW),
+	DECL_API("CM_Create_DevNodeW", k95sym_CM_Create_DevNodeW),
+	DECL_API("CM_Create_DevNode_ExA", k95sym_CM_Create_DevNode_ExA),
+	DECL_API("CM_Create_DevNode_ExW", k95sym_CM_Create_DevNode_ExW),
 	DECL_API("CM_Create_Range_List", CFGMGR32_CM_Create_Range_List),
 	DECL_API("CM_Delete_Class_Key", CFGMGR32_CM_Delete_Class_Key),
-	DECL_API("CM_Delete_Class_Key_Ex", CFGMGR32_CM_Delete_Class_Key_Ex),
+	DECL_API("CM_Delete_Class_Key_Ex", k95sym_CM_Delete_Class_Key_Ex),
 	DECL_API("CM_Delete_DevNode_Key", CFGMGR32_CM_Delete_DevNode_Key),
-	DECL_API("CM_Delete_DevNode_Key_Ex", CFGMGR32_CM_Delete_DevNode_Key_Ex),
+	DECL_API("CM_Delete_DevNode_Key_Ex", k95sym_CM_Delete_DevNode_Key_Ex),
 	DECL_API("CM_Delete_Range", CFGMGR32_CM_Delete_Range),
 	DECL_API("CM_Detect_Resource_Conflict", CFGMGR32_CM_Detect_Resource_Conflict),
-	DECL_API("CM_Detect_Resource_Conflict_Ex", CFGMGR32_CM_Detect_Resource_Conflict_Ex),
+	DECL_API("CM_Detect_Resource_Conflict_Ex", k95sym_CM_Detect_Resource_Conflict_Ex),
 	DECL_API("CM_Disable_DevNode", CFGMGR32_CM_Disable_DevNode),
-	DECL_API("CM_Disable_DevNode_Ex", CFGMGR32_CM_Disable_DevNode_Ex),
+	DECL_API("CM_Disable_DevNode_Ex", k95sym_CM_Disable_DevNode_Ex),
+	DECL_API("CM_Disconnect_Machine", k95sym_CM_Disconnect_Machine),
 	DECL_API("CM_Dup_Range_List", CFGMGR32_CM_Dup_Range_List),
 	DECL_API("CM_Enable_DevNode", CFGMGR32_CM_Enable_DevNode),
-	DECL_API("CM_Enable_DevNode_Ex", CFGMGR32_CM_Enable_DevNode_Ex),
+	DECL_API("CM_Enable_DevNode_Ex", k95sym_CM_Enable_DevNode_Ex),
 	DECL_API("CM_Enumerate_Classes", CFGMGR32_CM_Enumerate_Classes),
-	DECL_API("CM_Enumerate_Classes_Ex", CFGMGR32_CM_Enumerate_Classes_Ex),
+	DECL_API("CM_Enumerate_Classes_Ex", k95sym_CM_Enumerate_Classes_Ex),
 	DECL_API("CM_Enumerate_EnumeratorsA", CFGMGR32_CM_Enumerate_EnumeratorsA),
-	DECL_API("CM_Enumerate_EnumeratorsW", CFGMGR32_CM_Enumerate_EnumeratorsW),
-	DECL_API("CM_Enumerate_Enumerators_ExA", CFGMGR32_CM_Enumerate_Enumerators_ExA),
-	DECL_API("CM_Enumerate_Enumerators_ExW", CFGMGR32_CM_Enumerate_Enumerators_ExW),
+	DECL_API("CM_Enumerate_EnumeratorsW", k95sym_CM_Enumerate_EnumeratorsW),
+	DECL_API("CM_Enumerate_Enumerators_ExA", k95sym_CM_Enumerate_Enumerators_ExA),
+	DECL_API("CM_Enumerate_Enumerators_ExW", k95sym_CM_Enumerate_Enumerators_ExW),
 	DECL_API("CM_Find_Range", CFGMGR32_CM_Find_Range),
 	DECL_API("CM_First_Range", CFGMGR32_CM_First_Range),
 	DECL_API("CM_Free_Log_Conf", CFGMGR32_CM_Free_Log_Conf),
-	DECL_API("CM_Free_Log_Conf_Ex", CFGMGR32_CM_Free_Log_Conf_Ex),
+	DECL_API("CM_Free_Log_Conf_Ex", k95sym_CM_Free_Log_Conf_Ex),
 	DECL_API("CM_Free_Log_Conf_Handle", CFGMGR32_CM_Free_Log_Conf_Handle),
 	DECL_API("CM_Free_Range_List", CFGMGR32_CM_Free_Range_List),
 	DECL_API("CM_Free_Res_Des", CFGMGR32_CM_Free_Res_Des),
-	DECL_API("CM_Free_Res_Des_Ex", CFGMGR32_CM_Free_Res_Des_Ex),
+	DECL_API("CM_Free_Res_Des_Ex", k95sym_CM_Free_Res_Des_Ex),
 	DECL_API("CM_Free_Res_Des_Handle", CFGMGR32_CM_Free_Res_Des_Handle),
 	DECL_API("CM_Get_Child_Ex", k95sym_CM_Get_Child_Ex),
 	DECL_API("CM_Get_Class_Key_NameA", CFGMGR32_CM_Get_Class_Key_NameA),
-	DECL_API("CM_Get_Class_Key_NameW", CFGMGR32_CM_Get_Class_Key_NameW),
-	DECL_API("CM_Get_Class_Key_Name_ExA", CFGMGR32_CM_Get_Class_Key_Name_ExA),
-	DECL_API("CM_Get_Class_Key_Name_ExW", CFGMGR32_CM_Get_Class_Key_Name_ExW),
+	DECL_API("CM_Get_Class_Key_NameW", k95sym_CM_Get_Class_Key_NameW),
+	DECL_API("CM_Get_Class_Key_Name_ExA", k95sym_CM_Get_Class_Key_Name_ExA),
+	DECL_API("CM_Get_Class_Key_Name_ExW", k95sym_CM_Get_Class_Key_Name_ExW),
 	DECL_API("CM_Get_Class_NameA", CFGMGR32_CM_Get_Class_NameA),
-	DECL_API("CM_Get_Class_NameW", CFGMGR32_CM_Get_Class_NameW),
-	DECL_API("CM_Get_Class_Name_ExA", CFGMGR32_CM_Get_Class_Name_ExA),
-	DECL_API("CM_Get_Class_Name_ExW", CFGMGR32_CM_Get_Class_Name_ExW),
+	DECL_API("CM_Get_Class_NameW", k95sym_CM_Get_Class_NameW),
+	DECL_API("CM_Get_Class_Name_ExA", k95sym_CM_Get_Class_Name_ExA),
+	DECL_API("CM_Get_Class_Name_ExW", k95sym_CM_Get_Class_Name_ExW),
 	DECL_API("CM_Get_Depth_Ex", k95sym_CM_Get_Depth_Ex),
+	DECL_API("CM_Get_DevNode_Registry_PropertyW", k95sym_CM_Get_DevNode_Registry_PropertyW),
 	DECL_API("CM_Get_DevNode_Registry_Property_ExA", k95sym_CM_Get_DevNode_Registry_Property_ExA),
+	DECL_API("CM_Get_DevNode_Registry_Property_ExW", k95sym_CM_Get_DevNode_Registry_Property_ExW),
 	DECL_API("CM_Get_DevNode_Status_Ex", k95sym_CM_Get_DevNode_Status_Ex),
+	DECL_API("CM_Get_Device_IDW", k95sym_CM_Get_Device_IDW),
 	DECL_API("CM_Get_Device_ID_ExA", k95sym_CM_Get_Device_ID_ExA),
+	DECL_API("CM_Get_Device_ID_ExW", k95sym_CM_Get_Device_ID_ExW),
+	DECL_API("CM_Get_Device_ID_ListW", k95sym_CM_Get_Device_ID_ListW),
 	DECL_API("CM_Get_Device_ID_List_ExA", k95sym_CM_Get_Device_ID_List_ExA),
+	DECL_API("CM_Get_Device_ID_List_ExW", k95sym_CM_Get_Device_ID_List_ExW),
+	DECL_API("CM_Get_Device_ID_List_SizeW", k95sym_CM_Get_Device_ID_List_SizeW),
 	DECL_API("CM_Get_Device_ID_List_Size_ExA", k95sym_CM_Get_Device_ID_List_Size_ExA),
+	DECL_API("CM_Get_Device_ID_List_Size_ExW", k95sym_CM_Get_Device_ID_List_Size_ExW),
 	DECL_API("CM_Get_Device_ID_Size_Ex", k95sym_CM_Get_Device_ID_Size_Ex),
 	DECL_API("CM_Get_Device_Interface_AliasA", CFGMGR32_CM_Get_Device_Interface_AliasA),
 	DECL_API("CM_Get_Device_Interface_AliasW", CFGMGR32_CM_Get_Device_Interface_AliasW),
@@ -1988,84 +2012,86 @@ static const apilib_named_api k95_cfgmgr32_named_apis[] =
 	DECL_API("CM_Get_Device_Interface_List_Size_ExA", CFGMGR32_CM_Get_Device_Interface_List_Size_ExA),
 	DECL_API("CM_Get_Device_Interface_List_Size_ExW", CFGMGR32_CM_Get_Device_Interface_List_Size_ExW),
 	DECL_API("CM_Get_First_Log_Conf", CFGMGR32_CM_Get_First_Log_Conf),
-	DECL_API("CM_Get_First_Log_Conf_Ex", CFGMGR32_CM_Get_First_Log_Conf_Ex),
+	DECL_API("CM_Get_First_Log_Conf_Ex", k95sym_CM_Get_First_Log_Conf_Ex),
 	DECL_API("CM_Get_Global_State", CFGMGR32_CM_Get_Global_State),
-	DECL_API("CM_Get_Global_State_Ex", CFGMGR32_CM_Get_Global_State_Ex),
+	DECL_API("CM_Get_Global_State_Ex", k95sym_CM_Get_Global_State_Ex),
 	DECL_API("CM_Get_HW_Prof_FlagsA", CFGMGR32_CM_Get_HW_Prof_FlagsA),
-	DECL_API("CM_Get_HW_Prof_FlagsW", CFGMGR32_CM_Get_HW_Prof_FlagsW),
-	DECL_API("CM_Get_HW_Prof_Flags_ExA", CFGMGR32_CM_Get_HW_Prof_Flags_ExA),
-	DECL_API("CM_Get_HW_Prof_Flags_ExW", CFGMGR32_CM_Get_HW_Prof_Flags_ExW),
+	DECL_API("CM_Get_HW_Prof_FlagsW", k95sym_CM_Get_HW_Prof_FlagsW),
+	DECL_API("CM_Get_HW_Prof_Flags_ExA", k95sym_CM_Get_HW_Prof_Flags_ExA),
+	DECL_API("CM_Get_HW_Prof_Flags_ExW", k95sym_CM_Get_HW_Prof_Flags_ExW),
 	DECL_API("CM_Get_Hardware_Profile_InfoA", CFGMGR32_CM_Get_Hardware_Profile_InfoA),
-	DECL_API("CM_Get_Hardware_Profile_InfoW", CFGMGR32_CM_Get_Hardware_Profile_InfoW),
-	DECL_API("CM_Get_Hardware_Profile_Info_ExA", CFGMGR32_CM_Get_Hardware_Profile_Info_ExA),
-	DECL_API("CM_Get_Hardware_Profile_Info_ExW", CFGMGR32_CM_Get_Hardware_Profile_Info_ExW),
+	DECL_API("CM_Get_Hardware_Profile_InfoW", k95sym_CM_Get_Hardware_Profile_InfoW),
+	DECL_API("CM_Get_Hardware_Profile_Info_ExA", k95sym_CM_Get_Hardware_Profile_Info_ExA),
+	DECL_API("CM_Get_Hardware_Profile_Info_ExW", k95sym_CM_Get_Hardware_Profile_Info_ExW),
 	DECL_API("CM_Get_Log_Conf_Priority", CFGMGR32_CM_Get_Log_Conf_Priority),
 	DECL_API("CM_Get_Log_Conf_Priority_Ex", CFGMGR32_CM_Get_Log_Conf_Priority_Ex),
 	DECL_API("CM_Get_Next_Log_Conf", CFGMGR32_CM_Get_Next_Log_Conf),
-	DECL_API("CM_Get_Next_Log_Conf_Ex", CFGMGR32_CM_Get_Next_Log_Conf_Ex),
+	DECL_API("CM_Get_Next_Log_Conf_Ex", k95sym_CM_Get_Next_Log_Conf_Ex),
 	DECL_API("CM_Get_Next_Res_Des", CFGMGR32_CM_Get_Next_Res_Des),
-	DECL_API("CM_Get_Next_Res_Des_Ex", CFGMGR32_CM_Get_Next_Res_Des_Ex),
+	DECL_API("CM_Get_Next_Res_Des_Ex", k95sym_CM_Get_Next_Res_Des_Ex),
 	DECL_API("CM_Get_Parent_Ex", k95sym_CM_Get_Parent_Ex),
 	DECL_API("CM_Get_Res_Des_Data", CFGMGR32_CM_Get_Res_Des_Data),
-	DECL_API("CM_Get_Res_Des_Data_Ex", CFGMGR32_CM_Get_Res_Des_Data_Ex),
+	DECL_API("CM_Get_Res_Des_Data_Ex", k95sym_CM_Get_Res_Des_Data_Ex),
 	DECL_API("CM_Get_Res_Des_Data_Size", CFGMGR32_CM_Get_Res_Des_Data_Size),
-	DECL_API("CM_Get_Res_Des_Data_Size_Ex", CFGMGR32_CM_Get_Res_Des_Data_Size_Ex),
+	DECL_API("CM_Get_Res_Des_Data_Size_Ex", k95sym_CM_Get_Res_Des_Data_Size_Ex),
 	DECL_API("CM_Get_Sibling_Ex", k95sym_CM_Get_Sibling_Ex),
 	DECL_API("CM_Get_Version_Ex", k95sym_CM_Get_Version_Ex),
 	DECL_API("CM_Intersect_Range_List", CFGMGR32_CM_Intersect_Range_List),
 	DECL_API("CM_Invert_Range_List", CFGMGR32_CM_Invert_Range_List),
 	DECL_API("CM_Is_Dock_Station_Present", CFGMGR32_CM_Is_Dock_Station_Present),
+	DECL_API("CM_Locate_DevNodeW", k95sym_CM_Locate_DevNodeW),
 	DECL_API("CM_Locate_DevNode_ExA", k95sym_CM_Locate_DevNode_ExA),
+	DECL_API("CM_Locate_DevNode_ExW", k95sym_CM_Locate_DevNode_ExW),
 	DECL_API("CM_Merge_Range_List", CFGMGR32_CM_Merge_Range_List),
 	DECL_API("CM_Modify_Res_Des", CFGMGR32_CM_Modify_Res_Des),
-	DECL_API("CM_Modify_Res_Des_Ex", CFGMGR32_CM_Modify_Res_Des_Ex),
+	DECL_API("CM_Modify_Res_Des_Ex", k95sym_CM_Modify_Res_Des_Ex),
 	DECL_API("CM_Move_DevNode", CFGMGR32_CM_Move_DevNode),
-	DECL_API("CM_Move_DevNode_Ex", CFGMGR32_CM_Move_DevNode_Ex),
+	DECL_API("CM_Move_DevNode_Ex", k95sym_CM_Move_DevNode_Ex),
 	DECL_API("CM_Next_Range", CFGMGR32_CM_Next_Range),
 	DECL_API("CM_Open_Class_KeyA", CFGMGR32_CM_Open_Class_KeyA),
-	DECL_API("CM_Open_Class_KeyW", CFGMGR32_CM_Open_Class_KeyW),
-	DECL_API("CM_Open_Class_Key_ExA", CFGMGR32_CM_Open_Class_Key_ExA),
-	DECL_API("CM_Open_Class_Key_ExW", CFGMGR32_CM_Open_Class_Key_ExW),
+	DECL_API("CM_Open_Class_KeyW", k95sym_CM_Open_Class_KeyW),
+	DECL_API("CM_Open_Class_Key_ExA", k95sym_CM_Open_Class_Key_ExA),
+	DECL_API("CM_Open_Class_Key_ExW", k95sym_CM_Open_Class_Key_ExW),
 	DECL_API("CM_Open_DevNode_Key_Ex", k95sym_CM_Open_DevNode_Key_Ex),
 	DECL_API("CM_Query_Arbitrator_Free_Data", CFGMGR32_CM_Query_Arbitrator_Free_Data),
-	DECL_API("CM_Query_Arbitrator_Free_Data_Ex", CFGMGR32_CM_Query_Arbitrator_Free_Data_Ex),
+	DECL_API("CM_Query_Arbitrator_Free_Data_Ex", k95sym_CM_Query_Arbitrator_Free_Data_Ex),
 	DECL_API("CM_Query_Arbitrator_Free_Size", CFGMGR32_CM_Query_Arbitrator_Free_Size),
-	DECL_API("CM_Query_Arbitrator_Free_Size_Ex", CFGMGR32_CM_Query_Arbitrator_Free_Size_Ex),
+	DECL_API("CM_Query_Arbitrator_Free_Size_Ex", k95sym_CM_Query_Arbitrator_Free_Size_Ex),
 	DECL_API("CM_Query_Remove_SubTree", CFGMGR32_CM_Query_Remove_SubTree),
-	DECL_API("CM_Query_Remove_SubTree_Ex", CFGMGR32_CM_Query_Remove_SubTree_Ex),
+	DECL_API("CM_Query_Remove_SubTree_Ex", k95sym_CM_Query_Remove_SubTree_Ex),
 	DECL_API("CM_Reenumerate_DevNode", CFGMGR32_CM_Reenumerate_DevNode),
-	DECL_API("CM_Reenumerate_DevNode_Ex", CFGMGR32_CM_Reenumerate_DevNode_Ex),
+	DECL_API("CM_Reenumerate_DevNode_Ex", k95sym_CM_Reenumerate_DevNode_Ex),
 	DECL_API("CM_Register_Device_Driver", CFGMGR32_CM_Register_Device_Driver),
-	DECL_API("CM_Register_Device_Driver_Ex", CFGMGR32_CM_Register_Device_Driver_Ex),
+	DECL_API("CM_Register_Device_Driver_Ex", k95sym_CM_Register_Device_Driver_Ex),
 	DECL_API("CM_Register_Device_InterfaceA", CFGMGR32_CM_Register_Device_InterfaceA),
 	DECL_API("CM_Register_Device_InterfaceW", CFGMGR32_CM_Register_Device_InterfaceW),
 	DECL_API("CM_Register_Device_Interface_ExA", CFGMGR32_CM_Register_Device_Interface_ExA),
 	DECL_API("CM_Register_Device_Interface_ExW", CFGMGR32_CM_Register_Device_Interface_ExW),
 	DECL_API("CM_Remove_SubTree", CFGMGR32_CM_Remove_SubTree),
-	DECL_API("CM_Remove_SubTree_Ex", CFGMGR32_CM_Remove_SubTree_Ex),
+	DECL_API("CM_Remove_SubTree_Ex", k95sym_CM_Remove_SubTree_Ex),
 	DECL_API("CM_Remove_Unmarked_Children_Ex", k95sym_CM_Remove_Unmarked_Children_Ex),
 	DECL_API("CM_Request_Eject_PC", CFGMGR32_CM_Request_Eject_PC),
 	DECL_API("CM_Reset_Children_Marks", k95sym_CM_Reset_Children_Marks),
 	DECL_API("CM_Reset_Children_Marks_Ex", k95sym_CM_Reset_Children_Marks_Ex),
 	DECL_API("CM_Run_Detection", CFGMGR32_CM_Run_Detection),
-	DECL_API("CM_Run_Detection_Ex", CFGMGR32_CM_Run_Detection_Ex),
+	DECL_API("CM_Run_Detection_Ex", k95sym_CM_Run_Detection_Ex),
 	DECL_API("CM_Set_DevNode_Problem", CFGMGR32_CM_Set_DevNode_Problem),
 	DECL_API("CM_Set_DevNode_Problem_Ex", CFGMGR32_CM_Set_DevNode_Problem_Ex),
 	DECL_API("CM_Set_DevNode_Registry_PropertyA", CFGMGR32_CM_Set_DevNode_Registry_PropertyA),
-	DECL_API("CM_Set_DevNode_Registry_PropertyW", CFGMGR32_CM_Set_DevNode_Registry_PropertyW),
-	DECL_API("CM_Set_DevNode_Registry_Property_ExA", CFGMGR32_CM_Set_DevNode_Registry_Property_ExA),
-	DECL_API("CM_Set_DevNode_Registry_Property_ExW", CFGMGR32_CM_Set_DevNode_Registry_Property_ExW),
+	DECL_API("CM_Set_DevNode_Registry_PropertyW", k95sym_CM_Set_DevNode_Registry_PropertyW),
+	DECL_API("CM_Set_DevNode_Registry_Property_ExA", k95sym_CM_Set_DevNode_Registry_Property_ExA),
+	DECL_API("CM_Set_DevNode_Registry_Property_ExW", k95sym_CM_Set_DevNode_Registry_Property_ExW),
 	DECL_API("CM_Set_HW_Prof", CFGMGR32_CM_Set_HW_Prof),
-	DECL_API("CM_Set_HW_Prof_Ex", CFGMGR32_CM_Set_HW_Prof_Ex),
+	DECL_API("CM_Set_HW_Prof_Ex", k95sym_CM_Set_HW_Prof_Ex),
 	DECL_API("CM_Set_HW_Prof_FlagsA", CFGMGR32_CM_Set_HW_Prof_FlagsA),
-	DECL_API("CM_Set_HW_Prof_FlagsW", CFGMGR32_CM_Set_HW_Prof_FlagsW),
-	DECL_API("CM_Set_HW_Prof_Flags_ExA", CFGMGR32_CM_Set_HW_Prof_Flags_ExA),
-	DECL_API("CM_Set_HW_Prof_Flags_ExW", CFGMGR32_CM_Set_HW_Prof_Flags_ExW),
+	DECL_API("CM_Set_HW_Prof_FlagsW", k95sym_CM_Set_HW_Prof_FlagsW),
+	DECL_API("CM_Set_HW_Prof_Flags_ExA", k95sym_CM_Set_HW_Prof_Flags_ExA),
+	DECL_API("CM_Set_HW_Prof_Flags_ExW", k95sym_CM_Set_HW_Prof_Flags_ExW),
 	DECL_API("CM_Setup_DevNode", CFGMGR32_CM_Setup_DevNode),
-	DECL_API("CM_Setup_DevNode_Ex", CFGMGR32_CM_Setup_DevNode_Ex),
+	DECL_API("CM_Setup_DevNode_Ex", k95sym_CM_Setup_DevNode_Ex),
 	DECL_API("CM_Test_Range_Available", CFGMGR32_CM_Test_Range_Available),
 	DECL_API("CM_Uninstall_DevNode", CFGMGR32_CM_Uninstall_DevNode),
-	DECL_API("CM_Uninstall_DevNode_Ex", CFGMGR32_CM_Uninstall_DevNode_Ex),
+	DECL_API("CM_Uninstall_DevNode_Ex", k95sym_CM_Uninstall_DevNode_Ex),
 	DECL_API("CM_Unregister_Device_InterfaceA", CFGMGR32_CM_Unregister_Device_InterfaceA),
 	DECL_API("CM_Unregister_Device_InterfaceW", CFGMGR32_CM_Unregister_Device_InterfaceW),
 	DECL_API("CM_Unregister_Device_Interface_ExA", CFGMGR32_CM_Unregister_Device_Interface_ExA),
@@ -2073,7 +2099,7 @@ static const apilib_named_api k95_cfgmgr32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it), u = stands in for a stub of an installed Microsoft copy (dropped without one) */
-static const char k95_cfgmgr32_kinds[] = "fffffffffffffffffffffffffffffffffffffffffuffffffffuuuuuuuffffffffffffffffffffffffffffffuffffuufffuffffffffffuffffffffffffffffufoufffffffffffffffffffffff";
+static const char k95_cfgmgr32_kinds[] = "fufuuuffuuufuuuffufuffufuuffufufuuufffufffufufuuufuuuuuuuuuuuuuuuuuufffffffffffffufufuuufuuufffufuufufuuufffuuuffufuffuuuufufufufufufffffuufoufufffuuufufuuufuffuffff";
 
 extern "C" void k95sym_DeskSetCurrentScheme(void) __asm__("_k95_DeskSetCurrentScheme@4");
 extern "C" void k95sym_DeskSetCurrentSchemeA(void) __asm__("_k95_DeskSetCurrentSchemeA@4");
@@ -2168,9 +2194,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[995];
-apilib_named_api k95_kept_apis[995];
-extern "C" const int k95_kept_apis_size = 995;
+extern "C" apilib_named_api k95_kept_apis[1008];
+apilib_named_api k95_kept_apis[1008];
+extern "C" const int k95_kept_apis_size = 1008;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2884,49 +2910,107 @@ extern "C" const int k95_kept_apis_size = 995;
  *   SETUPAPI.pSetupIsGuidNull: left out (aux95 implements it)
  *   SETUPAPI.pSetupMakeSurePathExists: left out (aux95 implements it)
  *   SETUPAPI.pSetupStringFromGuid: left out (aux95 implements it)
- *   CFGMGR32.CM_Connect_MachineA: left out (aux95 implements it)
- *   CFGMGR32.CM_Connect_MachineW: left out (aux95 implements it)
- *   CFGMGR32.CM_Disconnect_Machine: left out (aux95 implements it)
+ *   CFGMGR32.CM_Add_Empty_Log_Conf_Ex: k95/*.c
+ *   CFGMGR32.CM_Add_IDW: k95/*.c
+ *   CFGMGR32.CM_Add_ID_ExA: k95/*.c
+ *   CFGMGR32.CM_Add_ID_ExW: k95/*.c
+ *   CFGMGR32.CM_Add_Res_Des_Ex: k95/*.c
+ *   CFGMGR32.CM_Connect_MachineA: k95/*.c
+ *   CFGMGR32.CM_Connect_MachineW: k95/*.c
+ *   CFGMGR32.CM_Create_DevNodeW: k95/*.c
+ *   CFGMGR32.CM_Create_DevNode_ExA: k95/*.c
+ *   CFGMGR32.CM_Create_DevNode_ExW: k95/*.c
+ *   CFGMGR32.CM_Delete_Class_Key_Ex: k95/*.c
+ *   CFGMGR32.CM_Delete_DevNode_Key_Ex: k95/*.c
+ *   CFGMGR32.CM_Detect_Resource_Conflict_Ex: k95/*.c
+ *   CFGMGR32.CM_Disable_DevNode_Ex: k95/*.c
+ *   CFGMGR32.CM_Disconnect_Machine: k95/*.c
+ *   CFGMGR32.CM_Enable_DevNode_Ex: k95/*.c
+ *   CFGMGR32.CM_Enumerate_Classes_Ex: k95/*.c
+ *   CFGMGR32.CM_Enumerate_EnumeratorsW: k95/*.c
+ *   CFGMGR32.CM_Enumerate_Enumerators_ExA: k95/*.c
+ *   CFGMGR32.CM_Enumerate_Enumerators_ExW: k95/*.c
+ *   CFGMGR32.CM_Free_Log_Conf_Ex: k95/*.c
+ *   CFGMGR32.CM_Free_Res_Des_Ex: k95/*.c
  *   CFGMGR32.CM_Get_Child: left out (aux95 implements it)
  *   CFGMGR32.CM_Get_Child_Ex: k95/*.c
+ *   CFGMGR32.CM_Get_Class_Key_NameW: k95/*.c
+ *   CFGMGR32.CM_Get_Class_Key_Name_ExA: k95/*.c
+ *   CFGMGR32.CM_Get_Class_Key_Name_ExW: k95/*.c
+ *   CFGMGR32.CM_Get_Class_NameW: k95/*.c
+ *   CFGMGR32.CM_Get_Class_Name_ExA: k95/*.c
+ *   CFGMGR32.CM_Get_Class_Name_ExW: k95/*.c
  *   CFGMGR32.CM_Get_Depth: left out (aux95 implements it)
  *   CFGMGR32.CM_Get_Depth_Ex: k95/*.c
  *   CFGMGR32.CM_Get_DevNode_Registry_PropertyA: left out (aux95 implements it)
- *   CFGMGR32.CM_Get_DevNode_Registry_PropertyW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Registry_PropertyW: k95/*.c
  *   CFGMGR32.CM_Get_DevNode_Registry_Property_ExA: k95/*.c
- *   CFGMGR32.CM_Get_DevNode_Registry_Property_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_DevNode_Registry_Property_ExW: k95/*.c
  *   CFGMGR32.CM_Get_DevNode_Status: left out (aux95 implements it)
  *   CFGMGR32.CM_Get_DevNode_Status_Ex: k95/*.c
  *   CFGMGR32.CM_Get_Device_IDA: left out (aux95 implements it)
- *   CFGMGR32.CM_Get_Device_IDW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_IDW: k95/*.c
  *   CFGMGR32.CM_Get_Device_ID_ExA: k95/*.c
- *   CFGMGR32.CM_Get_Device_ID_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_ExW: k95/*.c
  *   CFGMGR32.CM_Get_Device_ID_ListA: left out (aux95 implements it)
- *   CFGMGR32.CM_Get_Device_ID_ListW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_ListW: k95/*.c
  *   CFGMGR32.CM_Get_Device_ID_List_ExA: k95/*.c
- *   CFGMGR32.CM_Get_Device_ID_List_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_List_ExW: k95/*.c
  *   CFGMGR32.CM_Get_Device_ID_List_SizeA: left out (aux95 implements it)
- *   CFGMGR32.CM_Get_Device_ID_List_SizeW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_List_SizeW: k95/*.c
  *   CFGMGR32.CM_Get_Device_ID_List_Size_ExA: k95/*.c
- *   CFGMGR32.CM_Get_Device_ID_List_Size_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Get_Device_ID_List_Size_ExW: k95/*.c
  *   CFGMGR32.CM_Get_Device_ID_Size: left out (aux95 implements it)
  *   CFGMGR32.CM_Get_Device_ID_Size_Ex: k95/*.c
+ *   CFGMGR32.CM_Get_First_Log_Conf_Ex: k95/*.c
+ *   CFGMGR32.CM_Get_Global_State_Ex: k95/*.c
+ *   CFGMGR32.CM_Get_HW_Prof_FlagsW: k95/*.c
+ *   CFGMGR32.CM_Get_HW_Prof_Flags_ExA: k95/*.c
+ *   CFGMGR32.CM_Get_HW_Prof_Flags_ExW: k95/*.c
+ *   CFGMGR32.CM_Get_Hardware_Profile_InfoW: k95/*.c
+ *   CFGMGR32.CM_Get_Hardware_Profile_Info_ExA: k95/*.c
+ *   CFGMGR32.CM_Get_Hardware_Profile_Info_ExW: k95/*.c
+ *   CFGMGR32.CM_Get_Next_Log_Conf_Ex: k95/*.c
+ *   CFGMGR32.CM_Get_Next_Res_Des_Ex: k95/*.c
  *   CFGMGR32.CM_Get_Parent: left out (aux95 implements it)
  *   CFGMGR32.CM_Get_Parent_Ex: k95/*.c
+ *   CFGMGR32.CM_Get_Res_Des_Data_Ex: k95/*.c
+ *   CFGMGR32.CM_Get_Res_Des_Data_Size_Ex: k95/*.c
  *   CFGMGR32.CM_Get_Sibling: left out (aux95 implements it)
  *   CFGMGR32.CM_Get_Sibling_Ex: k95/*.c
  *   CFGMGR32.CM_Get_Version: left out (aux95 implements it)
  *   CFGMGR32.CM_Get_Version_Ex: k95/*.c
  *   CFGMGR32.CM_Locate_DevNodeA: left out (aux95 implements it)
- *   CFGMGR32.CM_Locate_DevNodeW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Locate_DevNodeW: k95/*.c
  *   CFGMGR32.CM_Locate_DevNode_ExA: k95/*.c
- *   CFGMGR32.CM_Locate_DevNode_ExW: left out (aux95 implements it)
+ *   CFGMGR32.CM_Locate_DevNode_ExW: k95/*.c
+ *   CFGMGR32.CM_Modify_Res_Des_Ex: k95/*.c
+ *   CFGMGR32.CM_Move_DevNode_Ex: k95/*.c
+ *   CFGMGR32.CM_Open_Class_KeyW: k95/*.c
+ *   CFGMGR32.CM_Open_Class_Key_ExA: k95/*.c
+ *   CFGMGR32.CM_Open_Class_Key_ExW: k95/*.c
  *   CFGMGR32.CM_Open_DevNode_Key: left out (aux95 implements it)
  *   CFGMGR32.CM_Open_DevNode_Key_Ex: k95/*.c
+ *   CFGMGR32.CM_Query_Arbitrator_Free_Data_Ex: k95/*.c
+ *   CFGMGR32.CM_Query_Arbitrator_Free_Size_Ex: k95/*.c
+ *   CFGMGR32.CM_Query_Remove_SubTree_Ex: k95/*.c
+ *   CFGMGR32.CM_Reenumerate_DevNode_Ex: k95/*.c
+ *   CFGMGR32.CM_Register_Device_Driver_Ex: k95/*.c
+ *   CFGMGR32.CM_Remove_SubTree_Ex: k95/*.c
  *   CFGMGR32.CM_Remove_Unmarked_Children: left out (aux95 implements it)
  *   CFGMGR32.CM_Remove_Unmarked_Children_Ex: k95/*.c
  *   CFGMGR32.CM_Reset_Children_Marks: k95/*.c
  *   CFGMGR32.CM_Reset_Children_Marks_Ex: k95/*.c
+ *   CFGMGR32.CM_Run_Detection_Ex: k95/*.c
+ *   CFGMGR32.CM_Set_DevNode_Registry_PropertyW: k95/*.c
+ *   CFGMGR32.CM_Set_DevNode_Registry_Property_ExA: k95/*.c
+ *   CFGMGR32.CM_Set_DevNode_Registry_Property_ExW: k95/*.c
+ *   CFGMGR32.CM_Set_HW_Prof_Ex: k95/*.c
+ *   CFGMGR32.CM_Set_HW_Prof_FlagsW: k95/*.c
+ *   CFGMGR32.CM_Set_HW_Prof_Flags_ExA: k95/*.c
+ *   CFGMGR32.CM_Set_HW_Prof_Flags_ExW: k95/*.c
+ *   CFGMGR32.CM_Setup_DevNode_Ex: k95/*.c
+ *   CFGMGR32.CM_Uninstall_DevNode_Ex: k95/*.c
  *   DESK.CPL.DeskSetCurrentScheme: k95/*.c
  *   DESK.CPL.DeskSetCurrentSchemeA: k95/*.c
  *   DESK.CPL.DeskSetCurrentSchemeW: k95/*.c

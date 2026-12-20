@@ -119,8 +119,8 @@ X95 CONFIGRET WINAPI x95_CM_Locate_DevNodeW(PDEVINST pdnDevInst, DEVINSTID_W pDe
 	return x95_CM_Locate_DevNodeA(pdnDevInst, a, ulFlags);
 }
 
-X95 CONFIGRET WINAPI x95_CM_Locate_DevNode_ExA(PDEVINST p, DEVINSTID_A id, ULONG f, HMACHINE m) { return x95_CM_Locate_DevNodeA(p, id, f); }
-X95 CONFIGRET WINAPI x95_CM_Locate_DevNode_ExW(PDEVINST p, DEVINSTID_W id, ULONG f, HMACHINE m) { return x95_CM_Locate_DevNodeW(p, id, f); }
+X95 CONFIGRET WINAPI x95_CM_Locate_DevNode_ExA(PDEVINST p, DEVINSTID_A id, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Locate_DevNodeA(p, id, f); }
+X95 CONFIGRET WINAPI x95_CM_Locate_DevNode_ExW(PDEVINST p, DEVINSTID_W id, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Locate_DevNodeW(p, id, f); }
 
 static CONFIGRET relative(PDEVINST pdn, DEVINST dn, const char* which)
 {
@@ -139,9 +139,9 @@ static CONFIGRET relative(PDEVINST pdn, DEVINST dn, const char* which)
 X95 CONFIGRET WINAPI x95_CM_Get_Child(PDEVINST pdn, DEVINST dn, ULONG f) { return relative(pdn, dn, "Child"); }
 X95 CONFIGRET WINAPI x95_CM_Get_Sibling(PDEVINST pdn, DEVINST dn, ULONG f) { return relative(pdn, dn, "Sibling"); }
 X95 CONFIGRET WINAPI x95_CM_Get_Parent(PDEVINST pdn, DEVINST dn, ULONG f) { return relative(pdn, dn, "Parent"); }
-X95 CONFIGRET WINAPI x95_CM_Get_Child_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return relative(pdn, dn, "Child"); }
-X95 CONFIGRET WINAPI x95_CM_Get_Sibling_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return relative(pdn, dn, "Sibling"); }
-X95 CONFIGRET WINAPI x95_CM_Get_Parent_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return relative(pdn, dn, "Parent"); }
+X95 CONFIGRET WINAPI x95_CM_Get_Child_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : relative(pdn, dn, "Child"); }
+X95 CONFIGRET WINAPI x95_CM_Get_Sibling_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : relative(pdn, dn, "Sibling"); }
+X95 CONFIGRET WINAPI x95_CM_Get_Parent_Ex(PDEVINST pdn, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : relative(pdn, dn, "Parent"); }
 
 X95 CONFIGRET WINAPI x95_CM_Get_Depth(PULONG pulDepth, DEVINST dn, ULONG f)
 {
@@ -161,7 +161,7 @@ X95 CONFIGRET WINAPI x95_CM_Get_Depth(PULONG pulDepth, DEVINST dn, ULONG f)
 	return CR_SUCCESS;
 }
 
-X95 CONFIGRET WINAPI x95_CM_Get_Depth_Ex(PULONG pulDepth, DEVINST dn, ULONG f, HMACHINE m) { return x95_CM_Get_Depth(pulDepth, dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Depth_Ex(PULONG pulDepth, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Depth(pulDepth, dn, f); }
 
 /******************************** IDs and status ********************************/
 
@@ -176,7 +176,7 @@ X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_Size(PULONG pulLen, DEVINST dn, ULONG 
 	return CR_SUCCESS;
 }
 
-X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_Size_Ex(PULONG pulLen, DEVINST dn, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_Size(pulLen, dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_Size_Ex(PULONG pulLen, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Device_ID_Size(pulLen, dn, f); }
 
 X95 CONFIGRET WINAPI x95_CM_Get_Device_IDA(DEVINST dn, PCHAR Buffer, ULONG BufferLen, ULONG f)
 {
@@ -207,8 +207,8 @@ X95 CONFIGRET WINAPI x95_CM_Get_Device_IDW(DEVINST dn, PWCHAR Buffer, ULONG Buff
 	return n < BufferLen ? CR_SUCCESS : CR_BUFFER_SMALL;
 }
 
-X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_ExA(DEVINST dn, PCHAR b, ULONG l, ULONG f, HMACHINE m) { return x95_CM_Get_Device_IDA(dn, b, l, f); }
-X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_ExW(DEVINST dn, PWCHAR b, ULONG l, ULONG f, HMACHINE m) { return x95_CM_Get_Device_IDW(dn, b, l, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_ExA(DEVINST dn, PCHAR b, ULONG l, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Device_IDA(dn, b, l, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_ExW(DEVINST dn, PWCHAR b, ULONG l, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Device_IDW(dn, b, l, f); }
 
 X95 CONFIGRET WINAPI x95_CM_Get_DevNode_Status(PULONG pulStatus, PULONG pulProblemNumber, DEVINST dn, ULONG f)
 {
@@ -223,7 +223,7 @@ X95 CONFIGRET WINAPI x95_CM_Get_DevNode_Status(PULONG pulStatus, PULONG pulProbl
 	return CR_SUCCESS;
 }
 
-X95 CONFIGRET WINAPI x95_CM_Get_DevNode_Status_Ex(PULONG s, PULONG p, DEVINST dn, ULONG f, HMACHINE m) { return x95_CM_Get_DevNode_Status(s, p, dn, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_DevNode_Status_Ex(PULONG s, PULONG p, DEVINST dn, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_DevNode_Status(s, p, dn, f); }
 
 /* 0 when the device ID belongs to the enumerator (the part before the first backslash), like "ROOT" */
 static int k95_prefix(const char* id, const char* filter)
@@ -435,12 +435,12 @@ X95 CONFIGRET WINAPI x95_CM_Get_DevNode_Registry_PropertyW(DEVINST dn, ULONG ulP
 
 X95 CONFIGRET WINAPI x95_CM_Get_DevNode_Registry_Property_ExA(DEVINST dn, ULONG p, PULONG t, PVOID b, PULONG l, ULONG f, HMACHINE m)
 {
-	return x95_CM_Get_DevNode_Registry_PropertyA(dn, p, t, b, l, f);
+	return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_DevNode_Registry_PropertyA(dn, p, t, b, l, f);
 }
 
 X95 CONFIGRET WINAPI x95_CM_Get_DevNode_Registry_Property_ExW(DEVINST dn, ULONG p, PULONG t, PVOID b, PULONG l, ULONG f, HMACHINE m)
 {
-	return x95_CM_Get_DevNode_Registry_PropertyW(dn, p, t, b, l, f);
+	return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_DevNode_Registry_PropertyW(dn, p, t, b, l, f);
 }
 
 /* the device's hardware key (HKLM\Enum\<id>) or software key (HKLM\System\CurrentControlSet\Services\Class\<Driver>) */
@@ -500,17 +500,18 @@ X95 CONFIGRET WINAPI x95_CM_Disconnect_Machine(HMACHINE hMachine)
 	return CR_CALL_NOT_IMPLEMENTED;
 }
 
-/* the _Ex forms of the list functions and of CM_Open_DevNode_Key and CM_Get_Version (the machine handle is ignored
-   as by the other _Ex functions here: Windows 98 SE's CFGMGR32 has no remote machines) */
-X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_Size_ExA(PULONG l, PCSTR flt, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_List_SizeA(l, flt, f); }
-X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_Size_ExW(PULONG l, PCWSTR flt, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_List_SizeW(l, flt, f); }
-X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_ExA(PCSTR flt, PCHAR b, ULONG l, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_ListA(flt, b, l, f); }
-X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_ExW(PCWSTR flt, PWCHAR b, ULONG l, ULONG f, HMACHINE m) { return x95_CM_Get_Device_ID_ListW(flt, b, l, f); }
+/* the _Ex forms of the list functions and of CM_Open_DevNode_Key and CM_Get_Version (as every _Ex function here:
+   Windows 98 SE's CFGMGR32 has no remote machines; its _Ex forms answer CR_CALL_NOT_IMPLEMENTED for a machine
+   handle, the last error untouched, and are the plain function otherwise - CM_Get_Version_Ex: AX = 34h) */
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_Size_ExA(PULONG l, PCSTR flt, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Device_ID_List_SizeA(l, flt, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_Size_ExW(PULONG l, PCWSTR flt, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Device_ID_List_SizeW(l, flt, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_ExA(PCSTR flt, PCHAR b, ULONG l, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Device_ID_ListA(flt, b, l, f); }
+X95 CONFIGRET WINAPI x95_CM_Get_Device_ID_List_ExW(PCWSTR flt, PWCHAR b, ULONG l, ULONG f, HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Device_ID_ListW(flt, b, l, f); }
 X95 CONFIGRET WINAPI x95_CM_Open_DevNode_Key_Ex(DEVINST dn, REGSAM sam, ULONG prof, REGDISPOSITION d, PHKEY k, ULONG f, HMACHINE m)
 {
-	return x95_CM_Open_DevNode_Key(dn, sam, prof, d, k, f);
+	return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Open_DevNode_Key(dn, sam, prof, d, k, f);
 }
-X95 WORD WINAPI x95_CM_Get_Version_Ex(HMACHINE m) { return x95_CM_Get_Version(); }
+X95 WORD WINAPI x95_CM_Get_Version_Ex(HMACHINE m) { return m ? CR_CALL_NOT_IMPLEMENTED : x95_CM_Get_Version(); }
 
 /* CM_Reset_Children_Marks and CM_Remove_Unmarked_Children (the Configuration Manager services of the same names,
    (DEVNODE, ULONG flags); the _Ex forms add the machine handle). Measured on Windows 98 SE (verify/k98auxp.c,

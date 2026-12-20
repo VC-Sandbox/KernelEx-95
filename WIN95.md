@@ -1906,17 +1906,18 @@ Still open in these DLLs (each with what it needs):
   Parity round 11, CFGMGR32 4.10.1422 (the copy a Microsoft update put on the 95 test machine; plain 95 with
   aux95's copy gives every k98auxp CFGMGR32 line as 98 SE, p95 log): its plain A functions are real, but all 92 _Ex
   and W exports are "mov eax,2Ch / ret N" stubs and CM_Reset_Children_Marks leaves the last error untouched (98 SE:
-  0). For programs KernelEx runs, kexbases now stands in for the _Ex forms aux95 implements
-  (`apilibs/kexbases/k95/k95_cfgmgr32.c`; CM_Locate_DevNode_ExA, CM_Get_Child/Sibling/Parent/Depth_Ex,
-  CM_Get_Device_ID_Size_Ex, CM_Get_Device_ID_ExA, CM_Get_DevNode_Status_Ex, CM_Get_DevNode_Registry_Property_ExA,
-  CM_Get_Device_ID_List(_Size)_ExA, CM_Open_DevNode_Key_Ex, CM_Get_Version_Ex, CM_Reset_Children_Marks_Ex,
-  CM_Remove_Unmarked_Children_Ex): each calls the installed DLL's plain function, as aux95's do (the marks forms
-  CR_CALL_NOT_IMPLEMENTED for a machine handle and last error 0 otherwise, measured on 98 SE), and
-  CM_Reset_Children_Marks sets the last error to 0 after the installed one. Table kind 'u' (`tools/k95gen.py`
-  OPTIONAL_OWN, `k95_tables.c` exports_update_stub): such an entry is kept only while an installed CFGMGR32 exports
-  the name as such a stub (or not at all), so newer Microsoft copies and aux95's own are left alone. Not covered:
-  the W forms (they stay 4.10.1422's stubs - aux95 implements them, but here they would need the A conversions
-  written again) and CM_Get_Version, which reports CONFIGMG's version (0400 on 95; a version report, kept).
+  0). For programs KernelEx runs, kexbases now stands in for those stubs as Windows 98 SE's CFGMGR32 answers
+  (`apilibs/kexbases/k95/k95_cfgmgr32.c`). 98 SE's file shows (facts read, no code copied) that each of its 53
+  _Ex forms that 4.10.1422 has as a stub is "machine handle ? CR_CALL_NOT_IMPLEMENTED (34h, last error untouched;
+  CM_Get_Version_Ex: AX = 34h) : the plain function with the same arguments", and that its W forms,
+  CM_Connect_MachineA/W and CM_Disconnect_Machine only return 34h (same argument bytes as 4.10.1422's stubs). So
+  every _Ex form calls the installed DLL's plain function unless a machine handle is given, the 33 others return
+  34h, and CM_Reset_Children_Marks sets the last error to 0 after the installed one (marks forms measured on 98 SE,
+  machine case included). aux95's own _Ex forms now also answer 34h for a machine handle (they ignored it). Table
+  kind 'u' (`tools/k95gen.py` OPTIONAL_OWN, `k95_tables.c` exports_update_stub): such an entry is kept only while
+  an installed CFGMGR32 exports the name as such a stub (or not at all), so newer Microsoft copies and aux95's own
+  are left alone. Left as 4.10.1422 has them: the six CM_Get_Interface_Device_List* exports 98 SE does not have,
+  and CM_Get_Version, which reports CONFIGMG's version (0400 on 95; a version report, kept).
   Native 95 programs keep 4.10.1422 as it is.
 - IPHLPAPI 4.00.1500 (a Microsoft copy on the 95 test machine, origin unknown - PARITY_INVENTORY SETUPCHK): its
   GetInterfaceInfo, GetAdaptersInfo, GetNetworkParams, GetAdapterIndex, GetPerAdapterInfo, NotifyAddrChange, ...
