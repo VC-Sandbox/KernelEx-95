@@ -17,6 +17,8 @@
  *  RC4/RC2/DES/3DES and several flags, and in a second container whether they export as a SIMPLEBLOB.
  *  Parity round 8b: [provider] lines (before "done"): each provider's image from the registry and its file version -
  *  the base provider's limits (56-bit RC2/RC4, DES) depend on the RSABASE.DLL version installed, not on KernelEx.
+ *  Parity round 9: [import] lines (after [provider], before "done"): which forms of outside key material each
+ *  provider takes in a CRYPT_VERIFYCONTEXT handle, and how it derives 3DES from a SHA-1 hash.
  *    k98cdup          (log k98cdup.log beside the EXE)
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98cdup.exe k98cdup.c
  */
@@ -588,6 +590,237 @@ static void provinfo(const char* name, const char* tag)
 	free(buf);
 }
 
+/* parity round 9: which forms of outside key material each provider takes in a CRYPT_VERIFYCONTEXT handle (the
+ * handle 98 SE's [genkey]/[genprop] keys live in). KernelEx-95 makes CryptGenKey session keys from material of its
+ * own so that they can be copied; for keys longer than SHA-1's 160 bits (3DES) that needs a way to put more than one
+ * hash value into a key. Under Wine 95's RSAENH 5.0.1877.8 refuses every import form below with NTE_PERM and derives
+ * 3DES from SHA-1 by Microsoft's documented extension (only the hash's 160 bits) - these lines measure the real
+ * systems. The RSA numbers are a throwaway 512-bit test key made for this probe (public: it protects nothing); "e=1"
+ * is the same modulus with every exponent 1. A successful import encrypts 00112233.. 8899aabb.. in ECB mode: the
+ * ciphertext shows which key it got (the key bytes 10 17 1e .. are K[i] = 0x10 + 7i) */
+static const BYTE rsa_n[64] = {
+	0x03, 0x27, 0xa4, 0x8f, 0xec, 0xfc, 0xe4, 0xb3, 0xb3, 0x83, 0x02, 0x97, 0xb7, 0xd3, 0xc9, 0x90,
+	0xe6, 0x62, 0x94, 0x9f, 0x73, 0x67, 0x7d, 0x52, 0x95, 0xd5, 0xc7, 0x2c, 0x79, 0x2b, 0xba, 0x7e,
+	0xe7, 0xb2, 0xff, 0xea, 0x9a, 0x83, 0xd4, 0x55, 0xe3, 0x03, 0x95, 0x31, 0x50, 0xfe, 0xbc, 0xd9,
+	0x10, 0x7a, 0x83, 0x06, 0x3d, 0x96, 0x86, 0x86, 0x9f, 0xc7, 0xff, 0x08, 0xd3, 0x9c, 0x41, 0xc5
+};
+static const BYTE rsa_p[32] = {
+	0x59, 0x0b, 0xc2, 0x0c, 0x05, 0x85, 0x96, 0xc2, 0xf2, 0x8e, 0xa3, 0x98, 0x46, 0x25, 0xc6, 0x3e,
+	0x70, 0x8b, 0xce, 0x2b, 0x45, 0x03, 0x66, 0x19, 0x59, 0x7a, 0xa2, 0x72, 0x47, 0x35, 0x32, 0xe5
+};
+static const BYTE rsa_q[32] = {
+	0xbb, 0x25, 0x12, 0xd6, 0xfb, 0x3c, 0xf1, 0x10, 0xad, 0xef, 0x7c, 0x86, 0x6b, 0x99, 0xb7, 0xb0,
+	0x2f, 0x05, 0x93, 0x45, 0x96, 0xe3, 0x17, 0xd0, 0xe1, 0x45, 0x55, 0xb1, 0x68, 0x2c, 0x53, 0xdc
+};
+static const BYTE rsa_dp[32] = {
+	0x11, 0x55, 0xde, 0x5c, 0xd7, 0xe9, 0x67, 0xd9, 0xf5, 0x61, 0x06, 0x61, 0x73, 0x55, 0x89, 0x83,
+	0x9e, 0x2e, 0x4d, 0x91, 0xa7, 0x84, 0x2b, 0x2e, 0xb8, 0x70, 0xb5, 0x1e, 0x07, 0x04, 0xe4, 0x0c
+};
+static const BYTE rsa_dq[32] = {
+	0x21, 0x3d, 0xf1, 0xcc, 0x14, 0x83, 0x54, 0xc7, 0x74, 0x7d, 0x5d, 0xe6, 0x8a, 0x56, 0xe4, 0xf6,
+	0x39, 0x52, 0x42, 0x7e, 0xeb, 0x3b, 0x67, 0x69, 0xd4, 0xe6, 0xc6, 0x77, 0x22, 0xff, 0xf6, 0xab
+};
+static const BYTE rsa_qinv[32] = {
+	0x8e, 0x58, 0x76, 0x2f, 0x87, 0xed, 0x63, 0x37, 0x0d, 0x9c, 0x2a, 0xfd, 0xc3, 0x99, 0xfc, 0x83,
+	0x24, 0xfc, 0xba, 0xa4, 0xfe, 0x50, 0x72, 0x72, 0x15, 0xf4, 0x66, 0x5f, 0x8e, 0xc2, 0x1f, 0x49
+};
+static const BYTE rsa_d[64] = {
+	0x31, 0x78, 0xce, 0xae, 0x42, 0x9c, 0xd4, 0xfe, 0xa8, 0xef, 0xb9, 0xf9, 0xd0, 0xf5, 0xf8, 0xcb,
+	0x81, 0x74, 0x74, 0x1b, 0x5b, 0xee, 0x7e, 0x2f, 0x17, 0x84, 0xab, 0x10, 0xd8, 0x3b, 0x5e, 0x63,
+	0x70, 0x2a, 0x3c, 0x30, 0xe5, 0x17, 0x81, 0xb5, 0xc6, 0x22, 0x92, 0x06, 0x46, 0xbf, 0x4a, 0xb0,
+	0xbc, 0x93, 0xb3, 0xfa, 0xd2, 0xef, 0x48, 0x4b, 0x06, 0xf3, 0xcf, 0x4e, 0x58, 0x34, 0x11, 0x0b
+};
+static const BYTE rsa_c[64] = {
+	0x41, 0x35, 0x48, 0xd6, 0xa1, 0x7a, 0x61, 0x4c, 0x57, 0x94, 0xed, 0xb3, 0xe2, 0x26, 0x42, 0x41,
+	0xb1, 0xbb, 0xd2, 0x9d, 0x30, 0x16, 0x62, 0x33, 0x51, 0xa9, 0x37, 0x42, 0x7d, 0xaf, 0xfc, 0x88,
+	0x5f, 0xc9, 0xd8, 0x31, 0x40, 0x25, 0xf7, 0x81, 0xb0, 0x7a, 0xa5, 0x24, 0xc1, 0xce, 0xcb, 0x46,
+	0x3c, 0x12, 0xc9, 0xba, 0xf7, 0xc2, 0x71, 0x50, 0x95, 0x90, 0xa4, 0xa7, 0x49, 0x02, 0x12, 0xaa
+};
+
+static void kin_enc(HCRYPTKEY k, const char* tag, const char* what)
+{
+	BYTE d[16] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff };
+	DWORD n = 16, m = CRYPT_MODE_ECB;
+	SetLastError(0x12345678);
+	if (!CryptSetKeyParam(k, KP_MODE, (BYTE*) &m, 0) || !CryptEncrypt(k, 0, FALSE, 0, d, &n, sizeof(d)))
+		fprintf(g, "%s [import] %s: encrypt failed %08lx\n", tag, what, GetLastError());
+	else
+	{
+		fprintf(g, "%s [import] %s: ecb ", tag, what);
+		hex(d, n);
+		fprintf(g, "\n");
+	}
+}
+
+/* a CryptImportKey answer; the key (if any) is destroyed unless *keep is given */
+static BOOL kin_one(HCRYPTPROV p, const char* tag, const char* what, const BYTE* b, DWORD n, HCRYPTKEY pub, DWORD fl,
+	BOOL enc, HCRYPTKEY* keep)
+{
+	HCRYPTKEY k;
+	BOOL r;
+	SetLastError(0x12345678);
+	r = CryptImportKey(p, b, n, pub, fl, &k);
+	fprintf(g, "%s [import] %s -> %d error %08lx\n", tag, what, r, r ? 0 : GetLastError());
+	if (r && enc)
+		kin_enc(k, tag, what);
+	if (r && keep)
+		*keep = k;
+	else if (r)
+		CryptDestroyKey(k);
+	return r;
+}
+
+static DWORD kin_priv(BYTE* b, BOOL e1)
+{
+	static const BYTE one32[32] = { 1 }, one64[64] = { 1 };
+	DWORD e = e1 ? 1 : 65537, bits = 512;
+	BYTE* q = b;
+	q[0] = PRIVATEKEYBLOB; q[1] = 2; q[2] = q[3] = 0;
+	*(ALG_ID*) (q + 4) = CALG_RSA_KEYX;
+	memcpy(q + 8, "RSA2", 4);
+	memcpy(q + 12, &bits, 4);
+	memcpy(q + 16, &e, 4);
+	q += 20;
+	memcpy(q, rsa_n, 64); q += 64;
+	memcpy(q, rsa_p, 32); q += 32;
+	memcpy(q, rsa_q, 32); q += 32;
+	memcpy(q, e1 ? one32 : rsa_dp, 32); q += 32;
+	memcpy(q, e1 ? one32 : rsa_dq, 32); q += 32;
+	memcpy(q, rsa_qinv, 32); q += 32;
+	memcpy(q, e1 ? one64 : rsa_d, 64); q += 64;
+	return (DWORD) (q - b);
+}
+
+/* SIMPLEBLOB of the 3DES key K: under the test key (e=65537: the precomputed rsa_c) or as the padded block itself
+ * (e=1: 00 02, 37 non-zero bytes, 00, K - stored little-endian) */
+static DWORD kin_simple(BYTE* b, BOOL e1)
+{
+	BYTE blk[64];
+	DWORD i;
+	b[0] = SIMPLEBLOB; b[1] = 2; b[2] = b[3] = 0;
+	*(ALG_ID*) (b + 4) = CALG_3DES;
+	*(ALG_ID*) (b + 8) = CALG_RSA_KEYX;
+	if (!e1)
+	{
+		memcpy(b + 12, rsa_c, 64);
+		return 76;
+	}
+	blk[0] = 0;
+	blk[1] = 2;
+	for (i = 2 ; i < 39 ; i++)
+		blk[i] = (BYTE) (0x40 + i);
+	blk[39] = 0;
+	for (i = 0 ; i < 24 ; i++)
+		blk[40 + i] = (BYTE) (0x10 + 7 * i);
+	for (i = 0 ; i < 64 ; i++)
+		b[12 + i] = blk[63 - i];
+	return 76;
+}
+
+static void keyin(const char* name, const char* tag)
+{
+	HCRYPTPROV p;
+	HCRYPTHASH h;
+	HCRYPTKEY k, e, x;
+	BYTE b[400], seed[8] = "seed123";
+	DWORD n, i;
+	BOOL r;
+	struct { BLOBHEADER h; DWORD n; BYTE k[24]; } pt;
+	if (!CryptAcquireContextA(&p, NULL, name, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT))
+	{
+		fprintf(g, "%s [import]: CryptAcquireContext failed %08lx\n", tag, GetLastError());
+		return;
+	}
+	pt.h.bType = 8;       /* PLAINTEXTKEYBLOB */
+	pt.h.bVersion = 2;
+	pt.h.reserved = 0;
+	pt.h.aiKeyAlg = CALG_3DES;
+	pt.n = 24;
+	for (i = 0 ; i < 24 ; i++)
+		pt.k[i] = (BYTE) (0x10 + 7 * i);
+	kin_one(p, tag, "PLAINTEXTKEYBLOB 3DES", (BYTE*) &pt, sizeof(pt), 0, CRYPT_EXPORTABLE, TRUE, NULL);
+	pt.h.bType = 9;       /* OPAQUEKEYBLOB */
+	kin_one(p, tag, "OPAQUEKEYBLOB 3DES", (BYTE*) &pt, sizeof(pt), 0, 0, TRUE, NULL);
+	SetLastError(0x12345678);
+	r = CryptGenKey(p, AT_KEYEXCHANGE, 0, &x);
+	fprintf(g, "%s [import] CryptGenKey(AT_KEYEXCHANGE) -> %d error %08lx\n", tag, r, r ? 0 : GetLastError());
+	if (r)
+		CryptDestroyKey(x);
+	n = kin_priv(b, FALSE);
+	if (kin_one(p, tag, "PRIVATEKEYBLOB e=65537", b, n, 0, 0, FALSE, &x))
+	{
+		n = kin_simple(b, FALSE);
+		kin_one(p, tag, "SIMPLEBLOB 3DES with the e=65537 pair", b, n, x, CRYPT_EXPORTABLE, TRUE, NULL);
+		CryptDestroyKey(x);
+	}
+	n = kin_priv(b, TRUE);
+	if (kin_one(p, tag, "PRIVATEKEYBLOB e=1", b, n, 0, 0, FALSE, &x))
+	{
+		n = kin_simple(b, TRUE);
+		kin_one(p, tag, "SIMPLEBLOB 3DES with the e=1 pair", b, n, x, CRYPT_EXPORTABLE, TRUE, NULL);
+		CryptDestroyKey(x);
+	}
+	/* a public key alone (its private half unknown to the provider) */
+	b[0] = PUBLICKEYBLOB; b[1] = 2; b[2] = b[3] = 0;
+	*(ALG_ID*) (b + 4) = CALG_RSA_KEYX;
+	memcpy(b + 8, "RSA1", 4);
+	n = 512; memcpy(b + 12, &n, 4);
+	n = 65537; memcpy(b + 16, &n, 4);
+	memcpy(b + 20, rsa_n, 64);
+	if (kin_one(p, tag, "PUBLICKEYBLOB e=65537", b, 84, 0, 0, FALSE, &x))
+	{
+		n = kin_simple(b, FALSE);
+		kin_one(p, tag, "SIMPLEBLOB 3DES with the public key", b, n, x, CRYPT_EXPORTABLE, TRUE, NULL);
+		CryptDestroyKey(x);
+	}
+	/* a session key wrapping another (SIMPLEBLOB and the later SYMMETRICWRAPKEYBLOB, type 11) */
+	if (CryptGenKey(p, CALG_RC4, CRYPT_EXPORTABLE, &k))
+	{
+		if (CryptCreateHash(p, CALG_SHA1, 0, 0, &h))
+		{
+			CryptHashData(h, seed, sizeof(seed), 0);
+			if (CryptDeriveKey(p, CALG_RC4, h, CRYPT_EXPORTABLE, &e))
+			{
+				for (i = 0 ; i < 2 ; i++)
+				{
+					n = sizeof(b);
+					SetLastError(0x12345678);
+					r = CryptExportKey(k, e, i ? 11 : SIMPLEBLOB, 0, b, &n);
+					fprintf(g, "%s [import] RC4 exported as %s with an RC4 key -> %d error %08lx\n", tag,
+						i ? "type 11" : "SIMPLEBLOB", r, r ? 0 : GetLastError());
+				}
+				CryptDestroyKey(e);
+			}
+			CryptDestroyHash(h);
+		}
+		CryptDestroyKey(k);
+	}
+	/* how 3DES is made from a 160-bit hash: SHA-1 of the 8 bytes "seed123\0"; Microsoft's documented extension
+	 * (SHA-1 of the value XOR 0x36 and XOR 0x5c, 64 bytes each, the first 24 bytes) gives, computed offline,
+	 * ecb db0c12d57e3b2d5eccb66ecdfcd86094; an import that took K itself gives ecb ba94a501ec8ac5a7862574d6ae661670.
+	 * Only where the provider makes 3DES keys: under Wine a CryptDeriveKey that 95's providers refuse faults inside
+	 * them (a read at the ALG_ID + 0x10) */
+	r = CryptGenKey(p, CALG_3DES, 0, &k);
+	if (r)
+		CryptDestroyKey(k);
+	else
+		fprintf(g, "%s [import] no 3DES keys: CryptGenKey failed %08lx\n", tag, GetLastError());
+	if (r && CryptCreateHash(p, CALG_SHA1, 0, 0, &h))
+	{
+		CryptHashData(h, seed, sizeof(seed), 0);
+		SetLastError(0x12345678);
+		r = CryptDeriveKey(p, CALG_3DES, h, CRYPT_EXPORTABLE, &k);
+		fprintf(g, "%s [import] 3DES derived from SHA-1 -> %d error %08lx\n", tag, r, r ? 0 : GetLastError());
+		if (r)
+		{
+			kin_enc(k, tag, "3DES derived from SHA-1");
+			CryptDestroyKey(k);
+		}
+		CryptDestroyHash(h);
+	}
+	CryptReleaseContext(p, 0);
+}
+
 int main(void)
 {
 	char path[MAX_PATH], *s;
@@ -612,6 +845,8 @@ int main(void)
 	}
 	provinfo(MS_DEF_PROV_A, "base");
 	provinfo(MS_ENHANCED_PROV_A, "enhanced");
+	keyin(MS_DEF_PROV_A, "base");
+	keyin(MS_ENHANCED_PROV_A, "enhanced");
 	fprintf(g, "done\n");
 	fclose(g);
 	return 0;

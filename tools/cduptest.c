@@ -19,6 +19,12 @@
  *  system's 5.0.1877.7/RSAENH 5.0.1877.8 every [genprop]/[genkey] line of 95's log u95i, and k98cdup.exe (the
  *  providers alone, no KernelEx) the same key lines - only the duplicates differ (Wine's ADVAPI32 has
  *  CryptDuplicateKey, 95's has not).
+ *  Round 9: the containers fail under Wine because those DLLs keep keys through Protected Storage (PSTOREC.DLL's
+ *  PStoreCreateInstance; Wine's is a stub). Set HKCU\Software\Wine "Version" to win95 so that the providers take
+ *  their Windows 95 code paths (with NT reported they use HKU\<SID>; the [import] and [genprop] lines are the same
+ *  either way). A CryptDeriveKey that 95's providers refuse faults inside them under Wine (a read at the ALG_ID +
+ *  0x10: 3DES in the base provider, any key after CryptSetHashParam(HP_HASHVAL)); Wine's own RSAENH overflows its
+ *  stack at [import] "RC4 exported as SIMPLEBLOB with an RC4 key".
  */
 #include <windows.h>
 

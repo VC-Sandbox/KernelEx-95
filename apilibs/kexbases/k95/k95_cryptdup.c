@@ -1043,7 +1043,16 @@ static BOOL random_salt(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY
  * than the key), other flags (CRYPT_USER_PROTECTED, ...), key pairs, a provider without CPDuplicateKey (no key of
  * it can be copied) or any failure, the provider's own CryptGenKey makes the key as before (copied through
  * dup_generated when it can be). On success the last error is what the reference CryptGenKey left (*pe in: the
- * caller's; out: the provider's), so a successful call looks as the provider's own */
+ * caller's; out: the provider's), so a successful call looks as the provider's own.
+ * Parity round 9 (user decision: 3DES-192 from more than one hash value): not possible with 95's providers in a
+ * CRYPT_VERIFYCONTEXT handle - under Wine RSABASE 5.0.1877.7 and RSAENH 5.0.1877.8 (also with Wine reporting
+ * Windows 95) refuse every way in for outside key material there with NTE_PERM (PLAINTEXTKEYBLOB, OPAQUEKEYBLOB,
+ * PRIVATEKEYBLOB - normal and exponent-one -, CryptGenKey(AT_KEYEXCHANGE), a SIMPLEBLOB with an imported public
+ * key), refuse a SIMPLEBLOB under a session key (NTE_BAD_KEY) and type 11 (NTE_BAD_TYPE), fault inside
+ * CryptDeriveKey after CryptSetHashParam(HP_HASHVAL) and take no data into CALG_SSL3_SHAMD5; CryptDeriveKey makes
+ * 3DES from a SHA-1 hash by Microsoft's documented extension of its 160 bits (verify/k98cdup.c [import], the
+ * same ciphertext as the model). So a 3DES-192 key of KernelEx's own would hold at most 160 bits of material:
+ * left to the provider (not copied) until the user decides; [import] measures the real systems */
 static BOOL gen_own(HCRYPTPROV hProv, ALG_ID Algid, DWORD dwFlags, HCRYPTKEY* phKey, DWORD* pe)
 {
 	HCRYPTKEY ref, k = 0;
