@@ -628,7 +628,10 @@ cases that draw the same segments have different pixels on 98 (MS Sans Serif wit
 writes beyond count + 4): it found a pre-round-7 read of uninitialised memory - DT_PATH_ELLIPSIS with
 DT_END_ELLIPSIS or DT_WORD_ELLIPSIS on a word-broken line without a separator took the line's source end from the
 map of the "..." it had put in front, which has no entries (a loop of up to 2^31 steps or a fault); the source end
-is now taken before the path ellipsis. 98 SE's answer for these combinations is not measured.
+is now taken before the path ellipsis. 98 SE's answer for these combinations is not measured; k98dtxt [pe7] (new,
+last) measures them (values, DT_MODIFYSTRING buffer and drawn rows), and [mc7] (new, last) the DT_MODIFYSTRING end
+ellipsis with an explicit count 1-3 units shorter than the string (the "not past the end" rule uses the count given;
+the [msw] lines are all count -1). `tools/dtreplay.c` replays both.
 One difference Wine's pixels do not show: Wine 10 leaves the DC's current position at the end of the prefix
 underline (a MoveToEx/LineTo); KernelEx's DrawText puts the caller's position back, so a program's next LineTo or
 TA_UPDATECP text does not start at the underline (review of round 4; reasoned, not measured - k98dtxt [cp] logs 98's
