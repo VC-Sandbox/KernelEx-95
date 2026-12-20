@@ -570,11 +570,13 @@ static void provinfo(const char* name, const char* tag)
 		img[0] = 0;
 	RegCloseKey(k);
 	img[sizeof(img) - 1] = 0;
-	if (!ExpandEnvironmentStringsA(img, exp, sizeof(exp)))
+	n = ExpandEnvironmentStringsA(img, exp, sizeof(exp));      /* 0 or too long: exp was not written */
+	if (!n || n > sizeof(exp))
 		strcpy(exp, img);
 	fp = strrchr(exp, '\\');
 	fprintf(g, "%s [provider]: image %s", tag, fp ? fp + 1 : exp);
-	if (!SearchPathA(NULL, exp, NULL, sizeof(full), full, &fp))
+	n = SearchPathA(NULL, exp, NULL, sizeof(full), full, &fp);
+	if (!n || n >= sizeof(full))      /* not found or too long: full was not written */
 		strcpy(full, exp);
 	sz = gfvis && gfvi && vqv ? gfvis(full, &dummy) : 0;
 	buf = sz ? (BYTE*) malloc(sz) : NULL;
