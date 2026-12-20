@@ -243,11 +243,18 @@ K95API("USER32", BOOL, SetSysColors, 12, (int cElements, CONST INT* lpaElements,
 
 #define FX_DEFAULT 0xBE   /* 98 SE's UserPreferencemask as its setup writes it (measured): every effect on, active window
                             * tracking and its z-order off */
+/* the effect mask's default on Windows 95: 98's, but gradient captions (bit 10h) only when the user opted in with
+ * HKLM\Software\KernelEx\GradientCaptions95 Enable = 1 (k95_gradcap.c); a stored UserPreferencemask always wins */
+extern "C" BOOL k95_gradcap_default_on(void);
+static DWORD fx_default(void)
+{
+	return k95_gradcap_default_on() ? FX_DEFAULT : (FX_DEFAULT & ~0x10UL);
+}
 
 static DWORD fx_registry(void)
 {
 	HKEY k;
-	DWORD m = FX_DEFAULT;
+	DWORD m = fx_default();
 	if (!RegOpenKeyExA(HKEY_CURRENT_USER, "Control Panel\\Desktop", 0, KEY_QUERY_VALUE, &k))
 	{
 		BYTE b[8];
@@ -467,9 +474,10 @@ static BOOL is_desktop_key(HKEY hKey)
  * gives a 4-byte REG_BINARY value. */
 extern "C" BOOL k95_upmask_missing(HKEY hKey, LPCSTR name, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData, LONG* ret)
 {
-	BYTE v[4] = { FX_DEFAULT, 0, 0, 0 };
+	BYTE v[4] = { 0, 0, 0, 0 };
 	if (!name || lstrcmpiA(name, UPMASK_NAME) || !k95_is_win95() || !is_desktop_key(hKey))
 		return FALSE;
+	v[0] = (BYTE) fx_default();
 	if (lpType)
 		*lpType = REG_BINARY;
 	*ret = ERROR_SUCCESS;

@@ -38,6 +38,8 @@ the programs it runs. All of that was written against Windows 98's internals. Th
   registers. This driver turns SSE on and saves the registers on every thread switch and across an APM suspend, as
   Windows 98 SE does. SSE is one switch for the whole machine, so it also reaches programs made for Windows 95;
   that is why it is the user's choice.
+- **optionally draws Windows 98's gradient title bars** for the programs it runs (off by default: opt in with the DWORD
+  `Enable` = 1 under `HKLM\Software\KernelEx\GradientCaptions95`). Programs made for Windows 95 keep its solid bars.
 - **shows a checklist of the Microsoft updates for Windows 95** (setup page and UPDATES95.TXT): each marked [X]
   installed, with the version found, or [  ] missing - Internet
   Explorer 5.5 SP2, DCOM95, Windows Installer 2.0, DirectX 8.0a, MDAC, the run-times, fonts and others that give

@@ -1533,8 +1533,13 @@ function, so on 98 SE with KernelEx SPI 0x1008 (W) answers 98's own A answer, TR
 KernelEx programs; simulated on 95's own pixels these lines equal 98's (not yet re-run on 95).
 
 **Gradient title bars for KernelEx programs** (`apilibs/kexbases/k95/k95_gradcap.c`, parity round 4; user decision:
-gradient title bars yes, after measuring 98). Windows 95 paints captions solid inside 16-bit USER, for every
-process; that code is not touched. For the windows of KernelEx processes on 95 only:
+gradient title bars yes, after measuring 98; user decision 2026-12-20: gradient by opt-in). **Off by default:**
+without `Enable = 1` under HKLM\Software\KernelEx\GradientCaptions95 the effect mask's default has gradient captions
+off, so KernelEx programs get Windows 95's solid captions and SPI_GETGRADIENTCAPTIONS answers FALSE (as on a 98 SE
+whose user turned gradient captions off); a program that turns them on with SPI_SETGRADIENTCAPTIONS, or a stored
+UserPreferencemask, still decides, as on 98. With `Enable = 1` (the opt-in) the default is 98 SE's: on. Windows 95
+paints captions solid inside 16-bit USER, for every process; that code is not touched. For the windows of KernelEx
+processes on 95 only, when gradient captions are on:
 
 * every GUI thread gets a thread-local WH_CALLWNDPROCRET hook, installed the first time the thread creates a window
   (CreateWindowExA/W, CreateDialog(Indirect)ParamA/W, DialogBox(Indirect)ParamA/W, MessageBoxA/ExA/IndirectA - the
@@ -1607,7 +1612,7 @@ every row:
 | 8 | DrawCaption(DC_GRADIENT) | on (measured) |
 
 Parameters, read once per process from HKLM\Software\KernelEx\GradientCaptions95 (REG_DWORD, all optional):
-`Enable` (0: never, the kill switch), `Shapes` (the bits above, default 13), `Unit` (the rounding of R up to
+`Enable` (1: on by default - the opt-in; 0: never, the kill switch; no value: off by default), `Shapes` (the bits above, default 13), `Unit` (the rounding of R up to
 `UnitMaxHeight`, default 16; 0 or 1: none), `UnitMaxHeight` (default 18), `UnitTall` (the rounding of R above
 `UnitMaxHeight`, default 2).
 

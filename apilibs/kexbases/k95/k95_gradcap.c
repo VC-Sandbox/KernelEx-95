@@ -54,7 +54,7 @@
  *    4  tool windows (small caption): measured
  *    8  DrawCaption(DC_GRADIENT): measured
  *  Parameters, read once per process from HKLM\Software\KernelEx\GradientCaptions95 (REG_DWORD, all optional):
- *  Enable (0 = never), Shapes (default 13), Unit (the rounding of R up to UnitMaxHeight, default 16; 0 or 1: none),
+ *  Enable (1 = on by default - opt-in; 0 = never; none = off by default), Shapes (default 13), Unit (the rounding of R up to UnitMaxHeight, default 16; 0 or 1: none),
  *  UnitMaxHeight (the largest caption height rounded by Unit, default 18), UnitTall (the rounding of R above it,
  *  default 2).
  *
@@ -82,7 +82,10 @@ extern "C" DWORD WINAPI k95_GetSysColor(int nIndex) __asm__("_k95_GetSysColor@4"
 enum { P_ENABLE, P_SHAPES, P_UNIT, P_UNITMAXH, P_UNITTALL, P_COUNT };   /* at most 8 (k95_proc.gc_prm) */
 static const char* const prm_name[P_COUNT] = { "Enable", "Shapes", "Unit", "UnitMaxHeight", "UnitTall" };
 /* the defaults: see the gradient above */
-static const LONG prm_default[P_COUNT] = { 1, GC_SHAPE_WINDOW | GC_SHAPE_TOOL | GC_SHAPE_DRAW, 16, 18, 2 };
+/* Enable: 1 = gradient captions on by default (98 SE's default, opt-in), 0 = never, anything else (the default 2, no
+ * value) = off by default: the effect mask's default (k95_syscolor.c) has SPI_GETGRADIENTCAPTIONS off, so KernelEx
+ * programs get Windows 95's solid captions unless the user opts in or a program turns them on with SPI 0x1009 */
+static const LONG prm_default[P_COUNT] = { 2, GC_SHAPE_WINDOW | GC_SHAPE_TOOL | GC_SHAPE_DRAW, 16, 18, 2 };
 
 static LONG gc_gen = 1;   /* shared by every process: bumped by k95_gradcap_changed */
 
@@ -113,6 +116,13 @@ static const LONG* gc_params(k95_proc* p)
 		LeaveCriticalSection(&p->cs);
 	}
 	return p->gc_prm;
+}
+
+/* k95_syscolor.c: whether the effect mask's default has gradient captions on (only with Enable = 1, the opt-in) */
+extern "C" BOOL k95_gradcap_default_on(void)
+{
+	k95_proc* p = k95_get_proc();
+	return p && gc_params(p)[P_ENABLE] == 1;
 }
 
 static BOOL gc_spi_on(void)
