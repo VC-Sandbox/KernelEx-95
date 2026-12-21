@@ -2560,6 +2560,14 @@ EDX, so CR0 could become 8 (protected mode and paging off): seen on 95 under KVM
 a restart that started about 50 programs at once (RunOnce). EDX is now saved around the call. ksse and that restart
 pass with the fixed VxD.
 
+**Programs that need it.** GCC's `-ffast-math` start-up code (crtfastmath) runs `stmxcsr` before main() when CPUID
+reports SSE and never asks the system, so a program linked with it stops with an invalid instruction on a Windows 95
+without SSE95.VXD, on any CPU with SSE. Seen 2026-12-20 with the same code bytes in VLC 1.1.1's vlc.exe and mplayer2's
+mplayer.exe (`0f ae 5c 24 0c`). Without the VxD nine runs of the program list ended in an illegal operation: VLC 1.1.1
+and 2.0.5, mplayer2, MPlayerWW, Redxii's MPlayer, SMPlayer, AviDemux, QtWeb and Pale Moon 3.6.32; the two dumps above
+were read, the other seven only seen. With the VxD all nine give the same result as in pre-release 1. A program that
+tests the system itself (an SSE instruction under SetUnhandledExceptionFilter) is answered correctly without the VxD.
+
 Install: copy SSE95.VXD to `C:\WINDOWS\KERNELEX` and import `sse95/sse95.reg` (StaticVxD key), then restart;
 deleting the key turns it off.
 

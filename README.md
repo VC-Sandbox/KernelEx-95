@@ -37,7 +37,9 @@ the programs it runs. All of that was written against Windows 98's internals. Th
 - **optionally enables SSE** (SSE95.VXD, a setup check box, off by default). Windows 95 predates SSE and never saves the SSE
   registers. This driver turns SSE on and saves the registers on every thread switch and across an APM suspend, as
   Windows 98 SE does. SSE is one switch for the whole machine, so it also reaches programs made for Windows 95;
-  that is why it is the user's choice.
+  that is why it is the user's choice. On a CPU with SSE some programs need it: they look only at the CPU, not at
+  Windows, and stop with an invalid instruction on a Windows 95 without it (in the list below VLC 1.1.1 and 2.0.5,
+  the MPlayer builds, SMPlayer, AviDemux, QtWeb and Pale Moon; also DirectX 9's DirectSound).
 - **optionally draws Windows 98's gradient title bars** for the programs it runs (off by default: opt in with the DWORD
   `Enable` = 1 under `HKLM\Software\KernelEx\GradientCaptions95`). Programs made for Windows 95 keep its solid bars.
 - **shows a checklist of the Microsoft updates for Windows 95** (setup page and UPDATES95.TXT): each marked [X]
@@ -59,7 +61,7 @@ file associations, window handles). Windows 98 SE with this build gives the same
 4.5.2 release.
 
 A list of 123 program runs (installers and programs from the KernelEx program list) was run on plain Windows 95
-OSR 2 and on Windows 98 SE with this build: 82 behave the same. The others need something plain Windows 95 does not
+OSR 2 (with the SSE option on) and on Windows 98 SE: 82 behave the same. The others need something plain Windows 95 does not
 have and KernelEx does not ship - Microsoft's Windows Installer, Internet Explorer 4 or later, CRYPT32, COMCTL32 5.x,
 DirectX 9, fonts - or refuse Windows 95 on purpose; WIN95.md names the cause of each.
 
