@@ -267,6 +267,8 @@ Function K95CheckUpdates
   !insertmacro K95_NEEDFILE "$SYSDIR\tapi32.dll" 4 10 0 "TAPI 2.1 for Windows 95 (tapi2195.exe) - TAPI32.DLL 2.1"
   !insertmacro K95_NEEDFILE "$SYSDIR\rasapi32.dll" 4 10 0 "Dial-Up Networking 1.4 upgrade for Windows 95 (msdun14.exe) - RASAPI32.DLL"
   !insertmacro K95_NEEDFILE "$SYSDIR\wbem\wbemcore.dll" 1 10 0 "WMI Core 1.5 for Windows 95/98/NT 4.0 (wmi9x.exe) - Windows Management Instrumentation"
+  ;USER 4.01.0971 for Windows 95: WinEvents (SetWinEventHook, NotifyWinEvent), which 95's own 4.00.0950 does not have
+  !insertmacro K95_NEEDFILE "$SYSDIR\user32.dll" 4 1 0 "Active Accessibility 1.2.3 for Windows 95 (msaardk.exe) - USER32.DLL 4.01 (window events for screen readers and automation)"
   ;fonts and national language data from the Windows 95 CD and the euro update (KernelEx converts the code pages
   ;itself for the programs it runs; the fonts are Microsoft's)
   ${IfNot} ${FileExists} "$SYSDIR\CP_1251.NLS"

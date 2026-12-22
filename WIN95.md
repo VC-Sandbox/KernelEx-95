@@ -1227,6 +1227,29 @@ measured them on stock 98 SE and on 95 - what it showed is marked below, the res
   style, the property): hooking GetWindow/GetTopWindow is possible for KernelEx programs, the CREATESTRUCT needs a
   WM_NCCREATE rewrite - not done in this round. AnimateWindow effects, FlashWindowEx counts, GetCursorInfo's show
   state and InSendMessageEx's ISMEX_NOTIFY/CALLBACK/REPLIED are as before (`k98win2.c` records 98's answers).
+**Window events (WinEvents): Microsoft's Active Accessibility 1.2.3.** SetWinEventHook, UnhookWinEvent and NotifyWinEvent
+need a USER that raises the events. Microsoft's free Active Accessibility 1.2.3 redistributable (`msaardk.exe`, 1999)
+puts USER 4.01.0971 and GDI 4.01.0970 for Windows 95 in place, which do (it keeps the old files in `SYSTEM\MSAABAK`, needs
+a restart and leaves newer files alone). KernelEx-95 does not contain it; the setup's checklist names it. Nothing in
+KernelEx has to be switched: the fill-ins of functions the installed USER32 exports are dropped. Without the package
+SetWinEventHook fails as before. `verify/k98wev.c` on 98 SE and on 95 with the package: the same events and
+error answers, except that a menu's opening gives its show and focus events in another order and one of the desktop's own
+is missing, and that a few events of other programs (task bar, Program Manager) come in another order or not at all.
+SendInput stays KernelEx's own also with the package: after a KEYEVENTF_SCANCODE key from the package's SendInput, sent by a
+console program that also has a window, the console window stays open when the program has ended (also without KernelEx),
+and Windows waits for it at shutdown; on 98 SE it closes.
+
+**The window information functions** (`verify/k98usr2.c`: GetGUIThreadInfo, GetWindowInfo, GetTitleBarInfo,
+GetScrollBarInfo, GetMenuBarInfo, GetComboBoxInfo, GetListBoxInfo, GetCursorInfo, GetAltTabInfo, GetAncestor,
+RealGetWindowClass, GetWindowModuleFileNameA, RealChildWindowFromPoint). With Active Accessibility 1.2.3 every line on 95 is
+98 SE's. Without it KernelEx's own functions answer; corrected to 98's: no last error on failure; GetGUIThreadInfo's focus,
+capture, menu and caret, also of another thread in front, and failure for an unknown thread; the thumb (at least half a
+button) and page states of GetScrollBarInfo; GetTitleBarInfo without a caption; GetAncestor of the desktop;
+RealGetWindowClass leaving the buffer alone for a bad window. Still different without the package, because 95 does not
+tell: whether the pointer or caret is hidden, the size of a program's own caret (taken as the font's height), the disabled
+arrows of a window's scroll bar. Not copied: 98's chance thumb positions in a bar too short for one, its fault in
+GetScrollBarInfo for a window that never had the bar, and the entry its GetMenuBarInfo(OBJID_CLIENT) seems to add to a list box.
+
 **Rebar bands of Internet Explorer 4's size on COMCTL32 4.70** (`apilibs/kexbases/k95/k95_rebar.c`). REBARBANDINFO
 grew with COMCTL32 4.71 (cyChild, cyMaxChild, cyIntegral, cxIdeal, lParam, cxHeader after wID): a program built
 with `_WIN32_IE >= 0x400` sends cbSize 50h (Vista headers 64h); Windows 95's COMCTL32 4.70 knows 38h and refuses
@@ -1942,8 +1965,8 @@ HidD_Hello and HidP_TranslateUsagesToI8042ScanCodes stay stubs - reasoned, `veri
   (names from labels, mnemonics, roles, states, values, default actions, locations, children, focus, hit tests),
   AccessibleObjectFromWindow/Point/Event, AccessibleChildren, and LresultFromObject/ObjectFromLresult through
   COM marshaling, also between processes (IAccessible's type library, built from `aux95/oleacc/oleacc.idl` with
-  widl, is a resource of the DLL and registered on first use). Windows 95 sends no WinEvents, so clients that
-  wait for events get none;
+  widl, is a resource of the DLL and registered on first use). Windows 95 itself sends no WinEvents: clients that
+  wait for events get them with Active Accessibility 1.2.3 installed (below), none without it;
 - USP10 - Uniscribe as Windows 98 SE's version 1.0175 answers it (Opera 11 and 12 import it; KernelEx's own
   glyph-index GDI functions use it too). ScriptItemize has 98's two ways: with a NULL SCRIPT_CONTROL or
   SCRIPT_STATE, or left-to-right text without bidirectional characters, items follow scripts only; otherwise
@@ -2644,7 +2667,8 @@ leaves nothing behind). On Windows 95 it adds:
   updates for Windows 95, each marked [X] installed (with the version found) or [  ] missing, in install order with
   Microsoft's names (DCOM95 1.3, Windows Sockets 2,
   Internet Explorer 5.5 SP2 with its SHDOCVW/COMCTL32 5.81/CRYPT32/HTML Help, Windows Installer 2.0, the VB 5 and VC 6
-  run-times, Jet 4.0 SP8, MDAC 2.6 SP2, DirectX 8.0a, TAPI 2.1, Dial-Up Networking 1.4, WMI Core 1.5, the CD's
+  run-times, Jet 4.0 SP8, MDAC 2.6 SP2, DirectX 8.0a, TAPI 2.1, Dial-Up Networking 1.4, WMI Core 1.5,
+  Active Accessibility 1.2.3, the CD's
   Multilanguage Support, the euro font update, the Tahoma and Verdana fonts, MSLU). Each check is a file version
   (the DirectX version from the registry, CP_1251.NLS for the Multilanguage Support, ARIAL.TTF's size for the euro
   fonts). It never blocks and downloads nothing; the page is shown on every Windows 95 install (also when nothing is

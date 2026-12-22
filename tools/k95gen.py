@@ -7,7 +7,7 @@ like this (DIR98/DIR95 hold the two systems' DLLs, any file name case; only fact
 argument counts and the return value of Windows 98's own "not implemented" stubs - no code is copied):
 
   * already provided by KernelEx (a DECL_API in one of the KEXLIST apilist files)   -> nothing to do
-  * implemented for Windows 95 in common/k95imp.c (K95IMP)                           -> that function
+  * implemented for Windows 95 in common/k95imp.c (K95IMP/O)                         -> that function
   * implemented for Windows 95 in apilibs/kexbases/k95/*.c (K95API)                  -> that function
     (a K95API is listed even when 95 has the function: it replaces 95's for programs, e.g. CryptReleaseContext)
   * Windows 98 itself only has a stub ("xor eax,eax / mov cl,N / jmp stub")          -> the same stub on 95:
@@ -92,6 +92,10 @@ def stub_zero(code):
 # aux95's own copy has them all, so neither kind is used without an installed copy.
 OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o', 'CM_Get_Child': 'o'})}
 
+# K95IMPO functions of common/k95imp.c: Microsoft's Active Accessibility 1.2.3 adds them to 95's USER32 but they work
+# differently from 98's, so KernelEx-95's own always stay ('o')
+FORCED = set()
+
 def kind(e95, nm, dll=None):
     """'f' fill-in (only 98 has it), 's' replaces a 'not implemented' stub the Windows 95 DLL exports (kept only while
     the installed DLL's export is still such a stub), 'o' replaces a real Windows 95 function (always kept),
@@ -99,6 +103,8 @@ def kind(e95, nm, dll=None):
     if dll in OPTIONAL_OWN:
         default, special = OPTIONAL_OWN[dll]
         return special.get(nm, default)
+    if nm in FORCED:
+        return 'o'
     if nm not in e95:
         return 'f'
     va, code, fwd = e95[nm]
@@ -160,8 +166,9 @@ def aux95_stubs(here, dll):
 
 def k95imp_names(path):
     txt = open(path).read()
+    FORCED.update(re.findall(r'^K95IMPO\("\w+",\s*\w+,\s*(\w+),', txt, re.M))
     return {m.group(2): (m.group(1).upper(), int(m.group(3))) for m in
-            re.finditer(r'K95IMP\("(\w+)",\s*\w+,\s*(\w+),\s*(\d+),', txt)}
+            re.finditer(r'K95IMPO?\("(\w+)",\s*\w+,\s*(\w+),\s*(\d+),', txt)}
 
 def main():
     outp, dir98, dir95 = sys.argv[1:4]; kexlist = sys.argv[4:]

@@ -339,7 +339,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffooooooofoofoffofooooooffffffffffffoffooooffffffffffffooofffffffffffffofoffffffffff";
+static const char k95_user32_kinds[] = "fffffooooooofoofoffofooooooffffffffffffoffooooffffffffffffoooffffffffffoffofoffffffffff";
 
 extern "C" void k95sym_CloseEnhMetaFile(void) __asm__("_k95_CloseEnhMetaFile@4");
 extern "C" void k95sym_CloseMetaFile(void) __asm__("_k95_CloseMetaFile@4");

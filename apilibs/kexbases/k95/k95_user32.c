@@ -86,10 +86,7 @@ K95API("USER32", BOOL, GetTitleBarInfo, 8, (HWND hwnd, PTITLEBARINFO pti))
 	int cx, cy, cap;
 	HMENU sys;
 	if (!pti || pti->cbSize != sizeof(TITLEBARINFO) || !IsWindow(hwnd))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
-		return FALSE;
-	}
+		return FALSE;                 /* 98 SE sets no last error in any of these functions (verify/k98usr2.c) */
 	st = GetWindowLongA(hwnd, GWL_STYLE);
 	ex = GetWindowLongA(hwnd, GWL_EXSTYLE);
 	GetWindowRect(hwnd, &wr);
@@ -108,7 +105,9 @@ K95API("USER32", BOOL, GetTitleBarInfo, 8, (HWND hwnd, PTITLEBARINFO pti))
 	if ((st & WS_CAPTION) != WS_CAPTION)
 	{
 		pti->rgstate[0] |= STATE_SYSTEM_INVISIBLE;
+		pti->rgstate[1] = 0;
 		SetRectEmpty(&pti->rcTitleBar);
+		return TRUE;                  /* the other elements: 0 */
 	}
 	if (!(st & WS_SYSMENU) || (ex & WS_EX_TOOLWINDOW) || !(st & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX)))
 		pti->rgstate[2] = pti->rgstate[3] = STATE_SYSTEM_INVISIBLE;
@@ -140,20 +139,14 @@ K95API("USER32", BOOL, GetScrollBarInfo, 12, (HWND hwnd, LONG idObject, PSCROLLB
 	int bar, len, arrow, pixels, thumb, pos, range;
 	BOOL vert;
 	if (!psbi || psbi->cbSize != sizeof(SCROLLBARINFO) || !IsWindow(hwnd))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	st = GetWindowLongA(hwnd, GWL_STYLE);
 	memset((BYTE*) psbi + sizeof(DWORD), 0, sizeof(SCROLLBARINFO) - sizeof(DWORD));
 	if (idObject == OBJID_CLIENT)
 	{
 		char cls[16];
 		if (!GetClassNameA(hwnd, cls, sizeof(cls)) || lstrcmpiA(cls, "ScrollBar"))
-		{
-			SetLastError(ERROR_INVALID_PARAMETER);   /* not a scroll bar control */
-			return FALSE;
-		}
+			return FALSE;          /* not a scroll bar control (98 SE faults) */
 		bar = SB_CTL;
 		vert = (st & SBS_VERT) != 0;
 		GetWindowRect(hwnd, &r);
@@ -174,16 +167,12 @@ K95API("USER32", BOOL, GetScrollBarInfo, 12, (HWND hwnd, LONG idObject, PSCROLLB
 			OffsetRect(&r, -(cr.right - cr.left) - (r.right - r.left), 0);
 		if (!(st & (vert ? WS_VSCROLL : WS_HSCROLL)))
 		{
-			psbi->rcScrollBar = r;
-			psbi->rgstate[0] = STATE_SYSTEM_INVISIBLE;
+			psbi->rgstate[0] = STATE_SYSTEM_INVISIBLE;     /* 98 SE: everything else 0 */
 			return TRUE;
 		}
 	}
 	else
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	psbi->rcScrollBar = r;
 	si.cbSize = sizeof(si);
 	si.fMask = SIF_ALL;
@@ -196,23 +185,26 @@ K95API("USER32", BOOL, GetScrollBarInfo, 12, (HWND hwnd, LONG idObject, PSCROLLB
 	psbi->dxyLineButton = arrow;
 	pixels = len - 2 * arrow;
 	range = si.nMax - si.nMin + 1;
+	/* the thumb as 98 SE reports it: a thumb button without a page size, else in proportion, at least half a button */
+	thumb = GetSystemMetrics(vert ? SM_CYVTHUMB : SM_CXHTHUMB);
 	if (si.nPage)
-		thumb = range > 0 ? MulDiv(pixels, si.nPage, range) : pixels;
-	else
-		thumb = GetSystemMetrics(vert ? SM_CYVTHUMB : SM_CXHTHUMB);
-	if (thumb < 6)                        /* the shortest thumb 95 draws */
-		thumb = 6;
-	if (pixels < thumb || range <= 1 || (int) si.nPage >= range)
 	{
-		psbi->xyThumbTop = psbi->xyThumbBottom = 0;
-		psbi->rgstate[2] = STATE_SYSTEM_INVISIBLE;     /* no thumb */
+		int least = thumb / 2;
+		thumb = range > 0 && (int) si.nPage < range ? MulDiv(pixels, si.nPage, range) : pixels;
+		if (thumb < least)
+			thumb = least;
 	}
-	else
+	if (pixels >= thumb)        /* else no thumb: 0 (98 SE leaves chance values there) */
 	{
 		int span = range - (si.nPage ? (int) si.nPage : 1);
 		pos = arrow + (span > 0 ? MulDiv(pixels - thumb, si.nPos - si.nMin, span) : 0);
 		psbi->xyThumbTop = pos;
 		psbi->xyThumbBottom = pos + thumb;
+		/* no room to page up / down */
+		if (pos <= arrow)
+			psbi->rgstate[2] = STATE_SYSTEM_INVISIBLE;
+		if (pos + thumb >= arrow + pixels)
+			psbi->rgstate[4] = STATE_SYSTEM_INVISIBLE;
 	}
 	if (!IsWindowEnabled(hwnd))
 		psbi->rgstate[0] |= STATE_SYSTEM_UNAVAILABLE;
@@ -267,10 +259,7 @@ K95API("USER32", BOOL, GetComboBoxInfo, 8, (HWND hwndCombo, PCOMBOBOXINFO pcbi))
 	RECT cr;
 	if (!pcbi || pcbi->cbSize != sizeof(COMBOBOXINFO) || !IsWindow(hwndCombo) ||
 			!GetClassNameA(hwndCombo, cls, sizeof(cls)) || lstrcmpiA(cls, "ComboBox"))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	st = GetWindowLongA(hwndCombo, GWL_STYLE);
 	GetClientRect(hwndCombo, &cr);
 	pcbi->hwndCombo = hwndCombo;
@@ -574,26 +563,17 @@ K95API("USER32", BOOL, GetMenuBarInfo, 16, (HWND hwnd, LONG idObject, LONG idIte
 	RECT r;
 	int i, n;
 	if (!pmbi || pmbi->cbSize != sizeof(MENUBARINFO) || !IsWindow(hwnd) || idItem < 0)
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	memset((BYTE*) pmbi + sizeof(DWORD), 0, sizeof(MENUBARINFO) - sizeof(DWORD));
 	if (idObject == OBJID_MENU)
 	{
 		LONG st = GetWindowLongA(hwnd, GWL_STYLE);
 		menu = (st & WS_CHILD) ? NULL : GetMenu(hwnd);
 		if (!menu || !IsMenu(menu))
-		{
-			SetLastError(ERROR_INVALID_MENU_HANDLE);
 			return FALSE;
-		}
 		n = GetMenuItemCount(menu);
 		if (idItem > n)
-		{
-			SetLastError(ERROR_INVALID_PARAMETER);
 			return FALSE;
-		}
 		if (idItem)
 			GetMenuItemRect(hwnd, menu, idItem - 1, &pmbi->rcBar);
 		else
@@ -621,10 +601,7 @@ K95API("USER32", BOOL, GetMenuBarInfo, 16, (HWND hwnd, LONG idObject, LONG idIte
 		int cx, cy;
 		menu = GetSystemMenu(hwnd, FALSE);
 		if (!menu)
-		{
-			SetLastError(ERROR_INVALID_MENU_HANDLE);
 			return FALSE;
-		}
 		/* the window icon at the top left inside the frame, one caption button in size (Windows 98: (4,4)-(22,22)) */
 		GetWindowRect(hwnd, &wr);
 		frame_size(hwnd, &cx, &cy);
@@ -636,10 +613,7 @@ K95API("USER32", BOOL, GetMenuBarInfo, 16, (HWND hwnd, LONG idObject, LONG idIte
 		/* hwnd is a popup menu window (#32768) */
 		menu = (HMENU) SendMessageA(hwnd, MN_GETHMENU, 0, 0);
 		if (!menu)
-		{
-			SetLastError(ERROR_INVALID_MENU_HANDLE);
 			return FALSE;
-		}
 		if (idItem)
 			GetMenuItemRect(NULL, menu, idItem - 1, &pmbi->rcBar);
 		else
@@ -647,10 +621,7 @@ K95API("USER32", BOOL, GetMenuBarInfo, 16, (HWND hwnd, LONG idObject, LONG idIte
 		pmbi->hwndMenu = hwnd;
 	}
 	else
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	pmbi->hMenu = menu;
 	return TRUE;
 }

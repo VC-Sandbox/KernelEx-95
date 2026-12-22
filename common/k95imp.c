@@ -22,7 +22,7 @@
  *    CreateWaitableTimerA, OpenWaitableTimerA, SetWaitableTimer, CancelWaitableTimer
  *                          an event + a per-process timer thread           implemented
  *    CreateFiber           kexbases: k95/k95_fiber.c
- *    GetAltTabInfo, SetWinEventHook, UnhookWinEvent                         fail (not on 95)
+ *    GetAltTabInfo, SetWinEventHook, UnhookWinEvent    fail, unless Microsoft's Active Accessibility 1.2.3 is installed
  *  For programs (only through the Windows 95 API tables, see tools/k95gen.py): the monitor API for the one
  *  display, SendInput, TrackMouseEvent (COMCTL32), GetCursorInfo, GetWindowInfo, GetGUIThreadInfo, FlashWindowEx,
  *  AnimateWindow, InSendMessageEx, RealChildWindowFromPoint, GetWindowModuleFileNameA, NotifyWinEvent,
@@ -51,6 +51,24 @@ static FARPROC k95_bind(const char* dll, const char* name)
 	{ \
 		static FARPROC real; \
 		static BOOL tried; \
+		if (!tried) { DWORD e_ = GetLastError(); real = k95_bind(dll, #name); tried = TRUE; SetLastError(e_); } \
+		if (real) return ((ret (WINAPI*) params) real) args; \
+		return k95_fb_##name args; \
+	} \
+	static ret WINAPI k95_fb_##name params
+
+/* the same for a function Microsoft's Active Accessibility 1.2.3 adds to 95's USER32 but which works differently from 98's:
+ * on 95 the body below is always used (tools/k95gen.py marks its table entry 'o') */
+static BOOL k95_on_95(void);
+#define K95IMPO(dll, ret, name, N, params, args) \
+	static ret WINAPI k95_fb_##name params; \
+	ret WINAPI k95_##name params __asm__("_" #name "@" #N); \
+	void* k95_imp_##name __asm__("__imp__" #name "@" #N) = (void*) k95_##name; \
+	ret WINAPI k95_##name params \
+	{ \
+		static FARPROC real; \
+		static BOOL tried; \
+		if (!tried && k95_on_95()) tried = TRUE; \
 		if (!tried) { DWORD e_ = GetLastError(); real = k95_bind(dll, #name); tried = TRUE; SetLastError(e_); } \
 		if (real) return ((ret (WINAPI*) params) real) args; \
 		return k95_fb_##name args; \
@@ -1296,7 +1314,9 @@ K95IMP("USER32", LONG, ChangeDisplaySettingsExA, 20, (LPCSTR lpszDeviceName, LPD
 /* 98 SE (verify/k98win2.c): count 0, a NULL array, cbSize other than sizeof(INPUT) give 0 and leave the last error
  * alone; INPUT_HARDWARE is accepted (and does nothing here); an unknown type gives 0 when it is the first input -
  * here the inputs before it are sent and counted (only the first position was measured). */
-K95IMP("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize), (cInputs, pInputs, cbSize))
+/* always this one: with the package's own SendInput a KEYEVENTF_SCANCODE key sent by a console program that also has a
+ * window leaves its console window open after it ends, and Windows then waits at shutdown (98 SE and this one: closed) */
+K95IMPO("USER32", UINT, SendInput, 12, (UINT cInputs, LPINPUT pInputs, int cbSize), (cInputs, pInputs, cbSize))
 {
 	UINT i;
 	if (cbSize != sizeof(INPUT) || !pInputs || !cInputs)
@@ -1421,16 +1441,15 @@ K95IMP("USER32", BOOL, TrackMouseEvent, 4, (LPTRACKMOUSEEVENT lpEventTrack), (lp
 	return r;
 }
 
+/* 98 SE (verify/k98usr2.c): a wrong cbSize fails without a last error, and the answer is 1 (95's GetCursorPos returns
+ * 33). A cursor hidden with ShowCursor still counts as shown here (98: flags 0, no handle): 95 has no way to ask. */
 K95IMP("USER32", BOOL, GetCursorInfo, 4, (PCURSORINFO pci), (pci))
 {
 	if (!pci || pci->cbSize != sizeof(CURSORINFO))
-	{
-		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
-	}
 	pci->flags = CURSOR_SHOWING;
 	pci->hCursor = GetCursor();
-	return GetCursorPos(&pci->ptScreenPos);
+	return GetCursorPos(&pci->ptScreenPos) != 0;
 }
 
 /* ---- windows ---- */
@@ -1455,23 +1474,91 @@ K95IMP("USER32", BOOL, GetWindowInfo, 8, (HWND hwnd, PWINDOWINFO pwi), (hwnd, pw
 	return TRUE;
 }
 
+#include <tlhelp32.h>
+
+/* Answers as 98 SE's (verify/k98usr2.c): an unknown thread or a wrong cbSize fails without a last error, a thread that is
+ * not in front has nothing. The focus of another thread is asked for while attached to its input. 95 does not tell the
+ * caret's owner, size or visibility: HideCaret succeeds only for a window that owns it, so the calling thread's caret is
+ * found that way, taken as visible and as high as the window's font; another thread's caret is left out. */
+static BOOL gti_thread_exists(DWORD tid)
+{
+	THREADENTRY32 te;
+	BOOL found = FALSE;
+	HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+	if (snap == INVALID_HANDLE_VALUE)
+		return TRUE;
+	te.dwSize = sizeof(te);
+	if (Thread32First(snap, &te))
+		do
+			found = te.th32ThreadID == tid;
+		while (!found && Thread32Next(snap, &te));
+	CloseHandle(snap);
+	return found;
+}
+
+static void gti_caret(PGUITHREADINFO pgui)
+{
+	HWND h = pgui->hwndFocus;
+	HFONT font;
+	HGDIOBJ old;
+	TEXTMETRICA tm;
+	POINT pt;
+	HDC dc;
+	if (!h || !HideCaret(h))
+		return;
+	ShowCaret(h);
+	pgui->hwndCaret = h;
+	pgui->flags |= GUI_CARETBLINKING;
+	if (!GetCaretPos(&pt) || (dc = GetDC(h)) == NULL)
+		return;
+	font = (HFONT) SendMessageA(h, WM_GETFONT, 0, 0);
+	old = font ? SelectObject(dc, font) : NULL;
+	if (GetTextMetricsA(dc, &tm))
+		SetRect(&pgui->rcCaret, pt.x, pt.y, pt.x + 2 * GetSystemMetrics(SM_CXBORDER), pt.y + tm.tmHeight);
+	if (old)
+		SelectObject(dc, old);
+	ReleaseDC(h, dc);
+}
+
 K95IMP("USER32", BOOL, GetGUIThreadInfo, 8, (DWORD idThread, PGUITHREADINFO pgui), (idThread, pgui))
 {
-	HWND fg = GetForegroundWindow();
-	POINT pt;
+	HWND fg, w = NULL;
+	DWORD le = GetLastError(), self = GetCurrentThreadId(), front;
 	if (!pgui || pgui->cbSize != sizeof(GUITHREADINFO))
+		return FALSE;
+	fg = GetForegroundWindow();
+	front = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
+	if (idThread && idThread != self && idThread != front && !gti_thread_exists(idThread))
 	{
-		SetLastError(ERROR_INVALID_PARAMETER);
+		SetLastError(le);
 		return FALSE;
 	}
 	memset((BYTE*) pgui + sizeof(DWORD), 0, sizeof(GUITHREADINFO) - sizeof(DWORD));
-	if (idThread && fg && GetWindowThreadProcessId(fg, NULL) != idThread && idThread != GetCurrentThreadId())
-		return TRUE; /* not the foreground thread: nothing active there */
-	pgui->hwndActive = idThread == GetCurrentThreadId() ? GetActiveWindow() : fg;
-	pgui->hwndFocus = GetFocus();
-	pgui->hwndCapture = GetCapture();
-	if (GetCaretPos(&pt))
-		SetRect(&pgui->rcCaret, pt.x, pt.y, pt.x + 1, pt.y + 1);
+	if (front && (!idThread || idThread == front))
+	{
+		pgui->hwndActive = fg;
+		if (front == self)
+		{
+			pgui->hwndFocus = GetFocus();
+			pgui->hwndCapture = GetCapture();
+			gti_caret(pgui);
+		}
+		else if (AttachThreadInput(self, front, TRUE))
+		{
+			pgui->hwndFocus = GetFocus();
+			pgui->hwndCapture = GetCapture();
+			AttachThreadInput(self, front, FALSE);
+		}
+		/* a menu is open: its popup window is on screen and the owner has the capture */
+		while (pgui->hwndCapture && (w = FindWindowExA(NULL, w, "#32768", NULL)) != NULL)
+			if (IsWindowVisible(w) && GetWindowThreadProcessId(w, NULL) == front)
+			{
+				pgui->flags |= GUI_INMENUMODE | GUI_POPUPMENUMODE;
+				pgui->hwndMenuOwner = pgui->hwndCapture;
+				break;
+			}
+	}
+	SetLastError(le);
 	return TRUE;
 }
 
@@ -1533,7 +1620,6 @@ K95IMP("USER32", HWND, RealChildWindowFromPoint, 12, (HWND hwndParent, POINT ptP
  * without the zero (26); a buffer of 0 or 1 characters gives 0 and ""; a bad handle 0; no case touches the last
  * error. Another process's module is found with ToolHelp (95 KERNEL32 has it). A window with a 16-bit instance other
  * than the desktop: 0 (not measured). */
-#include <tlhelp32.h>
 static UINT k95_module_path(DWORD pid, HMODULE mod, LPSTR out, UINT cch)
 {
 	UINT n = 0;
@@ -1580,9 +1666,13 @@ K95IMP("USER32", UINT, GetWindowModuleFileNameA, 12, (HWND hwnd, LPSTR pszFileNa
 				n = lstrlenA(pszFileName);
 			}
 		}
-		else if ((mod = (HMODULE) GetWindowLongA(hwnd, GWL_HINSTANCE)) != NULL && HIWORD((DWORD) mod) &&
-				GetWindowThreadProcessId(hwnd, &pid))
+		else if ((mod = (HMODULE) GetWindowLongA(hwnd, GWL_HINSTANCE)) != NULL && GetWindowThreadProcessId(hwnd, &pid) &&
+				(HIWORD((DWORD) mod) || pid == GetCurrentProcessId()))
 		{
+			/* an edit control has a 16-bit data segment there instead of the creator's module; 98 SE names the module:
+			 * taken as the program */
+			if (!HIWORD((DWORD) mod))
+				mod = GetModuleHandleA(NULL);
 			n = k95_module_path(pid, mod, pszFileName, cchFileNameMax);
 			if (n && n + 1 <= cchFileNameMax)
 				n++;
@@ -1616,7 +1706,7 @@ K95IMP("USER32", BOOL, GetAltTabInfo, 20,
 		(HWND hwnd, int iItem, PALTTABINFO pati, LPSTR pszItemText, UINT cchItemText),
 		(hwnd, iItem, pati, pszItemText, cchItemText))
 {
-	not_implemented();
+	/* 98 SE fails this way while no Alt+Tab window is open */
 	return FALSE;
 }
 
@@ -1626,9 +1716,10 @@ K95IMP("USER32", HWND, GetAncestor, 8, (HWND hwnd, UINT gaFlags), (hwnd, gaFlags
 
 	if (!IsWindow(hwnd))
 	{
-		SetLastError(ERROR_INVALID_WINDOW_HANDLE);
-		return NULL;
+		return NULL;             /* 98 SE: no last error */
 	}
+	if (hwnd == GetDesktopWindow() && (gaFlags == GA_PARENT || gaFlags == GA_ROOTOWNER))
+		return NULL;
 	switch (gaFlags)
 	{
 	case GA_PARENT: /* the parent window, the desktop for a top-level window - never the owner */
@@ -1651,7 +1742,8 @@ K95IMP("USER32", HWND, GetAncestor, 8, (HWND hwnd, UINT gaFlags), (hwnd, gaFlags
 K95IMP("USER32", UINT, RealGetWindowClass, 12, (HWND hwnd, LPSTR pszType, UINT cchType),
 		(hwnd, pszType, cchType))
 {
-	return (UINT) GetClassNameA(hwnd, pszType, (int) cchType);
+	/* 98 SE leaves the buffer alone for a bad window */
+	return IsWindow(hwnd) ? (UINT) GetClassNameA(hwnd, pszType, (int) cchType) : 0;
 }
 
 K95IMP("USER32", HWINEVENTHOOK, SetWinEventHook, 28,
