@@ -2462,8 +2462,13 @@ and on 95 only, that one function.
 To install it, set `ie6setup.exe` (or the one-file installer) to Windows 98 mode as described for DXSETUP.EXE below.
 Tested on Windows 95 OSR 2.5 with Microsoft's updates and DirectX 9.0c: IE 6 SP1 (6.0.2800.1106) over 5.5 SP2, JScript
 and VBScript 5.6, MSXML 3, XMLHTTP, filters, Flash and the Media Player control in a page; Outlook Express 6, the
-Address Book and HTML Help start. During its work the setup reports a failure for VBScript once and the first start
-shows one for shdoc401.dll; both register without an error at or after that first start.
+Address Book and HTML Help start. During its work the setup reports a failure for VBScript once: Windows 95's 16-bit
+SETUPX writes the DWORD value IsInstalled of `scr56en.inf` as one byte (REG_BINARY 01; 98 SE writes a DWORD), and IE's
+setup takes that for "not installed". The files are in place, and vbscript.dll writes the right value when it registers at
+the restart. The first start also showed an error for shdoc401.dll (80004005) and its registration failed every time: the
+INF inside that DLL continues lines with `\` CR CR LF, and KernelEx-95's SETUPAPI took the second CR as an empty line, which
+cut a long value into 37 lines. Only LF ends a line now, and a CR is dropped, as in 98 SE's and 95's own SETUPAPI
+(`verify/k98infcr.c`, no difference left).
 
 The first start ended in endless RUNDLL32 faults before the FreeLibrary fix ("Unloading order" above): KernelEx-95's
 FreeLibrary took extra references on DLLs while the process was ending.

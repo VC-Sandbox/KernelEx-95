@@ -264,6 +264,14 @@ static void parse_inf(inf_file* f, char* text)
 	const char* sig;
 	int i, j, k;
 	UINT lineno = 1, start;
+	/* only LF ends a line, a CR anywhere is dropped (Windows 98 SE and 95's 4.00, verify/k98infcr.c): the INF inside IE 6's
+	   shdoc401.dll continues lines with "\" CR CR LF */
+	char* w = text;
+	for ( ; *p ; p++)
+		if (*p != '\r')
+			*w++ = *p;
+	*w = 0;
+	p = text;
 	while (*p)
 	{
 		/* one logical line: comments cut, a trailing backslash continues it */
