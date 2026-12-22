@@ -43,7 +43,7 @@ static HKEY known_dlls_key;
 
 /* win95 port: KnownDLLs95 - DLLs Windows 98 has and Windows 95 lacks, served from the KernelEx folder on 95 only,
  * and only while the system has no DLL of that name (so a real one the user installs later, e.g. Internet
- * Explorer 5's SHFOLDER.DLL, wins). Which names apply is decided once at start-up; at load time only the
+ * Explorer 5's SHFOLDER.DLL, wins; except known95_old_setupapi). Which names apply is decided once at start-up; at load time only the
  * program's own folder and the current folder are checked (known95_local). */
 #define MAX_KNOWN95 64
 static struct { char name[16]; char file[16]; } known95[MAX_KNOWN95];
@@ -76,8 +76,41 @@ static bool known95_exists(const char* dir, int len, const char* name)
 	return GetFileAttributes(path) != 0xFFFFFFFF;
 }
 
+/* The SETUPAPI 4.00 and CFGMGR32 4.10.1422 Microsoft's updates put on Windows 95 lack Windows 98's device interface
+ * functions, so USBView & co. did not load. For programs KernelEx runs such a pair counts as missing (KernelEx-95's
+ * two DLLs belong together, device sets and device numbers are theirs); 95's own programs and components keep it.
+ * A SETUPAPI that exports the functions (98's or a later one) wins as any other DLL. kexbases' k95_tables.c decides
+ * alike. */
+static bool known95_old_setupapi()
+{
+	static const char fn[] = "SetupDiGetDeviceInterfaceDetailA";
+	char path[MAX_PATH];
+	HANDLE h;
+	DWORD size, got = 0;
+	char* b;
+	bool found = false;
+	if (system_path_len <= 0 || system_path_len + 14 >= MAX_PATH)
+		return false;
+	memcpy(path, system_path, system_path_len);
+	strcpy(path + system_path_len, "\\SETUPAPI.DLL");
+	h = CreateFile(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+	if (h == INVALID_HANDLE_VALUE)
+		return true;                      /* none: the pair is KernelEx-95's */
+	size = GetFileSize(h, NULL);
+	b = size > sizeof(fn) && size < 0x4000000 ? (char*) VirtualAlloc(NULL, size, MEM_COMMIT, PAGE_READWRITE) : NULL;
+	if (!b || !ReadFile(h, b, size, &got, NULL) || got != size)
+		found = true;                     /* cannot tell: the system's own, as before */
+	for (DWORD i = 0 ; !found && i + sizeof(fn) <= size ; i++)
+		found = b[i] == fn[0] && !memcmp(b + i, fn, sizeof(fn));
+	if (b)
+		VirtualFree(b, 0, MEM_RELEASE);
+	CloseHandle(h);
+	return !found;
+}
+
 static void init_known95()
 {
+	bool old_setupapi;
 	HKEY k;
 	char name[16], file[16];
 	DWORD i, nn, fn, type;
@@ -87,6 +120,7 @@ static void init_known95()
 	windows_path_len = GetWindowsDirectory(windows_path, sizeof(windows_path));
 	if (windows_path_len >= (int) sizeof(windows_path))
 		windows_path_len = 0;
+	old_setupapi = known95_old_setupapi();
 	for (i = 0 ; known95_count < MAX_KNOWN95 ; i++)
 	{
 		nn = sizeof(name);
@@ -95,7 +129,9 @@ static void init_known95()
 			break;
 		if (type != REG_SZ || system_path_len + nn + 6 >= MAX_PATH)
 			continue;
-		if (known95_exists(system_path, system_path_len, name)
+		if (old_setupapi && (!lstrcmpi(name, "SETUPAPI") || !lstrcmpi(name, "CFGMGR32")))
+			;                             /* KernelEx-95's pair, see above */
+		else if (known95_exists(system_path, system_path_len, name)
 				|| (known95_in_windir(name) && known95_exists(windows_path, windows_path_len, name)))
 			continue;                     /* the system has its own */
 		strcpy(known95[known95_count].name, name);
@@ -603,6 +639,27 @@ PROC WINAPI ExportFromOrdinal(IMTE_KEX* target, MODREF* caller, BOOL is_static, 
 	return ret;
 }
 
+/* win95 port: Internet Explorer 6's own WININET and BROWSEUI import KERNEL32.InterlockedCompareExchange (Windows 98),
+ * so on 95 they do not load, nor does anything that uses them (IE 6 setup's RunOnceEx pass, Explorer). KernelEx's
+ * settings keep IE's DLLs on the standard API, so the function is given here, to these two DLLs in the system folder
+ * only and only where the system's KERNEL32 has none: without it the load fails. */
+static LONG WINAPI ie6_cmpxchg(LONG volatile* dest, LONG xchg, LONG cmp)
+{
+	return __sync_val_compare_and_swap(dest, cmp, xchg);
+}
+
+static PROC ie6_import95(IMTE_KEX* target, MODREF* caller, LPCSTR name)
+{
+	if (!is_win95 || strcmp(name, "InterlockedCompareExchange") || strcmp(target->pszModName, "KERNEL32.DLL"))
+		return NULL;
+	IMTE* c = (*ppmteModTable)[caller->mteIndex];
+	if (c->cbFileName - c->cbModName - 1 != system_path_len || strncmp(system_path, c->pszFileName, system_path_len))
+		return NULL;
+	if (strcmp(c->pszModName, "WININET.DLL") && strcmp(c->pszModName, "BROWSEUI.DLL"))
+		return NULL;
+	return (PROC) ie6_cmpxchg;
+}
+
 /** Performs function resolve by name.
  * @param target Target module, module from which we want function.
  * @param caller Calling module, module which wants function.
@@ -650,6 +707,9 @@ PROC WINAPI ExportFromName(IMTE_KEX* target, MODREF* caller, BOOL is_static, WOR
 	}
 	else 
 		ret = OriExportFromName(target->pNTHdr, hint, name);
+
+	if (!ret && is_static)
+		ret = ie6_import95(target, caller, name); /* win95 port */
 
 	if (!ret && is_static)
 	{

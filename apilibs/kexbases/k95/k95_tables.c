@@ -205,14 +205,30 @@ static BOOL exports_update_stub(const k95_exports* e, const char* name)
 			|| (c[0] == 0x66 && c[1] == 0xb8 && (c[2] == 0x2c || c[2] == 0x34) && !c[3] && c[4] == 0xc2 && !c[6]);
 }
 
+/* The system's SETUPAPI lacks Windows 98's device interface functions (Microsoft's 4.00 for Windows 95), or there is
+ * none: programs KernelEx runs then get KernelEx-95's own SETUPAPI and CFGMGR32 (core/resolver.cpp,
+ * known95_old_setupapi), so the tables are fitted as on a Windows 95 without the two DLLs. */
+static BOOL old_setupapi(const char* sysdir)
+{
+	k95_exports e;
+	BOOL old;
+	if (!exports_read(sysdir, "SETUPAPI.DLL", &e))
+		return TRUE;
+	old = !exports_has(&e, "SetupDiGetDeviceInterfaceDetailA");
+	exports_free(&e);
+	return old;
+}
+
 /* fill dst (room for max) with the k95 tables, each keeping its override entries, the stub entries whose export
  * the installed DLL still has as a stub and the fill-ins the installed DLL lacks; returns the number of tables */
 extern "C" int k95_fit_tables(apilib_api_table* dst, int max)
 {
 	char sysdir[MAX_PATH];
 	int n = 0, used = 0;
+	BOOL oldsa;
 	if (!GetSystemDirectoryA(sysdir, sizeof(sysdir)))
 		sysdir[0] = 0;
+	oldsa = sysdir[0] && old_setupapi(sysdir);
 	for (int t = 0 ; k95_api_tables[t].target_library && n < max ; t++)
 	{
 		const apilib_api_table* src = k95_api_tables + t;
@@ -220,6 +236,11 @@ extern "C" int k95_fit_tables(apilib_api_table* dst, int max)
 		k95_exports e;
 		BOOL have = sysdir[0] && exports_read(sysdir, src->target_library, &e);
 		int first = used;
+		if (have && oldsa && (!lstrcmpiA(src->target_library, "SETUPAPI.DLL") || !lstrcmpiA(src->target_library, "CFGMGR32.DLL")))
+		{
+			exports_free(&e);
+			have = FALSE;
+		}
 		for (int i = 0 ; i < src->named_apis_count && used < k95_kept_apis_size ; i++)
 		{
 			if (kinds[i] == 'o' || (kinds[i] == 's' && (!have || exports_stub(&e, src->named_apis[i].name)))
