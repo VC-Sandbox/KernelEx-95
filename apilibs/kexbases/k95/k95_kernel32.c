@@ -1267,8 +1267,21 @@ K95API("KERNEL32", BOOL, CloseHandle, 4, (HANDLE hObject))
  * DASETUP, MDAC 2.8's setup); 98 frees the same DLL cleanly. On 95 every module the freed one imports, directly or
  * through others, gets one more reference before the real FreeLibrary, so the module detaches with all of them
  * present; the extra references are then dropped importers first, which gives 98's order (a module detaches before
- * what it imports). When FreeLibrary does not unload the module, the extra references only come and go. ---- */
+ * what it imports). When FreeLibrary does not unload the module, the extra references only come and go.
+ * Not while the process ends: KERNEL32 then calls every DLL's DLL_PROCESS_DETACH in turn, and a reference taken on one
+ * that already had its own starts it again (DLL_PROCESS_ATTACH) with its old data. SECUR32 frees its security packages
+ * in its detach; MSVCRT40, which MSNSSPC imports, faulted there at the end of every process that had used them
+ * (RUNDLL32 at Internet Explorer 6's first start). ---- */
 #define K95FL_MAX 96
+
+/* KERNEL32 95 sets the WORD at PDB+30h to 1 for the loop that detaches the DLLs of an ending process (last thread gone
+ * or ExitProcess), and back to 0 after it */
+static BOOL k95_process_ending(void)
+{
+	BYTE* pdb;
+	__asm__ volatile ("movl %%fs:0x30, %0" : "=r" (pdb));
+	return *(WORD*) (pdb + 0x30) == 1;
+}
 
 /* the import closure of h (h itself not included), loaded modules only, KERNEL32 left out (never unloaded) */
 static int k95fl_imports(HMODULE h, HMODULE* out, int max, int n, HMODULE k32, HMODULE root)
@@ -1309,8 +1322,8 @@ K95API("KERNEL32", BOOL, FreeLibrary, 4, (HMODULE hLibModule))
 	HMODULE k32 = GetModuleHandleA("KERNEL32.DLL");
 	int i, j, k, n, nd, left;
 	BOOL ret;
-	if (!hLibModule || ((DWORD) hLibModule & 0xffff) || IsBadReadPtr(hLibModule, sizeof(IMAGE_DOS_HEADER)))
-		return FreeLibrary(hLibModule);	/* not a module base: as Windows answers it */
+	if (k95_process_ending() || !hLibModule || ((DWORD) hLibModule & 0xffff) || IsBadReadPtr(hLibModule, sizeof(IMAGE_DOS_HEADER)))
+		return FreeLibrary(hLibModule);	/* process ending, or not a module base: as Windows answers it */
 	n = k95fl_imports(hLibModule, m, K95FL_MAX, 0, k32, hLibModule);
 	for (i = 0; i < n; i++)
 	{
