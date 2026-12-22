@@ -32,7 +32,9 @@ DWORD multi_len(const char* s);           /* characters including the final zero
 char* multi_w2a(LPCWSTR w);
 
 /* INF files as parsed */
-typedef struct { char* key; int nfields; char** fields; int file; } inf_line;   /* file: index in files */
+/* file: index in files; raw: NULL, or the key and the fields before substitution of a line that names a directory ID
+   of SetupSetDirectoryId (nfields + 1 strings, the key may be NULL), see inf_dirids */
+typedef struct { char* key; int nfields; char** fields; int file; char** raw; } inf_line;
 typedef struct { char* name; int n, cap; inf_line* lines; } inf_section;
 typedef struct inf_file
 {
@@ -46,6 +48,7 @@ typedef struct inf_file
 	DWORD style;                    /* INF_STYLE_WIN4 or INF_STYLE_OLDNT */
 	struct dirid { DWORD id; char* path; } *dirids;   /* SetupSetDirectoryId */
 	int ndirids;
+	BOOL dirset;                    /* SetupSetDirectoryId has set one: the IDs it does not know are empty now */
 	DWORD synerr;                   /* the first syntax error (0: none) and its line, see inf_read */
 	UINT synline;
 } inf_file;
@@ -65,6 +68,8 @@ inf_file* inf_load_ex(const char* path, UINT* errline);
    before the syntax, and lists such files by their style */
 inf_file* inf_read(const char* path);
 void inf_free(inf_file* f);
+/* fill the directory IDs of SetupSetDirectoryId into the lines that name them */
+void inf_dirids(inf_file* f);
 
 HINF WINAPI x95_SetupOpenInfFileA(PCSTR FileName, PCSTR InfClass, DWORD InfStyle, PUINT ErrorLine);
 void WINAPI x95_SetupCloseInfFile(HINF InfHandle);

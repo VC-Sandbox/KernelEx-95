@@ -129,10 +129,14 @@ static void add_line(inf_section* s, char* text)
 	BOOL q = FALSE;
 	if (!s)
 		return;
+	/* a key only when the "=" comes before the first comma: "49000,49001=Dir,5" has none, its fields are 49000,
+	   49001=Dir and 5 (Windows 98 SE, measured with verify/k98inf.c; Media Player 7.1's setup reads such lines) */
 	for (p = text ; *p ; p++)
 	{
 		if (*p == '"')
 			q = !q;
+		else if (*p == ',' && !q)
+			break;
 		else if (*p == '=' && !q)
 		{
 			eq = p;
@@ -170,11 +174,16 @@ static void add_line(inf_section* s, char* text)
 			start = p + 1;
 		}
 	}
-	/* a line "key =" with nothing after it has one empty field; a line of only spaces has none */
+	/* a line "key =" with nothing after it has one empty field; a line of only spaces has none. A line of one value is
+	   its own key: found by it, field 0 is the value (Windows 98 SE, measured) */
+	if (!l->key && l->nfields == 1)
+		l->key = xstrdup(l->fields[0]);
 }
 
-/* %name% from [Strings]; %% is a percent sign; %<number>% not in [Strings] is that directory ID's path */
-static char* substitute(inf_file* f, const char* s)
+/* %name% from [Strings]; %% is a percent sign; %<number>% not in [Strings] is that directory ID's path. A path that
+   ends in a backslash (a drive's root) loses it before another one. An ID of SetupSetDirectoryId that is not set stays
+   as it is until the first one is set, then it is empty (Windows 98 SE, measured). *user: the text names such an ID */
+static char* substitute(inf_file* f, const char* s, BOOL* user)
 {
 	inf_section* str = find_section(f, "Strings");
 	char out[4096];
@@ -208,9 +217,15 @@ static char* substitute(inf_file* f, const char* s)
 				{
 					char* end;
 					DWORD id = strtoul(name, &end, 10);
-					if (!*end && dirid_path(f, id, dir, sizeof(dir)))
+					BOOL own = !*end && id >= DIRID_USER && id != (DWORD) DIRID_ABSOLUTE;
+					if (own && user)
+						*user = TRUE;
+					if (!*end && (dirid_path(f, id, dir, sizeof(dir)) || (own && f->dirset)))
 					{
 						const char* v = dir;
+						int n = lstrlenA(dir);
+						if (n && dir[n - 1] == '\\' && e[1] == '\\')
+							dir[n - 1] = 0;
 						while (*v && o < (int) sizeof(out) - 1)
 							out[o++] = *v++;
 						found = 1;
@@ -328,17 +343,30 @@ static void parse_inf(inf_file* f, char* text)
 		for (j = 0 ; j < f->sec[i].n ; j++)
 		{
 			inf_line* l = &f->sec[i].lines[j];
-			if (l->key)
-			{
-				char* n = substitute(f, l->key);
+			BOOL user = FALSE;
+			char* key = l->key ? substitute(f, l->key, &user) : NULL;
+			char** raw = (char**) xalloc((l->nfields + 1) * sizeof(char*));
+			if (raw)
+				raw[0] = l->key;
+			else
 				xfree(l->key);
-				l->key = n;
-			}
+			l->key = key;
 			for (k = 0 ; k < l->nfields ; k++)
 			{
-				char* n = substitute(f, l->fields[k]);
-				xfree(l->fields[k]);
+				char* n = substitute(f, l->fields[k], &user);
+				if (raw)
+					raw[k + 1] = l->fields[k];
+				else
+					xfree(l->fields[k]);
 				l->fields[k] = n;
+			}
+			if (user)
+				l->raw = raw;
+			else if (raw)
+			{
+				for (k = 0 ; k <= l->nfields ; k++)
+					xfree(raw[k]);
+				xfree(raw);
 			}
 		}
 	}
@@ -346,6 +374,28 @@ static void parse_inf(inf_file* f, char* text)
 	sig = inf_value(f, "Version", "Signature");
 	f->style = (sig && (!lstrcmpiA(sig, "$Chicago$") || !lstrcmpiA(sig, "$Windows NT$") || !lstrcmpiA(sig, "$Windows 95$"))) ?
 			INF_STYLE_WIN4 : INF_STYLE_OLDNT;
+}
+
+void inf_dirids(inf_file* f)
+{
+	int i, j, k;
+	for (i = 0 ; i < f->n ; i++)
+		for (j = 0 ; j < f->sec[i].n ; j++)
+		{
+			inf_line* l = &f->sec[i].lines[j];
+			if (!l->raw)
+				continue;
+			if (l->raw[0])
+			{
+				xfree(l->key);
+				l->key = substitute(f, l->raw[0], NULL);
+			}
+			for (k = 0 ; k < l->nfields ; k++)
+			{
+				xfree(l->fields[k]);
+				l->fields[k] = substitute(f, l->raw[k + 1], NULL);
+			}
+		}
 }
 
 void inf_free(inf_file* f)
@@ -359,6 +409,12 @@ void inf_free(inf_file* f)
 				xfree(f->sec[i].lines[j].fields[k]);
 			xfree(f->sec[i].lines[j].fields);
 			xfree(f->sec[i].lines[j].key);
+			if (f->sec[i].lines[j].raw)
+			{
+				for (k = 0 ; k <= f->sec[i].lines[j].nfields ; k++)
+					xfree(f->sec[i].lines[j].raw[k]);
+				xfree(f->sec[i].lines[j].raw);
+			}
 		}
 		xfree(f->sec[i].lines);
 		xfree(f->sec[i].name);
@@ -678,6 +734,7 @@ static BOOL find_line(inf_file* f, int sec, int from, const char* key, PINFCONTE
 		if (!key || (f->sec[sec].lines[i].key && !lstrcmpiA(f->sec[sec].lines[i].key, key)))
 		{
 			make_ctx(f, sec, i, c);
+			SetLastError(NO_ERROR);          /* as Windows 98 SE */
 			return TRUE;
 		}
 	SetLastError(ERROR_LINE_NOT_FOUND);
@@ -744,7 +801,7 @@ X95 BOOL WINAPI x95_SetupFindNextMatchLineA(PINFCONTEXT ContextIn, PCSTR Key, PI
 		SetLastError(ERROR_LINE_NOT_FOUND);
 		return FALSE;
 	}
-	if (!find_line(f, ContextIn->Section, ctx_index(f, ContextIn) + 1, Key && *Key ? Key : NULL, &c))
+	if (!find_line(f, ContextIn->Section, ctx_index(f, ContextIn) + 1, Key, &c))
 		return FALSE;
 	*ContextOut = c;
 	return TRUE;
@@ -771,6 +828,7 @@ X95 BOOL WINAPI x95_SetupGetLineByIndexA(HINF InfHandle, PCSTR Section, DWORD In
 		return FALSE;
 	}
 	make_ctx(f, s, Index, Context);
+	SetLastError(NO_ERROR);                  /* as Windows 98 SE */
 	return TRUE;
 }
 
@@ -789,6 +847,7 @@ X95 LONG WINAPI x95_SetupGetLineCountA(HINF InfHandle, PCSTR Section)
 		SetLastError(ERROR_SECTION_NOT_FOUND);
 		return -1;
 	}
+	SetLastError(NO_ERROR);                  /* as Windows 98 SE */
 	return f->sec[s].n;
 }
 

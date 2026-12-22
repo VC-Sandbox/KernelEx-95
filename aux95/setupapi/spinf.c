@@ -103,7 +103,7 @@ BOOL dirid_path(inf_file* f, DWORD id, char* out, DWORD size)
 	out[0] = 0;
 	GetWindowsDirectoryA(root, sizeof(root));
 	root[3] = 0;                                /* "C:\" */
-	if (id >= DIRID_USER && id < 0x10000)
+	if (id >= DIRID_USER && id != (DWORD) DIRID_ABSOLUTE)
 	{
 		int i;
 		for (i = 0 ; f && i < f->ndirids ; i++)
@@ -245,9 +245,12 @@ X95 BOOL WINAPI x95_SetupGetTargetPathA(HINF InfHandle, PINFCONTEXT InfContext, 
 	return outq_a(path, ReturnBuffer, ReturnBufferSize, RequiredSize, FALSE);
 }
 
-static BOOL set_directory_id(HINF InfHandle, DWORD Id, const char* Directory)
+/* Windows 98 SE (measured with verify/k98inf.c): the lines read afterwards have the new path, a path is made a full one,
+   success clears the error code (also when a NULL path removes an ID that is not set) */
+static BOOL set_directory_id(HINF InfHandle, DWORD Id, const char* Directory, BOOL full)
 {
 	inf_file* f = to_inf(InfHandle);
+	char path[MAX_PATH], *name;
 	int i;
 	if (!f)
 	{
@@ -260,9 +263,11 @@ static BOOL set_directory_id(HINF InfHandle, DWORD Id, const char* Directory)
 		for (i = 0 ; i < f->ndirids ; i++)
 			xfree(f->dirids[i].path);
 		f->ndirids = 0;
+		inf_dirids(f);
+		SetLastError(NO_ERROR);
 		return TRUE;
 	}
-	if (Id < DIRID_USER || Id >= 0x10000)
+	if (Id < DIRID_USER || Id == (DWORD) DIRID_ABSOLUTE)      /* above 0xFFFF too, as Windows 98 SE */
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -276,7 +281,9 @@ static BOOL set_directory_id(HINF InfHandle, DWORD Id, const char* Directory)
 		{
 			xfree(f->dirids[i].path);
 			f->dirids[i] = f->dirids[--f->ndirids];
+			inf_dirids(f);
 		}
+		SetLastError(NO_ERROR);
 		return TRUE;
 	}
 	if (i == f->ndirids)
@@ -293,14 +300,19 @@ static BOOL set_directory_id(HINF InfHandle, DWORD Id, const char* Directory)
 		f->ndirids++;
 	}
 	xfree(f->dirids[i].path);
+	if (full && GetFullPathNameA(Directory, sizeof(path), path, &name))
+		Directory = path;
 	f->dirids[i].path = xstrdup(Directory);
 	strip_slash(f->dirids[i].path);
+	f->dirset = TRUE;
+	inf_dirids(f);
+	SetLastError(NO_ERROR);
 	return TRUE;
 }
 
 X95 BOOL WINAPI x95_SetupSetDirectoryIdA(HINF InfHandle, DWORD Id, PCSTR Directory)
 {
-	return set_directory_id(InfHandle, Id, Directory);
+	return set_directory_id(InfHandle, Id, Directory, TRUE);
 }
 
 X95 BOOL WINAPI x95_SetupSetDirectoryIdExA(HINF InfHandle, DWORD Id, PCSTR Directory, DWORD Flags, DWORD Reserved1, PVOID Reserved2)
@@ -310,7 +322,7 @@ X95 BOOL WINAPI x95_SetupSetDirectoryIdExA(HINF InfHandle, DWORD Id, PCSTR Direc
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
-	return set_directory_id(InfHandle, Id, Directory);
+	return set_directory_id(InfHandle, Id, Directory, !(Flags & SETDIRID_NOT_FULL_PATH));
 }
 
 /* the section to install: Windows 9x knows no platform decorations (.NT, .NTx86), so it is the section itself */
