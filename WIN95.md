@@ -956,6 +956,10 @@ call MSDART.DLL, which 95 had already detached; 98 frees the same DLL cleanly. O
 FreeLibraryAndExitThread give every module of the freed DLL's import closure one more reference before Windows
 frees it and drop them afterwards, importers first - 98's order. `verify/k98fl.c` now writes 98's log on 95, and
 MDAC 2.8 installs ("Setup was Successful"). When the DLL stays loaded the extra references only come and go.
+While a process is ending (KERNEL32 95 marks that in the process's record) FreeLibrary is 95's own: KERNEL32 then
+detaches every DLL in turn, and an extra reference on one that already had its DLL_PROCESS_DETACH started it again with
+its old data. SECUR32.DLL frees its security packages there; MSVCRT40.DLL, which MSNSSPC.DLL imports, faulted at the end
+of processes that had used them.
 
 **Static TLS in a DLL loaded at run time.** Windows 98 SE ignores the TLS directory of a DLL loaded with LoadLibrary:
 its index variable is not written, no TLS callback runs, and the load succeeds (MSVC's `__declspec(thread)`; Firefox
@@ -1047,10 +1051,8 @@ at the same moment, one writing before the other's commit returns, can lose that
 TerminateProcess see above (k98ww's `[probes: watched memory left allocated ...]` lines show the count).
 
 Not possible on 95:
-- **fibers** - Windows 95 keeps the per-thread list of free LDT selectors for 16-bit thunks at TIB+10h, where
-  programs read the current fiber (17 places in 95's KERNEL32 use it; 98 moved the list to TIB+34h). The 95 TIB
-  ends at 33h (FS limit), and TIB+34h..3Fh are the thread's flags, exit code and selector, so there is no free
-  slot to move the list to. ConvertThreadToFiber & co. stay failing stubs - better than corrupting thunks.
+- **GetFiberData after a USER/GDI call** - fibers themselves work (`apilibs/kexbases/k95/k95_fiber.c`, section "Fibers"
+  below); this inline macro reads TIB+10h, which Windows 95 also uses.
 - **AlignRects** (USER32) - implemented (`apilibs/kexbases/k95/k95_alignrects.c`). 98's export is a flat thunk
   into 16-bit USER.EXE code that has no exported name there; Windows 95's USER32 has no such thunk and its USER.EXE
   exports nothing of that kind (unlike DRAWMENUBARTEMP), so there is no Microsoft function on 95 to call. Wine
@@ -2074,10 +2076,8 @@ Still open in these DLLs (each with what it needs):
 - IPHLPAPI: SendARP, the Set*/Create*/Delete* entry functions, SetIpTTL, Add/DeleteIPAddress, NotifyAddrChange/
   NotifyRouteChange and the NTP time conversions stay ERROR_NOT_SUPPORTED stubs; the 28 internal *FromStack/*ToStack
   exports are left out (no argument count).
-- SETUPAPI/CFGMGR32 with Microsoft's SETUPAPI 4.00 installed (DirectX and other updates bring it): KnownDLLs95
-  yields to it, so programs get 4.00 plus the fill-in table above, not aux95's 98 SE behaviour. Whether KernelEx
-  programs should keep getting aux95's SETUPAPI/CFGMGR32 while 95's own components keep 4.00 is a decision that
-  needs `verify/k98dev.c` on such a 95 against 98 SE and USBView's tree first; not changed in this round.
+- SETUPAPI/CFGMGR32 with Microsoft's SETUPAPI 4.00 installed (DirectX and other updates bring it): programs KernelEx
+  runs get KernelEx-95's own pair since the round after pre-release 3, see "SETUPAPI and Microsoft's older copy" below.
   Parity round 11, CFGMGR32 4.10.1422 (the copy a Microsoft update put on the 95 test machine; plain 95 with
   aux95's copy gives every k98auxp CFGMGR32 line as 98 SE, p95 log): its plain A functions are real, but all 92 _Ex
   and W exports are "mov eax,2Ch / ret N" stubs and CM_Reset_Children_Marks leaves the last error untouched (98 SE:
@@ -2172,8 +2172,8 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
   and InfraRecorder 0.50 takes byte 3 of it as the number of targets to scan, so it finds no drive ("unable to find
   any disc devices"); Windows 98 SE ships another build (1999, 36 KB), and the 98 test machine had Adaptec's 2002 ASPI,
   which answers 8. Both find the same drives with SC_GET_DEV_TYPE. Not a KernelEx matter: a newer ASPI layer helps.
-- installers that refuse Windows 95 on purpose: Internet Explorer 6 SP1 (its wizard accepts only Windows 98 or later;
-  Internet Explorer 5.5 SP2 is the last for 95), XP Codec Pack 2.5.0 in the default mode (its NSIS script reads the
+- installers that refuse Windows 95 on purpose: Internet Explorer 6 SP1 in the default mode (its wizard accepts only
+  Windows 98 or later; it works in Windows 98 mode, see its section below), XP Codec Pack 2.5.0 in the default mode (its NSIS script reads the
   registry value HKLM\Software\Microsoft\Windows\CurrentVersion\VersionNumber, 4.00.1111 on 95, and stops with
   "Windows 98 or newer needed!"; in Windows 98 SE mode it now reads 98 SE's value - see "Version values in the
   registry" below; not yet rerun on 95).
@@ -2431,6 +2431,59 @@ CallNtPowerInformation(4) and (12) bytes), k98u32n (UserTickleTimer = the low wo
 | k98ronc (s98g / u95g, also s98z / u95z) | order of the HKCU "[ran]" lines and their "K98 values left" counts | the same set of values runs and is deleted on both; the order is the order the started programs reach the registry, and it differs between 98 runs too (s98f, s98g, s98z: three different orders) | timing noise |
 | k98gdi, k98c3d ("info:" lines only) | screen/memDC ICM profile name; [icm2] modules loaded by the first ICM call (98: MSCMS.DLL ICM32.DLL / 95: ICM32.DLL); CTL3D32 module path | each system's installed default profile; 98's GDI loads its ICM 2 engine (MSCMS), 95's GDI its ICM 1 engine (ICM32) - shared system component; KnownDLLs95 folder | machine / 95 component / kept, documented |
 | k98addr (s98z / u95x) | SETUPX AddReg dword: REG_DWORD 4 bytes / REG_BINARY with the INF byte count | 95's 16-bit SETUPX | decision 2026-12-19 (leave as is) |
+
+## Fibers
+
+Windows 95 keeps the per-thread list of free LDT selectors for 16-bit thunks at TIB+10h, where programs read the
+current fiber (98 moved the list to TIB+34h; the 95 TIB has no free slot for that). The list ends at any value with
+bit 0 set: every place in 95's KERNEL32 that takes a slot, gives one back, trims the list or frees it at thread end
+tests only that bit and passes the end value on. KernelEx-95's fibers are therefore blocks at odd addresses: with one
+in TIB+10h the list is empty for Windows 95 and GetCurrentFiber gives the fiber. No Windows code is changed; threads
+without fibers are not touched. Stack layout (the EXE's stack reserve or the size asked for, 64 KB free at both ends,
+committed top, a no-access page below it), exit codes (a returning fiber procedure ends the thread with -1,
+DeleteFiber of the running fiber with 1), last error and FPU control word follow 98 SE (`verify/k98fib.c`).
+
+Windows 95 grows a stack only while it lies above the stack its thread was created with, so a fiber made in one thread
+and used in another could fault on its first deep call. Fiber stacks are therefore placed at the first free address
+from 20000000h up, above every thread's own stack.
+
+What differs from 98: after a call into USER or GDI, TIB+10h holds a free selector slot whose list ends at the fiber.
+GetCurrentFiber then returns that slot's address; SwitchToFiber and DeleteFiber take it as the fiber, but it is not the
+value CreateFiber returned, and GetFiberData (inline, reads through TIB+10h) does not give the parameter. A program
+that uses the parameter of its fiber procedure, as most do, is not affected.
+
+## Internet Explorer 6 on Windows 95
+
+IE 6 SP1's setup refuses Windows 95 unless it runs in KernelEx's Windows 98 mode. Its WININET.DLL and BROWSEUI.DLL
+import KERNEL32.InterlockedCompareExchange, which 95 lacks, and KernelEx's settings keep IE's DLLs on the standard API;
+so IE 6 did not load after the restart. `core/resolver.cpp` (ie6_import95) gives these two DLLs, in the system folder
+and on 95 only, that one function.
+
+To install it, set `ie6setup.exe` (or the one-file installer) to Windows 98 mode as described for DXSETUP.EXE below.
+Tested on Windows 95 OSR 2.5 with Microsoft's updates and DirectX 9.0c: IE 6 SP1 (6.0.2800.1106) over 5.5 SP2, JScript
+and VBScript 5.6, MSXML 3, XMLHTTP, filters, Flash and the Media Player control in a page; Outlook Express 6, the
+Address Book and HTML Help start. During its work the setup reports a failure for VBScript once and the first start
+shows one for shdoc401.dll; both register without an error at or after that first start.
+
+The first start ended in endless RUNDLL32 faults before the FreeLibrary fix ("Unloading order" above): KernelEx-95's
+FreeLibrary took extra references on DLLs while the process was ending.
+
+The setup checks each component's signature, which asks for Microsoft's certificate revocation list. With a network
+connection whose name server never answers, each component waits about 100 seconds for it.
+
+## SETUPAPI and Microsoft's older copy
+
+Microsoft's updates for Windows 95 install SETUPAPI 4.00 and CFGMGR32 4.10.1422, which lack Windows 98's device interface
+functions (SetupDiEnumDeviceInterfaces, SetupDiGetDeviceInterfaceDetail): USBView did not load on a 95 with updates, and
+did on one without. A pair whose SETUPAPI lacks them now counts as missing for the programs KernelEx runs, and they get
+KernelEx-95's own two DLLs, which follow 98 SE (`core/resolver.cpp`, known95_old_setupapi; `k95_tables.c` fits the API
+tables alike). 95's own programs and components keep Microsoft's.
+
+KernelEx-95's SETUPAPI reads INF lines as 98 SE's 5.00.1671.1 does (`verify/k98inf.c`, no difference left): a line has a
+key only when its "=" comes before the first comma, a line of one value is its own key, SetupSetDirectoryId changes what
+the lines read afterwards contain, a drive's root loses its backslash before another one, and successful calls clear the
+last error. Windows Media Player 7.1's setup depends on the first and the third; it now installs and plays on 95 in
+Windows 98 mode.
 
 ## DirectX 9 on Windows 95
 

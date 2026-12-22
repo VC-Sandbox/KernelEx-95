@@ -7,15 +7,15 @@ extern "C" void k95sym_CancelDeviceWakeupRequest(void) __asm__("_k95_CancelDevic
 extern "C" void k95sym_CancelIo(void) __asm__("_CancelIo@4");
 extern "C" void k95sym_CancelWaitableTimer(void) __asm__("_CancelWaitableTimer@4");
 extern "C" void k95sym_CloseHandle(void) __asm__("_k95_CloseHandle@4");
-UNIMPL_FUNC(KERNEL32_ConvertThreadToFiber, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_ConvertThreadToFiber(void) __asm__("_k95_ConvertThreadToFiber@4");
 extern "C" void k95sym_CreateEventA(void) __asm__("_k95_CreateEventA@16");
-extern "C" void k95sym_CreateFiber(void) __asm__("_CreateFiber@12");
+extern "C" void k95sym_CreateFiber(void) __asm__("_k95_CreateFiber@12");
 extern "C" void k95sym_CreateFileMappingA(void) __asm__("_k95_CreateFileMappingA@24");
 extern "C" void k95sym_CreateMutexA(void) __asm__("_k95_CreateMutexA@12");
 extern "C" void k95sym_CreateSemaphoreA(void) __asm__("_k95_CreateSemaphoreA@16");
 extern "C" void k95sym_CreateWaitableTimerA(void) __asm__("_CreateWaitableTimerA@12");
 extern "C" void k95sym_DefineDosDeviceA(void) __asm__("_k95_DefineDosDeviceA@12");
-UNIMPL_FUNC(KERNEL32_DeleteFiber, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_DeleteFiber(void) __asm__("_k95_DeleteFiber@4");
 extern "C" void k95sym_DuplicateHandle(void) __asm__("_k95_DuplicateHandle@28");
 extern "C" void k95sym_EnumCalendarInfoExA(void) __asm__("_k95_EnumCalendarInfoExA@16");
 extern "C" void k95sym_EnumDateFormatsExA(void) __asm__("_k95_EnumDateFormatsExA@12");
@@ -69,7 +69,7 @@ UNIMPL_FUNC(KERNEL32_SetThreadPriorityBoost, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_SetWaitableTimer(void) __asm__("_SetWaitableTimer@24");
 UNIMPL_FUNC(KERNEL32_SignalObjectAndWait, 0x14); /* as on Windows 98 */
 extern "C" void k95sym_SignalSysMsgHandlers(void) __asm__("_k95_SignalSysMsgHandlers@16");
-UNIMPL_FUNC(KERNEL32_SwitchToFiber, 1); /* real on Windows 98 - not implemented on 95 */
+extern "C" void k95sym_SwitchToFiber(void) __asm__("_k95_SwitchToFiber@4");
 UNIMPL_FUNC(KERNEL32_SwitchToThread, 0x00); /* as on Windows 98 */
 extern "C" void k95sym_VirtualAlloc(void) __asm__("_k95_VirtualAlloc@16");
 extern "C" void k95sym_VirtualFree(void) __asm__("_k95_VirtualFree@12");
@@ -84,7 +84,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("CancelIo", k95sym_CancelIo),
 	DECL_API("CancelWaitableTimer", k95sym_CancelWaitableTimer),
 	DECL_API("CloseHandle", k95sym_CloseHandle),
-	DECL_API("ConvertThreadToFiber", KERNEL32_ConvertThreadToFiber_stub),
+	DECL_API("ConvertThreadToFiber", k95sym_ConvertThreadToFiber),
 	DECL_API("CreateEventA", k95sym_CreateEventA),
 	DECL_API("CreateFiber", k95sym_CreateFiber),
 	DECL_API("CreateFileMappingA", k95sym_CreateFileMappingA),
@@ -92,7 +92,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("CreateSemaphoreA", k95sym_CreateSemaphoreA),
 	DECL_API("CreateWaitableTimerA", k95sym_CreateWaitableTimerA),
 	DECL_API("DefineDosDeviceA", k95sym_DefineDosDeviceA),
-	DECL_API("DeleteFiber", KERNEL32_DeleteFiber_stub),
+	DECL_API("DeleteFiber", k95sym_DeleteFiber),
 	DECL_API("DuplicateHandle", k95sym_DuplicateHandle),
 	DECL_API("EnumCalendarInfoExA", k95sym_EnumCalendarInfoExA),
 	DECL_API("EnumDateFormatsExA", k95sym_EnumDateFormatsExA),
@@ -146,7 +146,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("SetWaitableTimer", k95sym_SetWaitableTimer),
 	DECL_API("SignalObjectAndWait", KERNEL32_SignalObjectAndWait_stub),
 	DECL_API("SignalSysMsgHandlers", k95sym_SignalSysMsgHandlers),
-	DECL_API("SwitchToFiber", KERNEL32_SwitchToFiber_stub),
+	DECL_API("SwitchToFiber", k95sym_SwitchToFiber),
 	DECL_API("SwitchToThread", KERNEL32_SwitchToThread_stub),
 	DECL_API("VirtualAlloc", k95sym_VirtualAlloc),
 	DECL_API("VirtualFree", k95sym_VirtualFree),
@@ -2207,15 +2207,15 @@ extern "C" const int k95_kept_apis_size = 1010;
  *   KERNEL32.CancelIo: k95imp.c
  *   KERNEL32.CancelWaitableTimer: k95imp.c
  *   KERNEL32.CloseHandle: k95/*.c
- *   KERNEL32.ConvertThreadToFiber: not implemented on 95
+ *   KERNEL32.ConvertThreadToFiber: k95/*.c
  *   KERNEL32.CreateEventA: k95/*.c
- *   KERNEL32.CreateFiber: k95imp.c
+ *   KERNEL32.CreateFiber: k95/*.c
  *   KERNEL32.CreateFileMappingA: k95/*.c
  *   KERNEL32.CreateMutexA: k95/*.c
  *   KERNEL32.CreateSemaphoreA: k95/*.c
  *   KERNEL32.CreateWaitableTimerA: k95imp.c
  *   KERNEL32.DefineDosDeviceA: k95/*.c
- *   KERNEL32.DeleteFiber: not implemented on 95
+ *   KERNEL32.DeleteFiber: k95/*.c
  *   KERNEL32.DuplicateHandle: k95/*.c
  *   KERNEL32.EnumCalendarInfoExA: k95/*.c
  *   KERNEL32.EnumDateFormatsExA: k95/*.c
@@ -2259,7 +2259,7 @@ extern "C" const int k95_kept_apis_size = 1010;
  *   KERNEL32.SetThreadExecutionState: k95/*.c
  *   KERNEL32.SetWaitableTimer: k95imp.c
  *   KERNEL32.SignalSysMsgHandlers: k95/*.c
- *   KERNEL32.SwitchToFiber: not implemented on 95
+ *   KERNEL32.SwitchToFiber: k95/*.c
  *   KERNEL32.VirtualAlloc: k95/*.c
  *   KERNEL32.VirtualFree: k95/*.c
  *   KERNEL32.VirtualUnlock: k95/*.c

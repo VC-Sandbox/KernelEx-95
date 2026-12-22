@@ -21,8 +21,7 @@
  *    InterlockedCompareExchange, InterlockedExchangeAdd  lock cmpxchg / xadd implemented
  *    CreateWaitableTimerA, OpenWaitableTimerA, SetWaitableTimer, CancelWaitableTimer
  *                          an event + a per-process timer thread           implemented
- *    CreateFiber           fail: Windows 95 keeps its per-thread selector list at TIB+10h, where programs
- *                          expect the current fiber (GetCurrentFiber) - fibers cannot work there
+ *    CreateFiber           kexbases: k95/k95_fiber.c
  *    GetAltTabInfo, SetWinEventHook, UnhookWinEvent                         fail (not on 95)
  *  For programs (only through the Windows 95 API tables, see tools/k95gen.py): the monitor API for the one
  *  display, SendInput, TrackMouseEvent (COMCTL32), GetCursorInfo, GetWindowInfo, GetGUIThreadInfo, FlashWindowEx,
@@ -65,10 +64,15 @@ static void not_implemented(void)
 
 /******************************** KERNEL32 ********************************/
 
+/* set by kexbases (k95/k95_fiber.c); kexbasen uses no fibers */
+LPVOID (WINAPI* k95_create_fiber)(DWORD, LPFIBER_START_ROUTINE, LPVOID);
+
 K95IMP("KERNEL32", LPVOID, CreateFiber, 12,
 		(DWORD dwStackSize, LPFIBER_START_ROUTINE lpStartAddress, LPVOID lpParameter),
 		(dwStackSize, lpStartAddress, lpParameter))
 {
+	if (k95_create_fiber)
+		return k95_create_fiber(dwStackSize, lpStartAddress, lpParameter);
 	not_implemented();
 	return NULL;
 }
