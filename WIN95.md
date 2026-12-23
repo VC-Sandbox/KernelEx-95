@@ -1238,6 +1238,8 @@ is missing, and that a few events of other programs (task bar, Program Manager) 
 SendInput stays KernelEx's own also with the package: after a KEYEVENTF_SCANCODE key from the package's SendInput, sent by a
 console program that also has a window, the console window stays open when the program has ended (also without KernelEx),
 and Windows waits for it at shutdown; on 98 SE it closes.
+Known problem of the package with SoftGPU 0.8.2025.53: PC Wizard 2010 crashes in SoftGPU's `MESA3D.DLL` while it looks at the
+video card, also with KernelEx switched off for it; without the package it does not. Ordinary OpenGL windows work with both.
 
 **The window information functions** (`verify/k98usr2.c`: GetGUIThreadInfo, GetWindowInfo, GetTitleBarInfo,
 GetScrollBarInfo, GetMenuBarInfo, GetComboBoxInfo, GetListBoxInfo, GetCursorInfo, GetAltTabInfo, GetAncestor,
