@@ -10,6 +10,17 @@
 #define __K95_H
 
 #include <windows.h>
+#include "kexcoresdk.h"
+
+/* A function of Windows looked up from here must be Windows' own one. The normal GetProcAddress gives it only while
+ * KERNEL32 finds kexbases.dll among the process's modules; in a process that has not loaded kexbases (Explorer) the
+ * caller counts as the EXE, and GetProcAddress answers with KernelEx's replacement: ImageList_Read called itself
+ * until the stack was full (Explorer's start after Office XP's setup). */
+static inline PROC k95_real_proc(HMODULE h, LPCSTR name)
+{
+	return h ? kexGetProcAddress(h, name) : NULL;
+}
+#define GetProcAddress(h, name) k95_real_proc(h, name)
 
 #define K95API(dll, ret, name, N, params) \
 	extern "C" ret WINAPI k95_##name params __asm__("_k95_" #name "@" #N); \

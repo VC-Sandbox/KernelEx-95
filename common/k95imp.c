@@ -33,11 +33,14 @@
 
 #include <windows.h>
 #include <string.h>
+#include "kexcoresdk.h"
 
+/* kexGetProcAddress: Windows' own function. The normal GetProcAddress answers with KernelEx's replacement - the very
+ * function that asks - in a process that has not loaded this DLL (k95.h), and the answer is kept for every process. */
 static FARPROC k95_bind(const char* dll, const char* name)
 {
 	HMODULE h = GetModuleHandleA(dll);
-	return h ? GetProcAddress(h, name) : NULL;
+	return h ? kexGetProcAddress(h, name) : NULL;
 }
 
 /* K95IMP(ret, name, N, params, args): defines k95_name (symbol _name@N), its import pointer, and the binding;

@@ -2784,3 +2784,18 @@ CMPXCHG8B/MMX/RDTSC; Pentium MMX: all three). QEMU's 486 model has CPUID (a DX4)
 CPUID was run with test builds on Windows 95: kexbases with its EFLAGS.ID test forced to "no CPUID" (every
 IsProcessorFeaturePresent answer 0, the FPU one from the EM bit; Windows and KernelEx start and run the test
 programs) and SSE95.VXD forced the same way (the VxD stays inactive, SSE is reported missing).
+
+### Office XP (after pre-release 4)
+
+Office XP Professional installs and runs when `SETUP.EXE` and `%WINDIR%\SYSTEM\MSIEXEC.EXE` are both in Windows 98 SE mode:
+KernelEx's own rule for MSIEXEC.EXE is the default mode, in which Windows Installer reports Windows 95 and Office's System
+Files Update stops. On a Windows 95 with Microsoft's updates that update replaces five fonts and CP_1252.NLS only. Word, Excel,
+PowerPoint, Access and FrontPage: documents written, saved and opened again.
+
+Fixed: with Office XP installed Explorer ended at every start of Windows ("stack fault in KERNEL32.DLL"). KernelEx's
+ImageList_Read asked GetProcAddress for COMCTL32's own function. In a process that has not loaded kexbases.dll KERNEL32 takes
+the call for the EXE's, so the answer was KernelEx's function again, which called itself until the stack was full. All
+functions in `apilibs/kexbases/k95` and `common/k95imp.c` now use kexGetProcAddress, which always gives Windows' function.
+
+Open: Outlook 2002's first start ends in MSMAPI32.DLL (10.0.2625, offset 119A6h) while it creates the profile, also with
+KernelEx disabled for OUTLOOK.EXE; on Windows 98 SE it does not. From the second start on Outlook works.
