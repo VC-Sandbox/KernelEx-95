@@ -94,6 +94,7 @@ typedef struct
 	                                                                          /* the thread's hook and checked generation */
 	BOOL gc_loaded;                                                           /* gradient captions: parameters read */
 	LONG gc_prm[8];                                                           /* (k95_gradcap.c) */
+	DWORD imp_tls;                                                            /* Advapi32/security.c: TLS index + 1 */
 	int dt_mode;                                                              /* k95_drawtext.c: 0 unknown, 1 on, -1 off */
 } k95_proc;
 

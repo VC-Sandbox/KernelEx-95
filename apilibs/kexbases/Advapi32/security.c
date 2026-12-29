@@ -33,6 +33,7 @@
 #include <accctrl.h>
 #include "common.h"
 #include "_advapi32_apilist.h"
+#include "../k95/k95.h"
 
 #ifdef _MSC_VER
 #pragma warning(disable:4002)
@@ -108,41 +109,41 @@ OpenProcessToken_new( HANDLE ProcessHandle, DWORD DesiredAccess,
 	return TRUE;
 }
 
-/* Threads that impersonate (by thread id). NT gives a thread a token only between ImpersonateSelf or SetThreadToken and
+/* Threads that impersonate. NT gives a thread a token only between ImpersonateSelf or SetThreadToken and
  * RevertToSelf; without one OpenThreadToken fails with ERROR_NO_TOKEN and programs go on to the process token.
  * Outlook 2003 took a token given to every thread for a real impersonation and waited forever for its own helper
- * thread. A thread that ends without RevertToSelf leaves its id behind: harmless, the oldest entry is reused. */
-#define IMPERSONATING_MAX 64
-static LONG impersonating[IMPERSONATING_MAX];
-static LONG impersonating_next;
-
-static LONG* find_impersonating(void)
+ * thread. A TLS value, so a new thread never inherits it from an ended one with the same id. */
+static DWORD impersonating_tls(void)	/* the program's TLS index, 0xFFFFFFFF without one */
 {
-	LONG id = (LONG) GetCurrentThreadId();
-	int i;
-	for (i = 0; i < IMPERSONATING_MAX; i++)
-		if (impersonating[i] == id)
-			return &impersonating[i];
-	return NULL;
+	k95_proc* p = k95_get_proc();
+	if (!p)
+		return 0xFFFFFFFF;
+	if (!p->imp_tls)
+	{
+		EnterCriticalSection(&p->cs);
+		if (!p->imp_tls)
+			p->imp_tls = TlsAlloc() + 1;	/* 0 again when there is none left */
+		LeaveCriticalSection(&p->cs);
+	}
+	return p->imp_tls - 1;
+}
+
+static BOOL is_impersonating(void)
+{
+	k95_proc* p = k95_peek_proc();
+	return p && p->imp_tls && TlsGetValue(p->imp_tls - 1) != NULL;
 }
 
 static void set_impersonating(BOOL on)
 {
-	LONG* p = find_impersonating();
-	int i;
-	if (!on)
+	DWORD err = GetLastError(), i;
+	if (on || is_impersonating())
 	{
-		if (p)
-			InterlockedExchange(p, 0);
-		return;
+		i = impersonating_tls();
+		if (i != 0xFFFFFFFF)
+			TlsSetValue(i, (LPVOID) (on ? 1 : 0));
 	}
-	if (p)
-		return;
-	for (i = 0; i < IMPERSONATING_MAX; i++)
-		if (!InterlockedCompareExchange(&impersonating[i], (LONG) GetCurrentThreadId(), 0))
-			return;
-	i = impersonating_next++ & (IMPERSONATING_MAX - 1);
-	InterlockedExchange(&impersonating[i], (LONG) GetCurrentThreadId());
+	SetLastError(err);
 }
 
 /******************************************************************************
@@ -161,7 +162,7 @@ OpenThreadToken_new( HANDLE ThreadHandle, DWORD DesiredAccess,
 {
     FIXME("OpenThreadToken(0x%08x,0x08lx,0x%08x,%p): stub\n",
         ThreadHandle,DesiredAccess, OpenAsSelf, TokenHandle);
-	if (ThreadHandle != GetCurrentThread() || !find_impersonating())
+	if (ThreadHandle != GetCurrentThread() || !is_impersonating())
 	{
 		SetLastError(ERROR_NO_TOKEN);
 		return FALSE;
