@@ -1283,6 +1283,7 @@ static BOOL k95_current_mode(LPDEVMODEA dm, BOOL registry)
 	dm->dmPosition.x = dm->dmPosition.y = 0;
 	dm->dmFields = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_POSITION | (registry ? DM_LOGPIXELS : 0);
 	dm->dmDisplayFlags = 0;
+	dm->dmSize = 148;   /* as in a listed mode, whatever the caller put there (98 SE, verify/k98o11.c) */
 	return TRUE;
 }
 
@@ -1297,6 +1298,9 @@ K95IMP("USER32", BOOL, EnumDisplaySettingsExA, 16, (LPCSTR lpszDeviceName, DWORD
 		return FALSE;
 	if (iModeNum == ENUM_CURRENT_SETTINGS || iModeNum == ENUM_REGISTRY_SETTINGS)
 		return k95_current_mode(lpDevMode, iModeNum == ENUM_REGISTRY_SETTINGS);
+	/* both count modes in 16 bits; from 8000h on 98 SE fails and 95 gives TRUE and garbage (verify/k98o11.c) */
+	if (LOWORD(iModeNum) >= 0x8000)
+		return FALSE;
 	if (!EnumDisplaySettingsA(NULL, iModeNum, lpDevMode))
 		return FALSE;
 	lpDevMode->dmFields |= DM_POSITION;

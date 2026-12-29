@@ -42,9 +42,6 @@
 /* the structure may end behind dmDisplayFrequency; what came later is optional */
 #define SHORTEST_W	(FIELD_OFFSET(DEVMODEW, dmDisplayFrequency) + sizeof(DWORD))
 
-typedef BOOL (WINAPI *EDSA)(LPCSTR, DWORD, LPDEVMODEA);
-typedef BOOL (WINAPI *EDSEXA)(LPCSTR, DWORD, LPDEVMODEA, DWORD);
-
 static void devmode_out(const DEVMODEA* a, LPDEVMODEW w)
 {
 	DEVMODEW t;
@@ -70,18 +67,13 @@ static BOOL enum_settings(LPCWSTR device, DWORD mode, LPDEVMODEW dm, DWORD flags
 	DEVMODEA a;
 	LPSTR deviceA;
 	BOOL ret;
-	/* asked for each time: on Windows 95 this is KernelEx's own A function */
-	FARPROC fn = GetProcAddress(GetModuleHandleA("USER32.DLL"), ex ? "EnumDisplaySettingsExA" : "EnumDisplaySettingsA");
 
-	if (!fn)
-	{
-		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
-		return FALSE;
-	}
 	STACK_WtoA(device, deviceA);
 	memset(&a, 0, sizeof(a));
 	a.dmSize = sizeof(a);
-	ret = ex ? ((EDSEXA)fn)(deviceA, mode, &a, flags) : ((EDSA)fn)(deviceA, mode, &a);
+	/* Windows 95 has only the older one, and it answers the current mode and bad numbers wrongly; common/k95imp.c has
+	 * 98's answers behind the Ex name */
+	ret = ex || LOWORD(GetVersion()) == 4 ? EnumDisplaySettingsExA(deviceA, mode, &a, flags) : EnumDisplaySettingsA(deviceA, mode, &a);
 	if (ret && dm)
 		devmode_out(&a, dm);
 	return ret;

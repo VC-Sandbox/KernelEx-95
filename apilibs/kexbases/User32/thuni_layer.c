@@ -454,9 +454,11 @@ static HWINEVENTHOOK UniCreateBegin()
 {
 	if (k95_is_win95())
 		k95_gradcap_thread(); /* win95 port: gradient title bars, this thread's hook (k95/k95_gradcap.c) */
+	DWORD err = GetLastError();
 	HWINEVENTHOOK h = SetWinCreateEvent(UnicodeEvent);
 	if (h)
 		return h;
+	SetLastError(err); /* Windows 95 without the event functions: 120 would stay behind when the window is not created */
 	DWORD tid = GetCurrentThreadId();
 	int i = UniSlot(tid);
 	if (i >= 0)

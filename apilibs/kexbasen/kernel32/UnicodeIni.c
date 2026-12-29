@@ -335,25 +335,11 @@ BOOL WINAPI WritePrivateProfileStringW_new(LPCWSTR app, LPCWSTR key, LPCWSTR val
 
 /* ---------------------------------------------------------------- the A functions */
 
-/* most calls are for ordinary files, many in a row: such a file is not looked at again for half a second */
 static BOOL is_uini_a(LPCSTR file, WCHAR *w)
 {
-    static char plain[MAX_PATH]; static DWORD when;
-    char path[MAX_PATH]; BOOL yes;
-    if (!file || IsBadStringPtrA(file, MAX_PATH) || lstrlenA(file) >= MAX_PATH) return FALSE;
-    lock();
-    yes = GetTickCount() - when >= 500 || lstrcmpiA(plain, file) != 0;
-    unlock();
-    if (!yes) return FALSE;
-    if (!MultiByteToWideChar(CP_ACP, 0, file, -1, w, MAX_PATH)) return FALSE;
-    yes = is_uini(w, path);
-    if (!yes) {
-        lock();
-        lstrcpynA(plain, file, MAX_PATH);
-        when = GetTickCount();
-        unlock();
-    }
-    return yes;
+    char path[MAX_PATH];
+    return file && !IsBadStringPtrA(file, MAX_PATH) && lstrlenA(file) < MAX_PATH
+        && MultiByteToWideChar(CP_ACP, 0, file, -1, w, MAX_PATH) && is_uini(w, path);
 }
 
 static WCHAR *dup_w(LPCSTR a)          /* NULL stays NULL; HeapFree the result */
