@@ -2797,5 +2797,9 @@ ImageList_Read asked GetProcAddress for COMCTL32's own function. In a process th
 the call for the EXE's, so the answer was KernelEx's function again, which called itself until the stack was full. All
 functions in `apilibs/kexbases/k95` and `common/k95imp.c` now use kexGetProcAddress, which always gives Windows' function.
 
-Open: Outlook 2002's first start ends in MSMAPI32.DLL (10.0.2625, offset 119A6h) while it creates the profile, also with
-KernelEx disabled for OUTLOOK.EXE; on Windows 98 SE it does not. From the second start on Outlook works.
+Fixed after pre-release 5: Outlook 2002's first start ended in MSMAPI32.DLL while it created the profile. Windows 95's
+InterlockedIncrement and InterlockedDecrement return only the sign of the new value (-1, 0, 1), Windows 98's the value
+itself. MSMAPI32 compares the count a release returns with the references held inside the object; on 95 "2 left" looked
+like "1 left", it closed the registry key of a section still in use, the next read failed with ERROR_BADKEY, and Outlook
+went on without a profile. KernelEx programs now get the exact value on 95 too (`apilibs/kexbases/k95/k95_interlocked.c`,
+`verify/k98ilk.c`: every answer as on 98 SE). Native 95 programs keep Windows 95's functions.

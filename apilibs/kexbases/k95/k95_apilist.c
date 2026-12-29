@@ -39,7 +39,9 @@ UNIMPL_FUNC(KERNEL32_GetThreadPriorityBoost, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_GetTimeFormatA(void) __asm__("_k95_GetTimeFormatA@24");
 extern "C" void k95sym_GetWriteWatch(void) __asm__("_k95_GetWriteWatch@24");
 extern "C" void k95sym_InterlockedCompareExchange(void) __asm__("_InterlockedCompareExchange@12");
+extern "C" void k95sym_InterlockedDecrement(void) __asm__("_k95_InterlockedDecrement@4");
 extern "C" void k95sym_InterlockedExchangeAdd(void) __asm__("_InterlockedExchangeAdd@8");
+extern "C" void k95sym_InterlockedIncrement(void) __asm__("_k95_InterlockedIncrement@4");
 extern "C" void k95sym_IsDebuggerPresent(void) __asm__("_IsDebuggerPresent@0");
 extern "C" void k95sym_IsSystemResumeAutomatic(void) __asm__("_IsSystemResumeAutomatic@0");
 extern "C" void k95sym_IsValidCodePage(void) __asm__("_k95_IsValidCodePage@4");
@@ -116,7 +118,9 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 	DECL_API("GetTimeFormatA", k95sym_GetTimeFormatA),
 	DECL_API("GetWriteWatch", k95sym_GetWriteWatch),
 	DECL_API("InterlockedCompareExchange", k95sym_InterlockedCompareExchange),
+	DECL_API("InterlockedDecrement", k95sym_InterlockedDecrement),
 	DECL_API("InterlockedExchangeAdd", k95sym_InterlockedExchangeAdd),
+	DECL_API("InterlockedIncrement", k95sym_InterlockedIncrement),
 	DECL_API("IsDebuggerPresent", k95sym_IsDebuggerPresent),
 	DECL_API("IsSystemResumeAutomatic", k95sym_IsSystemResumeAutomatic),
 	DECL_API("IsValidCodePage", k95sym_IsValidCodePage),
@@ -157,7 +161,7 @@ static const apilib_named_api k95_kernel32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_kernel32_kinds[] = "fffofofooofsfoffooooooffooffofoffofffffooffoooofffffffffffffffffffffoosfss";
+static const char k95_kernel32_kinds[] = "fffofofooofsfoffooooooffooffofoffoffofoffooffoooofffffffffffffffffffffoosfss";
 
 extern "C" void k95sym_AlignRects(void) __asm__("_k95_AlignRects@16");
 extern "C" void k95sym_AnimateWindow(void) __asm__("_AnimateWindow@12");
@@ -2198,9 +2202,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[1010];
-apilib_named_api k95_kept_apis[1010];
-extern "C" const int k95_kept_apis_size = 1010;
+extern "C" apilib_named_api k95_kept_apis[1012];
+apilib_named_api k95_kept_apis[1012];
+extern "C" const int k95_kept_apis_size = 1012;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2237,7 +2241,9 @@ extern "C" const int k95_kept_apis_size = 1010;
  *   KERNEL32.GetTimeFormatA: k95/*.c
  *   KERNEL32.GetWriteWatch: k95/*.c
  *   KERNEL32.InterlockedCompareExchange: k95imp.c
+ *   KERNEL32.InterlockedDecrement: k95/*.c
  *   KERNEL32.InterlockedExchangeAdd: k95imp.c
+ *   KERNEL32.InterlockedIncrement: k95/*.c
  *   KERNEL32.IsDebuggerPresent: k95imp.c
  *   KERNEL32.IsSystemResumeAutomatic: k95imp.c
  *   KERNEL32.IsValidCodePage: k95/*.c
