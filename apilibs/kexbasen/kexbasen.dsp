@@ -284,6 +284,22 @@ SOURCE=.\netapi32\_netapi32_apilist.h
 SOURCE=.\netapi32\NetUserChangePassword.c
 # End Source File
 # End Group
+# Begin Group "setupapi"
+
+# PROP Default_Filter ""
+# Begin Source File
+
+SOURCE=.\setupapi\_setupapi_apilist.c
+# End Source File
+# Begin Source File
+
+SOURCE=.\setupapi\_setupapi_apilist.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\setupapi\InfW.c
+# End Source File
+# End Group
 # Begin Group "rpcrt4"
 
 # PROP Default_Filter ""

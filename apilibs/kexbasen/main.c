@@ -36,9 +36,10 @@
 #include "ole32/_ole32_apilist.h"
 #include "cryptui/_cryptui_apilist.h"
 #include "netapi32/_netapi32_apilist.h"
+#include "setupapi/_setupapi_apilist.h"
 //#include "/__apilist.h"
 
-static apilib_api_table api_table[15];
+static apilib_api_table api_table[16];
 
 static void fill_apitable()
 {
@@ -56,6 +57,7 @@ static void fill_apitable()
 	api_table[11] = apitable_ole32;
 	api_table[12] = apitable_cryptui;
 	api_table[13] = apitable_netapi32;
+	api_table[14] = apitable_setupapi;
 	//last entry is null terminator
 }
 

@@ -204,7 +204,7 @@ EXPORTS
 	SetupDuplicateDiskSpaceListA=x95_SetupDuplicateDiskSpaceListA @202
 	SetupDuplicateDiskSpaceListW=k95stub_SetupDuplicateDiskSpaceListW @203
 	SetupFindFirstLineA=x95_SetupFindFirstLineA @204
-	SetupFindFirstLineW=k95stub_SetupFindFirstLineW @205
+	SetupFindFirstLineW=x95_SetupFindFirstLineW @205
 	SetupFindNextLine=x95_SetupFindNextLine @206
 	SetupFindNextMatchLineA=x95_SetupFindNextMatchLineA @207
 	SetupFindNextMatchLineW=k95stub_SetupFindNextMatchLineW @208
@@ -225,7 +225,7 @@ EXPORTS
 	SetupGetLineCountA=x95_SetupGetLineCountA @223
 	SetupGetLineCountW=k95stub_SetupGetLineCountW @224
 	SetupGetLineTextA=x95_SetupGetLineTextA @225
-	SetupGetLineTextW=k95stub_SetupGetLineTextW @226
+	SetupGetLineTextW=x95_SetupGetLineTextW @226
 	SetupGetMultiSzFieldA=x95_SetupGetMultiSzFieldA @227
 	SetupGetMultiSzFieldW=k95stub_SetupGetMultiSzFieldW @228
 	SetupGetSourceFileLocationA=x95_SetupGetSourceFileLocationA @229
@@ -235,7 +235,7 @@ EXPORTS
 	SetupGetSourceInfoA=x95_SetupGetSourceInfoA @233
 	SetupGetSourceInfoW=k95stub_SetupGetSourceInfoW @234
 	SetupGetStringFieldA=x95_SetupGetStringFieldA @235
-	SetupGetStringFieldW=k95stub_SetupGetStringFieldW @236
+	SetupGetStringFieldW=x95_SetupGetStringFieldW @236
 	SetupGetTargetPathA=x95_SetupGetTargetPathA @237
 	SetupGetTargetPathW=k95stub_SetupGetTargetPathW @238
 	SetupInitDefaultQueueCallback=x95_SetupInitDefaultQueueCallback @239
@@ -264,7 +264,7 @@ EXPORTS
 	SetupOpenAppendInfFileW=k95stub_SetupOpenAppendInfFileW @262
 	SetupOpenFileQueue=x95_SetupOpenFileQueue @263
 	SetupOpenInfFileA=x95_SetupOpenInfFileA @264
-	SetupOpenInfFileW=k95stub_SetupOpenInfFileW @265
+	SetupOpenInfFileW=x95_SetupOpenInfFileW @265
 	SetupOpenLog=x95_SetupOpenLog @266
 	SetupOpenMasterInf=x95_SetupOpenMasterInf @267
 	SetupPromptForDiskA=x95_SetupPromptForDiskA @268
