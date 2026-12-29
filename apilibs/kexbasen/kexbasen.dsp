@@ -185,6 +185,10 @@ SOURCE=.\advapi32\_advapi32_apilist.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\advapi32\EventTrace.c
+# End Source File
+# Begin Source File
+
 SOURCE=.\advapi32\uniadvapi32.c
 # End Source File
 # End Group
@@ -366,6 +370,10 @@ SOURCE=.\ole32\_ole32_apilist.c
 # Begin Source File
 
 SOURCE=.\ole32\_ole32_apilist.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\ole32\CoAllowSetForegroundWindow.c
 # End Source File
 # Begin Source File
 
