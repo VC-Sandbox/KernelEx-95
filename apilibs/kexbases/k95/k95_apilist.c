@@ -477,9 +477,14 @@ UNIMPL_FUNC(ADVAPI32_LookupSecurityDescriptorPartsW, 0xe7); /* as on Windows 98 
 UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmA, 0x03); /* as on Windows 98 */
 UNIMPL_FUNC(ADVAPI32_ObjectDeleteAuditAlarmW, 0x03); /* as on Windows 98 */
 extern "C" void k95sym_RegCloseKey(void) __asm__("_k95_RegCloseKey@4");
+extern "C" void k95sym_RegCreateKeyA(void) __asm__("_k95_RegCreateKeyA@12");
+extern "C" void k95sym_RegCreateKeyExA(void) __asm__("_k95_RegCreateKeyExA@36");
+extern "C" void k95sym_RegDeleteKeyA(void) __asm__("_k95_RegDeleteKeyA@8");
 extern "C" void k95sym_RegDeleteValueA(void) __asm__("_k95_RegDeleteValueA@8");
 extern "C" void k95sym_RegEnumValueA(void) __asm__("_k95_RegEnumValueA@32");
 extern "C" void k95sym_RegNotifyChangeKeyValue(void) __asm__("_k95_RegNotifyChangeKeyValue@20");
+extern "C" void k95sym_RegOpenKeyA(void) __asm__("_k95_RegOpenKeyA@12");
+extern "C" void k95sym_RegOpenKeyExA(void) __asm__("_k95_RegOpenKeyExA@20");
 extern "C" void k95sym_RegQueryInfoKeyA(void) __asm__("_k95_RegQueryInfoKeyA@48");
 extern "C" void k95sym_RegQueryMultipleValuesA(void) __asm__("_k95_RegQueryMultipleValuesA@20");
 extern "C" void k95sym_RegQueryValueA(void) __asm__("_k95_RegQueryValueA@16");
@@ -573,9 +578,14 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 	DECL_API("ObjectDeleteAuditAlarmA", ADVAPI32_ObjectDeleteAuditAlarmA_stub),
 	DECL_API("ObjectDeleteAuditAlarmW", ADVAPI32_ObjectDeleteAuditAlarmW_stub),
 	DECL_API("RegCloseKey", k95sym_RegCloseKey),
+	DECL_API("RegCreateKeyA", k95sym_RegCreateKeyA),
+	DECL_API("RegCreateKeyExA", k95sym_RegCreateKeyExA),
+	DECL_API("RegDeleteKeyA", k95sym_RegDeleteKeyA),
 	DECL_API("RegDeleteValueA", k95sym_RegDeleteValueA),
 	DECL_API("RegEnumValueA", k95sym_RegEnumValueA),
 	DECL_API("RegNotifyChangeKeyValue", k95sym_RegNotifyChangeKeyValue),
+	DECL_API("RegOpenKeyA", k95sym_RegOpenKeyA),
+	DECL_API("RegOpenKeyExA", k95sym_RegOpenKeyExA),
 	DECL_API("RegQueryInfoKeyA", k95sym_RegQueryInfoKeyA),
 	DECL_API("RegQueryMultipleValuesA", k95sym_RegQueryMultipleValuesA),
 	DECL_API("RegQueryValueA", k95sym_RegQueryValueA),
@@ -599,7 +609,7 @@ static const apilib_named_api k95_advapi32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_advapi32_kinds[] = "ffffffffffffffffffffoooooffoffofoooooooofffffffffffffffffffffffffffffooosooooofffffffffffffff";
+static const char k95_advapi32_kinds[] = "ffffffffffffffffffffoooooffoffofoooooooofffffffffffffffffffffffffffffoooooosooooooofffffffffffffff";
 
 extern "C" void k95sym_Control_FillCache_RunDLLA(void) __asm__("_k95_Control_FillCache_RunDLLA@16");
 extern "C" void k95sym_Control_FillCache_RunDLLW(void) __asm__("_k95_Control_FillCache_RunDLLW@16");
@@ -2202,9 +2212,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[1012];
-apilib_named_api k95_kept_apis[1012];
-extern "C" const int k95_kept_apis_size = 1012;
+extern "C" apilib_named_api k95_kept_apis[1017];
+apilib_named_api k95_kept_apis[1017];
+extern "C" const int k95_kept_apis_size = 1017;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2390,9 +2400,14 @@ extern "C" const int k95_kept_apis_size = 1012;
  *   ADVAPI32.CryptSetKeyParam: k95/*.c
  *   ADVAPI32.CryptSetProviderExA: k95/*.c
  *   ADVAPI32.RegCloseKey: k95/*.c
+ *   ADVAPI32.RegCreateKeyA: k95/*.c
+ *   ADVAPI32.RegCreateKeyExA: k95/*.c
+ *   ADVAPI32.RegDeleteKeyA: k95/*.c
  *   ADVAPI32.RegDeleteValueA: k95/*.c
  *   ADVAPI32.RegEnumValueA: k95/*.c
  *   ADVAPI32.RegNotifyChangeKeyValue: k95/*.c
+ *   ADVAPI32.RegOpenKeyA: k95/*.c
+ *   ADVAPI32.RegOpenKeyExA: k95/*.c
  *   ADVAPI32.RegQueryInfoKeyA: k95/*.c
  *   ADVAPI32.RegQueryMultipleValuesA: k95/*.c
  *   ADVAPI32.RegQueryValueA: k95/*.c

@@ -42,6 +42,17 @@ static inline BOOL k95_is_win95(void)
 	return LOBYTE(LOWORD(v)) == 4 && HIBYTE(LOWORD(v)) == 0;
 }
 
+/* a registry key name as Windows 98 takes it: one backslash at its end is ignored (k95_regname.c). name itself, or the
+ * shortened copy in buf (as long as name) */
+LPCSTR k95_regname(LPCSTR name, char* buf);
+#define K95_REGNAME(name) k95_regname(name, (char*) ((name) ? alloca(lstrlenA(name) + 1) : NULL))
+extern "C" LONG WINAPI k95_RegOpenKeyExA(HKEY, LPCSTR, DWORD, REGSAM, PHKEY) __asm__("_k95_RegOpenKeyExA@20");
+extern "C" LONG WINAPI k95_RegOpenKeyA(HKEY, LPCSTR, PHKEY) __asm__("_k95_RegOpenKeyA@12");
+extern "C" LONG WINAPI k95_RegCreateKeyExA(HKEY, LPCSTR, DWORD, LPSTR, DWORD, REGSAM, LPSECURITY_ATTRIBUTES, PHKEY, LPDWORD)
+		__asm__("_k95_RegCreateKeyExA@36");
+extern "C" LONG WINAPI k95_RegCreateKeyA(HKEY, LPCSTR, PHKEY) __asm__("_k95_RegCreateKeyA@12");
+extern "C" LONG WINAPI k95_RegDeleteKeyA(HKEY, LPCSTR) __asm__("_k95_RegDeleteKeyA@8");
+
 /* per-process state of the k95 functions: kexbases.dll is in the shared arena (all its sections are shared by
  * every process), so anything that belongs to one process lives here - KernelEx process storage, created on
  * first use. cs guards the whole block. */

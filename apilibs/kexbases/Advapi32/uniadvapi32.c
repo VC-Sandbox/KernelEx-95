@@ -23,6 +23,14 @@
 #include "common.h"
 #include "_advapi32_apilist.h"
 
+/* win95 port: on Windows 95 one backslash at the end of a key name is ignored, as on 98 (k95/k95_regname.c); on 98/ME these
+ * call ADVAPI32's own */
+extern "C" LONG WINAPI k95_RegOpenKeyExA(HKEY, LPCSTR, DWORD, REGSAM, PHKEY) __asm__("_k95_RegOpenKeyExA@20");
+extern "C" LONG WINAPI k95_RegOpenKeyA(HKEY, LPCSTR, PHKEY) __asm__("_k95_RegOpenKeyA@12");
+extern "C" LONG WINAPI k95_RegCreateKeyExA(HKEY, LPCSTR, DWORD, LPSTR, DWORD, REGSAM, LPSECURITY_ATTRIBUTES, PHKEY, LPDWORD) __asm__("_k95_RegCreateKeyExA@36");
+extern "C" LONG WINAPI k95_RegCreateKeyA(HKEY, LPCSTR, PHKEY) __asm__("_k95_RegCreateKeyA@12");
+extern "C" LONG WINAPI k95_RegDeleteKeyA(HKEY, LPCSTR) __asm__("_k95_RegDeleteKeyA@8");
+
 //MAKE_EXPORT RegCreateKeyW_new=RegCreateKeyW
 LONG WINAPI RegCreateKeyW_new(
 	HKEY hKey,
@@ -32,7 +40,7 @@ LONG WINAPI RegCreateKeyW_new(
 {
 	LPSTR lpSubKeyA;
 	STACK_WtoA(lpSubKeyW, lpSubKeyA);
-	return RegCreateKeyA(hKey, lpSubKeyA, phkResult);
+	return k95_RegCreateKeyA(hKey, lpSubKeyA, phkResult);
 }
 
 //MAKE_EXPORT RegCreateKeyExW_new=RegCreateKeyExW
@@ -52,7 +60,7 @@ LONG WINAPI RegCreateKeyExW_new(
 	LPSTR lpClassA;
 	STACK_WtoA(lpSubKeyW, lpSubKeyA);
 	STACK_WtoA(lpClassW, lpClassA);
-	return RegCreateKeyExA(hKey, lpSubKeyA, Reserved, lpClassA, dwOptions,
+	return k95_RegCreateKeyExA(hKey, lpSubKeyA, Reserved, lpClassA, dwOptions,
 			samDesired, lpSecurityAttributes, phkResult, lpdwDisposition);
 }
 
@@ -64,7 +72,7 @@ LONG WINAPI RegDeleteKeyW_new(
 {
 	LPSTR lpSubKeyA;
 	STACK_WtoA(lpSubKeyW, lpSubKeyA);
-	return RegDeleteKeyA(hKey, lpSubKeyA);
+	return k95_RegDeleteKeyA(hKey, lpSubKeyA);
 }
 
 //MAKE_EXPORT RegOpenKeyW_new=RegOpenKeyW
@@ -76,7 +84,7 @@ LONG WINAPI RegOpenKeyW_new(
 {
 	LPSTR lpSubKeyA;
 	STACK_WtoA(lpSubKeyW, lpSubKeyA);
-	return RegOpenKeyA(hKey, lpSubKeyA, phkResult);
+	return k95_RegOpenKeyA(hKey, lpSubKeyA, phkResult);
 }
 
 //MAKE_EXPORT RegOpenKeyExW_new=RegOpenKeyExW
@@ -90,7 +98,7 @@ LONG WINAPI RegOpenKeyExW_new(
 {
 	LPSTR lpSubKeyA;
 	STACK_WtoA(lpSubKeyW, lpSubKeyA);
-	return RegOpenKeyExA(hKey, lpSubKeyA, ulOptions, samDesired, phkResult);
+	return k95_RegOpenKeyExA(hKey, lpSubKeyA, ulOptions, samDesired, phkResult);
 }
 
 /* win95 port: the A functions with the typed default values of Windows 95 (k95/k95_regdef.c); on 98/ME they call

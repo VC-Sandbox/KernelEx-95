@@ -207,6 +207,7 @@ K95API("ADVAPI32", LONG, RegQueryValueA, 16, (HKEY hKey, LPCSTR lpSubKey, LPSTR 
 	HKEY k = hKey;
 	LONG r;
 	DWORD n;
+	lpSubKey = K95_REGNAME(lpSubKey);	/* one backslash at the end: k95_regname.c */
 	if (!k95_is_win95() || !lpcbValue)
 		return RegQueryValueA(hKey, lpSubKey, lpValue, lpcbValue);
 	if (lpSubKey && lpSubKey[0] && RegOpenKeyExA(hKey, lpSubKey, 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS)
@@ -279,8 +280,10 @@ K95API("ADVAPI32", LONG, RegDeleteValueA, 8, (HKEY hKey, LPCSTR lpValueName))
 
 K95API("ADVAPI32", LONG, RegSetValueA, 20, (HKEY hKey, LPCSTR lpSubKey, DWORD dwType, LPCSTR lpData, DWORD cbData))
 {
-	LONG r = RegSetValueA(hKey, lpSubKey, dwType, lpData, cbData);
+	LONG r;
 	HKEY k;
+	lpSubKey = K95_REGNAME(lpSubKey);	/* one backslash at the end: k95_regname.c */
+	r = RegSetValueA(hKey, lpSubKey, dwType, lpData, cbData);
 	if (r != ERROR_SUCCESS || !k95_is_win95())
 		return r;
 	k95_rn_written(hKey, lpSubKey && *lpSubKey);	/* RegNotifyChangeKeyValue watches (k95_regnotify.c) */

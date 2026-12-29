@@ -8,6 +8,11 @@
  */
 
 #include "k95.h"
+
+/* key names from the program: one backslash at the end is ignored, as on 98 (k95_regname.c) */
+#define RegOpenKeyExA k95_RegOpenKeyExA
+#define RegCreateKeyExA k95_RegCreateKeyExA
+#define RegDeleteKeyA k95_RegDeleteKeyA
 #include "k95shlw.h"
 #include <objidl.h>
 #include <shlwapi.h>
