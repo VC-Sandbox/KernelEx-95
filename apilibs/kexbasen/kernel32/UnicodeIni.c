@@ -40,6 +40,7 @@
 
 static CRITICAL_SECTION g_cs;
 static volatile LONG g_cs_init;
+static HANDLE g_mutex; static BOOL g_owned;
 
 static void lock(void)
 {
@@ -49,8 +50,15 @@ static void lock(void)
         else while (g_cs_init != 2) Sleep(1);
     }
     EnterCriticalSection(&g_cs);
+    /* and one program at a time, or a key another one has just written would be lost */
+    if (!g_mutex) g_mutex = CreateMutexA(NULL, FALSE, "KernelEx Unicode INI");
+    if (g_mutex) { DWORD r = WaitForSingleObject(g_mutex, 5000); g_owned = r == WAIT_OBJECT_0 || r == WAIT_ABANDONED; }
 }
-static void unlock(void) { LeaveCriticalSection(&g_cs); }
+static void unlock(void)
+{
+    if (g_owned) { g_owned = FALSE; ReleaseMutex(g_mutex); }
+    LeaveCriticalSection(&g_cs);
+}
 
 /* profile file name -> full ANSI path (a name without a path lives in the Windows folder, as the profile API does) */
 static BOOL ini_path(LPCWSTR file, char *out)
@@ -84,18 +92,22 @@ static WCHAR *load(const char *path, DWORD *chars)
 }
 /* One parsed file kept (under lock) while its size and last write time stay the same. The .NET 3.5 setup
  * reads its 76 KB setup.sdb with thousands of GetPrivateProfileStringW calls; loading it again for every call kept the
- * setup on "loading installation components" for minutes. Writes through these functions drop the copy. */
+ * setup on "loading installation components" for minutes. Writes through these functions drop the copy. FAT keeps the
+ * write time in steps of two seconds, so a file written just now is read again each time. */
 static struct { char path[MAX_PATH]; FILETIME wt; DWORD size, chars; WCHAR *text; } g_cache;
 static void cache_drop(void) { if (g_cache.text) HeapFree(GetProcessHeap(), 0, g_cache.text); g_cache.text = NULL; g_cache.path[0] = 0; }
 static WCHAR *cached(const char *path, DWORD *chars)      /* call under lock(); do not free the result */
 {
-    WIN32_FILE_ATTRIBUTE_DATA fa; WCHAR *t;
+    WIN32_FILE_ATTRIBUTE_DATA fa; WCHAR *t; SYSTEMTIME st; FILETIME now; ULARGE_INTEGER a, b;
     if (!GetFileAttributesExA(path, GetFileExInfoStandard, &fa)) { cache_drop(); return NULL; }
     if (g_cache.text && !lstrcmpiA(g_cache.path, path) && g_cache.size == fa.nFileSizeLow &&
         !CompareFileTime(&g_cache.wt, &fa.ftLastWriteTime)) { *chars = g_cache.chars; return g_cache.text; }
     cache_drop();
     if (!(t = load(path, chars))) return NULL;
-    lstrcpynA(g_cache.path, path, MAX_PATH); g_cache.wt = fa.ftLastWriteTime; g_cache.size = fa.nFileSizeLow;
+    GetSystemTime(&st); SystemTimeToFileTime(&st, &now);
+    a.LowPart = now.dwLowDateTime; a.HighPart = now.dwHighDateTime; b.LowPart = fa.ftLastWriteTime.dwLowDateTime; b.HighPart = fa.ftLastWriteTime.dwHighDateTime;
+    if (a.QuadPart > b.QuadPart + 40000000) lstrcpynA(g_cache.path, path, MAX_PATH);      /* no name: not used again */
+    g_cache.wt = fa.ftLastWriteTime; g_cache.size = fa.nFileSizeLow;
     g_cache.chars = *chars; g_cache.text = t;
     return t;
 }
@@ -149,34 +161,35 @@ static const WCHAR *next_line(const WCHAR *p, const WCHAR *end, LINE *l)
     return e;
 }
 
-/* copy a list of names (double-zero terminated) with NT's truncation rule */
-static DWORD put_list(LPWSTR buf, DWORD size, const WCHAR *const *names, const int *lens, int count)
+/* a list of names (each with its zero, one more at the end), cut with NT's rule: size - 2 and two zeros */
+typedef struct { LPWSTR buf; DWORD size, pos; BOOL cut; } LIST;
+static void list_add(LIST *o, const WCHAR *s, int n)
 {
-    DWORD pos = 0; int i, k;
-    if (size < 2) { if (size) buf[0] = 0; return 0; }
-    for (i = 0; i < count; i++) {
-        for (k = 0; k < lens[i]; k++) {
-            if (pos >= size - 2) { buf[size - 2] = 0; buf[size - 1] = 0; return size - 2; }
-            buf[pos++] = names[i][k];
-        }
-        if (pos >= size - 2) { buf[size - 2] = 0; buf[size - 1] = 0; return size - 2; }
-        buf[pos++] = 0;
+    int k;
+    for (k = 0; k <= n && !o->cut; k++) {
+        if (o->pos + 2 >= o->size) o->cut = TRUE;
+        else o->buf[o->pos++] = k < n ? s[k] : 0;
     }
-    buf[pos] = 0;
-    if (!count) { buf[0] = buf[1] = 0; return 0; }
-    return pos;
+}
+static DWORD list_end(LIST *o)
+{
+    if (o->size < 2) { if (o->size) o->buf[0] = 0; return 0; }
+    o->buf[o->pos] = 0;
+    if (!o->pos || o->cut) o->buf[o->pos + 1] = 0;
+    return o->pos;
 }
 
 static DWORD uini_get(const WCHAR *txt, DWORD n, LPCWSTR app, LPCWSTR key, LPCWSTR def, LPWSTR buf, DWORD size)
 {
-    const WCHAR *p = txt, *end = txt + n; LINE l; BOOL in = FALSE; DWORD r, i;
-    static const WCHAR *names[1024]; static int lens[1024]; int cnt = 0;   /* used under lock */
+    const WCHAR *p = txt, *end = txt + n; LINE l; BOOL in = FALSE; DWORD r, i; LIST o;
+    o.buf = buf; o.size = size; o.pos = 0; o.cut = size < 2;
     while (p < end) {
         p = next_line(p, end, &l);
-        if (l.kind == 1) { in = app && same(l.name, l.nn, app);
-                           if (!app && cnt < 1024) { names[cnt] = l.name; lens[cnt] = l.nn; cnt++; } continue; }
+        if (l.kind == 1) { if (in) break;                               /* only the first section of that name */
+                           in = app && same(l.name, l.nn, app);
+                           if (!app) list_add(&o, l.name, l.nn); continue; }
         if (!app || !in || l.kind != 2) continue;
-        if (!key) { if (cnt < 1024) { names[cnt] = l.name; lens[cnt] = l.nn; cnt++; } continue; }
+        if (!key) { list_add(&o, l.name, l.nn); continue; }
         if (same(l.name, l.nn, key)) {
             r = (DWORD)l.nv < size - 1 ? (DWORD)l.nv : size - 1;
             for (i = 0; i < r; i++) buf[i] = l.val[i];
@@ -184,7 +197,7 @@ static DWORD uini_get(const WCHAR *txt, DWORD n, LPCWSTR app, LPCWSTR key, LPCWS
             return r;
         }
     }
-    if (!app || !key) return put_list(buf, size, names, lens, cnt);
+    if (!app || !key) return list_end(&o);
     r = 0;
     if (def && !IsBadStringPtrW(def, 32767)) { r = (DWORD)wlen(def); while (r && def[r - 1] == L' ') r--; }
     if (r > size - 1) r = size - 1;
@@ -193,45 +206,65 @@ static DWORD uini_get(const WCHAR *txt, DWORD n, LPCWSTR app, LPCWSTR key, LPCWS
     return r;
 }
 
-/* rewrite the file with one key set / deleted, or one section deleted */
-static BOOL uini_put(const char *path, const WCHAR *txt, DWORD n, LPCWSTR app, LPCWSTR key, LPCWSTR val)
+/* the new text over the old one. The file is made longer first: with a full disk it stays as it was. */
+static BOOL overwrite(const char *path, const WCHAR *o, DWORD bytes)
 {
-    const WCHAR *p = txt, *end = txt + n; LINE l; BOOL in = FALSE, seen_sec = FALSE, done = FALSE;
-    DWORD cap = n + (key ? wlen(key) : 0) + (val ? wlen(val) : 0) + wlen(app) + 64, pos = 0, w;
-    WCHAR *o = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (cap + 2) * sizeof(WCHAR)); HANDLE f; BOOL ok;
+    HANDLE f = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    DWORD old, w, e; BOOL ok = TRUE;
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+    old = GetFileSize(f, NULL);
+    if (bytes > old) {
+        ok = SetFilePointer(f, bytes, NULL, FILE_BEGIN) == bytes && SetEndOfFile(f) && GetFileSize(f, NULL) == bytes;
+        if (!ok) { e = GetLastError(); SetFilePointer(f, old, NULL, FILE_BEGIN); SetEndOfFile(f); CloseHandle(f); SetLastError(e ? e : ERROR_DISK_FULL); return FALSE; }
+    }
+    ok = SetFilePointer(f, 0, NULL, FILE_BEGIN) == 0 && WriteFile(f, o, bytes, &w, NULL) && w == bytes;
+    if (ok && bytes < old) ok = SetEndOfFile(f);
+    e = GetLastError(); CloseHandle(f); SetLastError(e);
+    return ok;
+}
+
+/* rewrite the file with one key set / deleted, one section deleted (no key), or all lines of a section replaced (list:
+ * strings, each with its zero, one more at the end). As on NT only the first section and the first key of a name change. */
+static BOOL uini_put(const char *path, const WCHAR *txt, DWORD n, LPCWSTR app, LPCWSTR key, LPCWSTR val, LPCWSTR list)
+{
+    const WCHAR *p = txt, *end = txt + n, *s; LINE l; BOOL in = FALSE, seen_sec = FALSE, done = FALSE;
+    DWORD cap = n + (key ? wlen(key) : 0) + (val ? wlen(val) : 0) + wlen(app) + 64, pos = 0, e;
+    WCHAR *o; BOOL ok;
+    if (list) for (s = list; *s; s += wlen(s) + 1) cap += wlen(s) + 2;
+    o = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (cap + 2) * sizeof(WCHAR));
 #define PUT(s, k) do { int _i; for (_i = 0; _i < (int)(k); _i++) o[pos++] = (s)[_i]; } while (0)
 #define PUTZ(s) PUT(s, wlen(s))
-    if (!o) return FALSE;
+#define PUTLIST() do { for (s = list; *s; s += wlen(s) + 1) { PUTZ(s); PUT(L"\r\n", 2); } done = TRUE; } while (0)
+    if (!o) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return FALSE; }
     o[pos++] = 0xFEFF;
     while (p < end) {
-        const WCHAR *ls = p;
+        const WCHAR *ls = p; BOOL head = FALSE;
         p = next_line(p, end, &l);
         if (l.kind == 1) {
             if (in && !done && key && val) { PUTZ(key); o[pos++] = L'='; PUTZ(val); PUT(L"\r\n", 2); done = TRUE; }  /* add at section end */
-            in = same(l.name, l.nn, app); if (in) seen_sec = TRUE;
+            in = !seen_sec && same(l.name, l.nn, app); if (in) seen_sec = head = TRUE;
         }
-        if (in && !key) continue;                                       /* deleting the whole section */
-        if (in && l.kind == 2 && same(l.name, l.nn, key)) {
-            if (!done && val) { PUTZ(key); o[pos++] = L'='; PUTZ(val); PUT(L"\r\n", 2); }
+        if (in && !key && !(list && head)) continue;                    /* deleting the whole section, or its old lines */
+        if (in && !done && l.kind == 2 && same(l.name, l.nn, key)) {
+            if (val) { PUTZ(key); o[pos++] = L'='; PUTZ(val); PUT(L"\r\n", 2); }
             done = TRUE; continue;
         }
         PUT(ls, p - ls);
         if (p >= end && (p == ls || (p[-1] != L'\n'))) PUT(L"\r\n", 2);   /* last line without a line end */
+        if (list && head) PUTLIST();
     }
-    if (key && val && !done) {
+    if ((key ? val != NULL : list != NULL) && !done) {
         if (!seen_sec) { o[pos++] = L'['; PUTZ(app); o[pos++] = L']'; PUT(L"\r\n", 2); }
-        PUTZ(key); o[pos++] = L'='; PUTZ(val); PUT(L"\r\n", 2);
+        if (list) PUTLIST();
+        else { PUTZ(key); o[pos++] = L'='; PUTZ(val); PUT(L"\r\n", 2); }
     }
 #undef PUT
 #undef PUTZ
-    f = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (f == INVALID_HANDLE_VALUE) { HeapFree(GetProcessHeap(), 0, o); return FALSE; }
-    ok = WriteFile(f, o, pos * sizeof(WCHAR), &w, NULL) && w == pos * sizeof(WCHAR);
-    CloseHandle(f);
-    HeapFree(GetProcessHeap(), 0, o);
+#undef PUTLIST
+    ok = overwrite(path, o, pos * sizeof(WCHAR));
+    e = GetLastError(); HeapFree(GetProcessHeap(), 0, o); SetLastError(e);
     return ok;
 }
-
 
 /* ---------------------------------------------------------------- the API */
 #define NOT_OURS ((DWORD)-2)
@@ -319,18 +352,77 @@ UINT WINAPI GetPrivateProfileIntW_new(LPCWSTR app, LPCWSTR key, INT def, LPCWSTR
     return neg ? (UINT)(-(INT)x) : x;
 }
 
+static BOOL uini_change(const char *path, LPCWSTR app, LPCWSTR key, LPCWSTR val, LPCWSTR list)
+{
+    WCHAR *t; DWORD n, e; BOOL ok = FALSE;
+    lock();
+    cache_drop();
+    SetLastError(ERROR_SUCCESS);
+    if ((t = load(path, &n)) != NULL) { ok = uini_put(path, t, n, app, key, val, list); e = GetLastError(); HeapFree(GetProcessHeap(), 0, t); }
+    else e = GetLastError();
+    unlock();
+    SetLastError(ok ? ERROR_SUCCESS : e ? e : ERROR_ACCESS_DENIED);
+    return ok;
+}
+
 /* MAKE_EXPORT WritePrivateProfileStringW_new=WritePrivateProfileStringW */
 BOOL WINAPI WritePrivateProfileStringW_new(LPCWSTR app, LPCWSTR key, LPCWSTR val, LPCWSTR file)
 {
-    char path[MAX_PATH]; WCHAR *t; DWORD n; BOOL ok = FALSE;
+    char path[MAX_PATH];
     if (!app || !is_uini(file, path))
         return ((BOOL (WINAPI*)(LPCWSTR, LPCWSTR, LPCWSTR, LPCWSTR)) WritePrivateProfileStringW_fwd)(app, key, val, file);
-    lock();
-    cache_drop();
-    if ((t = load(path, &n)) != NULL) { ok = uini_put(path, t, n, app, key, val); HeapFree(GetProcessHeap(), 0, t); }
-    unlock();
-    if (!ok) SetLastError(ERROR_ACCESS_DENIED);
+    return uini_change(path, app, key, val, NULL);
+}
+
+/* MAKE_EXPORT WritePrivateProfileSectionW_new=WritePrivateProfileSectionW */
+BOOL WINAPI WritePrivateProfileSectionW_new(LPCWSTR app, LPCWSTR list, LPCWSTR file)
+{
+    char path[MAX_PATH];
+    if (!app || !is_uini(file, path))
+        return ((BOOL (WINAPI*)(LPCWSTR, LPCWSTR, LPCWSTR)) WritePrivateProfileSectionW_fwd)(app, list, file);
+    return uini_change(path, app, NULL, NULL, list);
+}
+
+/* a structure is stored as hexadecimal digits, two for each byte and two for the sum of all */
+/* MAKE_EXPORT WritePrivateProfileStructW_new=WritePrivateProfileStructW */
+BOOL WINAPI WritePrivateProfileStructW_new(LPCWSTR app, LPCWSTR key, LPVOID data, UINT size, LPCWSTR file)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    char path[MAX_PATH]; const BYTE *d = (const BYTE *)data; WCHAR *t, *o; BYTE sum = 0, c; UINT i; BOOL ok; DWORD e;
+    if (!app || !is_uini(file, path))
+        return ((BOOL (WINAPI*)(LPCWSTR, LPCWSTR, LPVOID, UINT, LPCWSTR)) WritePrivateProfileStructW_fwd)(app, key, data, size, file);
+    if (!key || !data) return uini_change(path, app, key, NULL, NULL);
+    if (size > 0x400000) { SetLastError(ERROR_INVALID_PARAMETER); return FALSE; }
+    if (!(t = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (size * 2 + 3) * sizeof(WCHAR)))) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return FALSE; }
+    for (o = t, i = 0; i <= size; i++) { c = i < size ? d[i] : sum; sum = (BYTE)(sum + c); *o++ = hex[c >> 4]; *o++ = hex[c & 15]; }
+    *o = 0;
+    ok = uini_change(path, app, key, t, NULL);
+    e = GetLastError(); HeapFree(GetProcessHeap(), 0, t); SetLastError(e);
     return ok;
+}
+
+static int digit(WCHAR c) { return c >= L'0' && c <= L'9' ? c - L'0' : up(c) >= L'A' && up(c) <= L'F' ? up(c) - L'A' + 10 : -1; }
+
+/* MAKE_EXPORT GetPrivateProfileStructW_new=GetPrivateProfileStructW */
+BOOL WINAPI GetPrivateProfileStructW_new(LPCWSTR app, LPCWSTR key, LPVOID data, UINT size, LPCWSTR file)
+{
+    static const WCHAR none[1] = { 0 };
+    char path[MAX_PATH]; BYTE *d = (BYTE *)data, sum = 0; WCHAR *t; DWORD n, e = ERROR_SUCCESS; UINT i; int a, b;
+    if (!app || !key || !data || !is_uini(file, path))
+        return ((BOOL (WINAPI*)(LPCWSTR, LPCWSTR, LPVOID, UINT, LPCWSTR)) GetPrivateProfileStructW_fwd)(app, key, data, size, file);
+    if (size > 0x400000) { SetLastError(ERROR_BAD_LENGTH); return FALSE; }
+    if (!(t = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (size * 2 + 4) * sizeof(WCHAR)))) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return FALSE; }
+    n = uini_string(app, key, none, t, size * 2 + 4, file);
+    if (n != size * 2 + 2) e = ERROR_BAD_LENGTH;
+    for (i = 0; i <= size && !e; i++) {
+        a = digit(t[2 * i]); b = digit(t[2 * i + 1]);
+        if (a < 0 || b < 0 || (i == size && (BYTE)(a * 16 + b) != sum)) e = ERROR_INVALID_DATA;
+        sum = (BYTE)(sum + a * 16 + b);
+    }
+    for (i = 0; i < size && !e; i++) d[i] = (BYTE)(digit(t[2 * i]) * 16 + digit(t[2 * i + 1]));
+    HeapFree(GetProcessHeap(), 0, t);
+    SetLastError(e);
+    return !e;
 }
 
 /* ---------------------------------------------------------------- the A functions */
@@ -369,6 +461,9 @@ static DWORD put_a(const WCHAR *w, DWORD n, LPSTR buf, DWORD size, BOOL list)
     return r;
 }
 
+/* no answer is longer than this (a file has at most 16 MB): keeps the sizes below from overflowing */
+#define MOST(size) ((size) > 0x800000 ? 0x800000 : (size))
+
 /* MAKE_EXPORT GetPrivateProfileStringA_new=GetPrivateProfileStringA */
 DWORD WINAPI GetPrivateProfileStringA_new(LPCSTR app, LPCSTR key, LPCSTR def, LPSTR buf, DWORD size, LPCSTR file)
 {
@@ -376,8 +471,8 @@ DWORD WINAPI GetPrivateProfileStringA_new(LPCSTR app, LPCSTR key, LPCSTR def, LP
     if (!buf || !size || !is_uini_a(file, f))
         return GetPrivateProfileStringA(app, key, def, buf, size, file);
     a = dup_w(app); k = dup_w(key); d = dup_w(def);
-    o = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (size + 2) * sizeof(WCHAR));
-    if (o && (a || !app) && (k || !key)) r = uini_string(a, k, d, o, size, f);
+    o = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (MOST(size) + 2) * sizeof(WCHAR));
+    if (o && (a || !app) && (k || !key)) r = uini_string(a, k, d, o, MOST(size), f);
     if (r != NOT_OURS) r = put_a(o, r, buf, size, !app || !key);
     free_w(a); free_w(k); free_w(d); free_w(o);
     if (r == NOT_OURS) return GetPrivateProfileStringA(app, key, def, buf, size, file);
@@ -401,8 +496,8 @@ DWORD WINAPI GetPrivateProfileSectionA_new(LPCSTR app, LPSTR buf, DWORD size, LP
     if (!app || !buf || size < 2 || !is_uini_a(file, f))
         return GetPrivateProfileSectionA(app, buf, size, file);
     a = dup_w(app);
-    o = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (size + 2) * sizeof(WCHAR));
-    if (a && o) r = GetPrivateProfileSectionW_new(a, o, size, f);
+    o = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, (MOST(size) + 2) * sizeof(WCHAR));
+    if (a && o) r = GetPrivateProfileSectionW_new(a, o, MOST(size), f);
     r = put_a(o, a && o ? r : 0, buf, size, TRUE);
     free_w(a); free_w(o);
     return r;
@@ -430,5 +525,50 @@ BOOL WINAPI WritePrivateProfileStringA_new(LPCSTR app, LPCSTR key, LPCSTR val, L
     if (a && (k || !key) && (v || !val)) r = WritePrivateProfileStringW_new(a, k, v, f);
     else SetLastError(ERROR_NOT_ENOUGH_MEMORY);
     free_w(a); free_w(k); free_w(v);
+    return r;
+}
+
+/* MAKE_EXPORT WritePrivateProfileSectionA_new=WritePrivateProfileSectionA */
+BOOL WINAPI WritePrivateProfileSectionA_new(LPCSTR app, LPCSTR list, LPCSTR file)
+{
+    WCHAR f[MAX_PATH], *a, *l = NULL; const char *p; int n; BOOL r = FALSE;
+    if (!app || !is_uini_a(file, f))
+        return WritePrivateProfileSectionA(app, list, file);
+    a = dup_w(app);
+    if (list) {
+        for (p = list; *p; p += lstrlenA(p) + 1) ;
+        n = (int)(p - list) + 1;
+        l = (WCHAR *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, (n + 1) * sizeof(WCHAR));
+        if (l) MultiByteToWideChar(CP_ACP, 0, list, n, l, n);
+    }
+    if (a && (l || !list)) r = WritePrivateProfileSectionW_new(a, l, f);
+    else SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    free_w(a); free_w(l);
+    return r;
+}
+
+/* MAKE_EXPORT WritePrivateProfileStructA_new=WritePrivateProfileStructA */
+BOOL WINAPI WritePrivateProfileStructA_new(LPCSTR app, LPCSTR key, LPVOID data, UINT size, LPCSTR file)
+{
+    WCHAR f[MAX_PATH], *a, *k; BOOL r = FALSE;
+    if (!app || !is_uini_a(file, f))
+        return WritePrivateProfileStructA(app, key, data, size, file);
+    a = dup_w(app); k = dup_w(key);
+    if (a && (k || !key)) r = WritePrivateProfileStructW_new(a, k, data, size, f);
+    else SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    free_w(a); free_w(k);
+    return r;
+}
+
+/* MAKE_EXPORT GetPrivateProfileStructA_new=GetPrivateProfileStructA */
+BOOL WINAPI GetPrivateProfileStructA_new(LPCSTR app, LPCSTR key, LPVOID data, UINT size, LPCSTR file)
+{
+    WCHAR f[MAX_PATH], *a, *k; BOOL r = FALSE;
+    if (!app || !key || !is_uini_a(file, f))
+        return GetPrivateProfileStructA(app, key, data, size, file);
+    a = dup_w(app); k = dup_w(key);
+    if (a && k) r = GetPrivateProfileStructW_new(a, k, data, size, f);
+    else SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    free_w(a); free_w(k);
     return r;
 }
