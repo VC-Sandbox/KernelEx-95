@@ -121,6 +121,10 @@ SOURCE=.\kernel32\TlsExt.c
 # End Source File
 # Begin Source File
 
+SOURCE=.\kernel32\UnicodeIni.c
+# End Source File
+# Begin Source File
+
 SOURCE=.\kernel32\unikernel32.c
 # End Source File
 # End Group
