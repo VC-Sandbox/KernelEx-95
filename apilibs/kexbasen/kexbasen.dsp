@@ -268,6 +268,22 @@ SOURCE=.\shell32\SHParseDisplayName.c
 SOURCE=.\shell32\unishell32.c
 # End Source File
 # End Group
+# Begin Group "netapi32"
+
+# PROP Default_Filter ""
+# Begin Source File
+
+SOURCE=.\netapi32\_netapi32_apilist.c
+# End Source File
+# Begin Source File
+
+SOURCE=.\netapi32\_netapi32_apilist.h
+# End Source File
+# Begin Source File
+
+SOURCE=.\netapi32\NetUserChangePassword.c
+# End Source File
+# End Group
 # Begin Group "rpcrt4"
 
 # PROP Default_Filter ""
