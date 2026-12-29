@@ -37,7 +37,7 @@ static const apilib_named_api gdi32_named_apis[] =
 	DECL_API("CopyMetaFileW", CopyMetaFileW_fwd),
 	DECL_API("CreateColorSpaceW", CreateColorSpaceW_fwd),
 	DECL_API("CreateDCW", CreateDCW_fwd),
-	DECL_API("CreateEnhMetaFileW", CreateEnhMetaFileW_fwd),
+	DECL_API("CreateEnhMetaFileW", CreateEnhMetaFileW_new),
 	DECL_API("CreateFontIndirectW", CreateFontIndirectW_fwd),
 	DECL_API("CreateFontW", CreateFontW_fwd),
 	DECL_API("CreateICW", CreateICW_fwd),

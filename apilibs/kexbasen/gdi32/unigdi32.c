@@ -19,7 +19,9 @@
  *
  */
 
+#include <windows.h>
 #include "unifwd.h"
+#include "common.h"
 
 FORWARD_TO_UNICOWS(CopyEnhMetaFileW);
 FORWARD_TO_UNICOWS(CopyMetaFileW);
@@ -47,3 +49,21 @@ FORWARD_TO_UNICOWS(ResetDCW);
 FORWARD_TO_UNICOWS(SetICMProfileW);
 FORWARD_TO_UNICOWS(StartDocW);
 FORWARD_TO_UNICOWS(UpdateICMRegKeyW);
+
+/* Unicows.dll 1.0 measures the description without looking whether there is one and crashes; 1.1 looks. A program
+ * may bring its own old copy: Office 2003 does, and GDI+ records PowerPoint's preview picture without a
+ * description, so PowerPoint crashed when it saved. No description: straight to the A function. */
+/* MAKE_EXPORT CreateEnhMetaFileW_new=CreateEnhMetaFileW */
+HDC WINAPI CreateEnhMetaFileW_new(HDC hdc, LPCWSTR file, const RECT* rect, LPCWSTR desc)
+{
+	typedef HDC (WINAPI *CEMF)(HDC, LPCSTR, const RECT*, LPCSTR);
+	LPSTR fileA;
+	CEMF fn;
+
+	if (desc)
+		return ((HDC (WINAPI*)(HDC, LPCWSTR, const RECT*, LPCWSTR)) CreateEnhMetaFileW_fwd)(hdc, file, rect, desc);
+	/* asked for each time: on Windows 95 KernelEx's own A function has to see it */
+	fn = (CEMF) GetProcAddress(GetModuleHandleA("GDI32.DLL"), "CreateEnhMetaFileA");
+	STACK_WtoA(file, fileA);
+	return fn(hdc, fileA, rect, NULL);
+}

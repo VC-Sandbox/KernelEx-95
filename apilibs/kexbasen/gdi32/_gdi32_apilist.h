@@ -40,7 +40,7 @@ FWDPROC CopyEnhMetaFileW_fwd;
 FWDPROC CopyMetaFileW_fwd;
 FWDPROC CreateColorSpaceW_fwd;
 FWDPROC CreateDCW_fwd;
-FWDPROC CreateEnhMetaFileW_fwd;
+HDC WINAPI CreateEnhMetaFileW_new(HDC hdc, LPCWSTR file, const RECT* rect, LPCWSTR desc);
 FWDPROC CreateFontIndirectW_fwd;
 FWDPROC CreateFontW_fwd;
 FWDPROC CreateICW_fwd;
