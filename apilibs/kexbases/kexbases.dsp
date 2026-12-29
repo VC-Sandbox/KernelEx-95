@@ -285,6 +285,10 @@ SOURCE=.\Kernel32\widecharconv.c
 # PROP Default_Filter ""
 # Begin Source File
 
+SOURCE=.\User32\CallNextHookEx_fix.c
+# End Source File
+# Begin Source File
+
 SOURCE=.\User32\_user32_apilist.c
 # End Source File
 # Begin Source File

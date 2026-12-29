@@ -73,6 +73,7 @@ static const apilib_named_api user32_named_apis[] =
 	DECL_API("AllowSetForegroundWindow", AllowSetForegroundWindow_98),
 	DECL_API("AppendMenuW", AppendMenuW_new),
 	DECL_API("CallMsgFilterW", CallMsgFilterA),
+	DECL_API("CallNextHookEx", CallNextHookEx_fix),
 	DECL_API("CallWindowProcA", CallWindowProcA_fix),
 	DECL_API("CallWindowProcW", CallWindowProcW_new),
 	DECL_API("ChangeMenuW", ChangeMenuW_new),
