@@ -2785,12 +2785,12 @@ CPUID was run with test builds on Windows 95: kexbases with its EFLAGS.ID test f
 IsProcessorFeaturePresent answer 0, the FPU one from the EM bit; Windows and KernelEx start and run the test
 programs) and SSE95.VXD forced the same way (the VxD stays inactive, SSE is reported missing).
 
-### Office XP (after pre-release 4)
+### Office XP (pre-release 5)
 
 Office XP Professional installs and runs when `SETUP.EXE` and `%WINDIR%\SYSTEM\MSIEXEC.EXE` are both in Windows 98 SE mode:
 KernelEx's own rule for MSIEXEC.EXE is the default mode, in which Windows Installer reports Windows 95 and Office's System
 Files Update stops. On a Windows 95 with Microsoft's updates that update replaces five fonts and CP_1252.NLS only. Word, Excel,
-PowerPoint, Access and FrontPage: documents written, saved and opened again.
+PowerPoint and Access: documents written, saved and opened again. FrontPage was only started.
 
 Fixed: with Office XP installed Explorer ended at every start of Windows ("stack fault in KERNEL32.DLL"). KernelEx's
 ImageList_Read asked GetProcAddress for COMCTL32's own function. In a process that has not loaded kexbases.dll KERNEL32 takes
