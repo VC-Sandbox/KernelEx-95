@@ -47,7 +47,7 @@ typedef struct
 	WORD module;
 	WORD queue;		/* 0: a hook for all programs. After the last hook of a thread come the hooks for all programs */
 	WORD unknown[5];
-	DWORD proc;		/* the 16-bit entry made for the procedure: one for each procedure and type */
+	DWORD entry;		/* the 16-bit entry made for the procedure, see hook_proc */
 } hook_rec;
 
 static const hook_rec* hook_of(HHOOK h)
@@ -57,6 +57,14 @@ static const hook_rec* hook_of(HHOOK h)
 		return NULL;
 	r = (const hook_rec*) (g_UserBase + LOWORD(h));
 	return !IsBadReadPtr(r, sizeof(*r)) && r->magic == HOOK_MAGIC ? r : NULL;
+}
+
+/* the procedure of a hook. USER keeps a 16-bit entry, one for each procedure, type and program that installed it; it
+ * starts with "push dword <procedure>" on Windows 95 and 98 SE. 0 when it looks different (a 16-bit hook). */
+static DWORD hook_proc(const hook_rec* r)
+{
+	const BYTE* p = r->entry ? (const BYTE*) MapSL(r->entry) : NULL;
+	return p && !IsBadReadPtr(p, 6) && p[0] == 0x66 && p[1] == 0x68 ? *(const DWORD*) (p + 2) : 0;
 }
 
 typedef struct call_t
@@ -143,7 +151,7 @@ LRESULT WINAPI CallNextHookEx_fix(HHOOK hook, int code, WPARAM wp, LPARAM lp)
 			const hook_rec* f = hook_of(c->from);
 			HHOOK reached = f && f->next ? (HHOOK) MAKELONG(f->next, HOOK_MAGIC) : NULL;
 			f = reached ? hook_of(reached) : NULL;
-			if (f && f->proc == r->proc)
+			if (f && hook_proc(f) && hook_proc(f) == hook_proc(r))
 				me.from = reached;
 			break;
 		}
