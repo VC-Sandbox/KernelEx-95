@@ -2748,6 +2748,14 @@ Testing the setup's user interface in QEMU: run Windows 95/98 under TCG (emulate
 CPUs Windows 9x's COMCTL32 crashes in NSIS wizard pages on a clean 98 without KernelEx too - a timing problem of
 the host, not of the setup.
 
+## Windows 95 hangs at shutdown, rarely
+
+About one shutdown in 200 stops at "Please wait while your computer shuts down", with and without KernelEx (counted on one
+virtual machine: 1 of 197 without KernelEx, 3 of 517 with pre-release 6, 4 of 563 with the version after it). While it
+ends the programs, Windows suspends a thread that is just inside KERNEL32 and holds its global lock; every other thread then
+waits for that lock. In the hangs looked at, with and without KernelEx, the thread was at the same place in KERNEL32.
+KernelEx does not change this: it would have to change KERNEL32 for every program.
+
 ## Diagnostics
 
 `make -f Makefile.clang OUT=out_e9 E9DEBUG=1 vxd` builds a VxD whose debug messages go to I/O port 0E9h
