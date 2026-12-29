@@ -124,20 +124,13 @@ Function PageDefConfig
   SendMessage $ENABLEBUTTON ${BM_SETCHECK} 1 0
 
   ;Windows 95 only: SSE95.VXD gives the programs KernelEx runs SSE; the box (off unless chosen, kept on an upgrade) gives
-  ;it to every program. Before pre-release 7 the VxD was installed only with the box ticked and had no AllPrograms value.
+  ;it to every program. The install section has written both values already (a silent setup has no pages).
   ${If} ${IsWin95}
     nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTOCHECKBOX}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_GROUP}|${WS_TABSTOP} 0 10 140 100% 30 "Windows 95: let programs without KernelEx use SSE too (no effect on processors without SSE)"
     Pop $SSEBUTTON
-    ReadRegStr $R0 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "StaticVxD"
-    ${If} $R0 != ""
-      ClearErrors
-      ReadRegDWORD $R0 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms"
-      ${If} ${Errors}
-        StrCpy $R0 1
-      ${EndIf}
-      ${If} $R0 == 1
-        SendMessage $SSEBUTTON ${BM_SETCHECK} 1 0
-      ${EndIf}
+    ReadRegDWORD $R0 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms"
+    ${If} $R0 == 1
+      SendMessage $SSEBUTTON ${BM_SETCHECK} 1 0
     ${EndIf}
   ${EndIf}
 
@@ -156,7 +149,6 @@ Function PageLeaveDefConfig
 
   ${If} ${IsWin95}
     SendMessage $SSEBUTTON ${BM_GETCHECK} 0 0 $R0
-    WriteRegStr HKLM "System\CurrentControlSet\Services\VxD\SSE95" "StaticVxD" "$INSTDIR\SSE95.vxd"
     WriteRegDWORD HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms" $R0
   ${EndIf}
 
@@ -617,11 +609,23 @@ Section "Install"
     !insertmacro AUX95_INSTALL ksuser.dll KSUSER
     !insertmacro AUX95_INSTALL twain_32.dll TWAIN_32
     !insertmacro AUX95_INSTALL mscms.dll MSCMS
-    ;SSE95.VXD: its VxD key is written on the default configuration page
+    ;SSE95.VXD. Before pre-release 7 it was installed only when chosen, for all programs, and had no AllPrograms value
     GetTempFileName $0 "$INSTDIR"
     File /oname=$0 "sse95\SSE95.vxd"
     Delete "$INSTDIR\SSE95.vxd"
     Rename /REBOOTOK $0 "$INSTDIR\SSE95.vxd"
+    ReadRegStr $0 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "StaticVxD"
+    ClearErrors
+    ReadRegDWORD $1 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms"
+    ${If} ${Errors}
+      StrCpy $1 0
+      ${If} $0 != ""
+        StrCpy $1 1
+      ${EndIf}
+      WriteRegDWORD HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms" $1
+    ${EndIf}
+    ClearErrors
+    WriteRegStr HKLM "System\CurrentControlSet\Services\VxD\SSE95" "StaticVxD" "$INSTDIR\SSE95.vxd"
     ;the missing Microsoft updates for Windows 95 (UPDATES95.TXT; the page after the configuration shows them)
     Call K95LogUpdates
   ${EndIf}
