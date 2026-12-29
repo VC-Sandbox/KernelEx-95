@@ -76,6 +76,10 @@ BOOL WINAPI SetWorldTransform_9x(
 	return FALSE;
 }
 
+#ifndef SYSRGN
+#define SYSRGN 4
+#endif
+
 /* MAKE_EXPORT GetRandomRgn_NT=GetRandomRgn */
 int WINAPI GetRandomRgn_NT(
 	HDC  hdc,    // handle to DC
@@ -84,7 +88,9 @@ int WINAPI GetRandomRgn_NT(
 )
 {
 	int result = GetRandomRgn(hdc,hrgn,iNum);
-	if (result)
+	/* NT gives only the system region in screen coordinates. The others (1 = the clip region) stay relative to the
+	 * DC's origin; GDI+ asks for 1 and PowerPoint 2003's slide was clipped off by the position of its window. */
+	if (result == 1 && iNum == SYSRGN)
 	{
 		POINT pt;
 		GetDCOrgEx(hdc,&pt);
