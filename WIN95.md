@@ -2803,7 +2803,7 @@ product key; Windows 95 had Microsoft's updates with IE 5.5 SP2). `SETUP.EXE` st
 ADVAPI32 function both lack); `PRO11.MSI` installs. The programs need Windows 2000 mode for the folder `Microsoft Office`: in
 the default mode Word does not start on 98 and shows garbled edit boxes on 95.
 
-Same on both: Word writes, saves and reopens; Excel calculates and saves; Access creates a database; Publisher opens;
+Same on both: Word writes, saves and reopens; Excel opens and calculates (saving checked on 95 only); Access creates a database; Publisher opens;
 PowerPoint edits, but parts of the slide stay grey and saving fails; Outlook does not start ("file not found"); InfoPath
 closes itself. CTFMON.EXE ends with a stack fault at almost every start on 98 and did so at times on 95.
 Different: with MDAC 2.6 or later (which no longer brings the Jet ODBC drivers) the setup reports five ODBC data sources it
