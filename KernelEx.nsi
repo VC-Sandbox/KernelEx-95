@@ -123,13 +123,21 @@ Function PageDefConfig
 
   SendMessage $ENABLEBUTTON ${BM_SETCHECK} 1 0
 
-  ;Windows 95 only: SSE for programs (SSE95.VXD, off unless chosen; kept on an upgrade)
+  ;Windows 95 only: SSE95.VXD gives the programs KernelEx runs SSE; the box (off unless chosen, kept on an upgrade) gives
+  ;it to every program. Before pre-release 7 the VxD was installed only with the box ticked and had no AllPrograms value.
   ${If} ${IsWin95}
-    nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTOCHECKBOX}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_GROUP}|${WS_TABSTOP} 0 10 140 100% 30 "Windows 95: let programs use SSE (SSE95.VXD - no effect on processors without SSE)"
+    nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTOCHECKBOX}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_GROUP}|${WS_TABSTOP} 0 10 140 100% 30 "Windows 95: let programs without KernelEx use SSE too (no effect on processors without SSE)"
     Pop $SSEBUTTON
     ReadRegStr $R0 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "StaticVxD"
     ${If} $R0 != ""
-      SendMessage $SSEBUTTON ${BM_SETCHECK} 1 0
+      ClearErrors
+      ReadRegDWORD $R0 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms"
+      ${If} ${Errors}
+        StrCpy $R0 1
+      ${EndIf}
+      ${If} $R0 == 1
+        SendMessage $SSEBUTTON ${BM_SETCHECK} 1 0
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 
@@ -148,11 +156,8 @@ Function PageLeaveDefConfig
 
   ${If} ${IsWin95}
     SendMessage $SSEBUTTON ${BM_GETCHECK} 0 0 $R0
-    ${If} $R0 == 1
-      WriteRegStr HKLM "System\CurrentControlSet\Services\VxD\SSE95" "StaticVxD" "$INSTDIR\SSE95.vxd"
-    ${Else}
-      DeleteRegKey HKLM "System\CurrentControlSet\Services\VxD\SSE95"
-    ${EndIf}
+    WriteRegStr HKLM "System\CurrentControlSet\Services\VxD\SSE95" "StaticVxD" "$INSTDIR\SSE95.vxd"
+    WriteRegDWORD HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms" $R0
   ${EndIf}
 
 FunctionEnd
@@ -612,7 +617,7 @@ Section "Install"
     !insertmacro AUX95_INSTALL ksuser.dll KSUSER
     !insertmacro AUX95_INSTALL twain_32.dll TWAIN_32
     !insertmacro AUX95_INSTALL mscms.dll MSCMS
-    ;SSE95.VXD: the file always, the VxD key only when chosen (default configuration page)
+    ;SSE95.VXD: its VxD key is written on the default configuration page
     GetTempFileName $0 "$INSTDIR"
     File /oname=$0 "sse95\SSE95.vxd"
     Delete "$INSTDIR\SSE95.vxd"

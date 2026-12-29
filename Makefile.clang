@@ -315,7 +315,8 @@ sse-check: $(DLLS) aux95 auxiliary $(OUT)/verify.exe
 CPU_ALLOW = --allow kexbases.dll:__Z11get_cpuinfov:cpuid --allow kexbases.dll:__ZL11sse_enabledv:sse \
   --allow sse95.obj:cpu_ok:cpuid --allow sse95.obj:_critical_init:cr4 --allow sse95.obj:_device_init:cr4 \
   --allow sse95.obj:_device_init:sse --allow sse95.obj:on_switch:cr4 --allow sse95.obj:on_switch:sse \
-  --allow sse95.obj:on_power:cr4 --allow sse95.obj:on_power:sse
+  --allow sse95.obj:on_power:cr4 --allow sse95.obj:on_power:sse \
+  --allow sse95.obj:thread_on:cr4 --allow sse95.obj:thread_on:sse
 cpu-check: $(DLLS) $(OUT)/VKrnlEx.vxd $(OUT)/SSE95.vxd aux95 auxiliary $(OUT)/verify.exe
 	@OBJDUMP=$(OBJDUMP) WDIS=$(WATCOM)/binl64/wdis WATCOM=$(WATCOM) PATH=$(WATCOM)/binl64:$$PATH \
 	  python3 tools/cpu486check.py $(CPU_ALLOW) $(OUT)/*.dll $(OUT)/aux95/*.dll $(OUT)/auxiliary/*.dll $(OUT)/verify.exe \

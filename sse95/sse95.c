@@ -1,7 +1,7 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  SSE95.VXD - SSE for programs on Windows 95 (optional, chosen at install).
+ *  SSE95.VXD - SSE for programs on Windows 95.
  *
  *  Windows 95 predates SSE: it never sets CR4.OSFXSR, so every SSE instruction faults (invalid opcode), and its
  *  VMM saves a thread's floating-point state with FNSAVE, which does not include the XMM registers. Windows 98 SE
@@ -28,16 +28,22 @@
  *     right after the resume neither faults nor sees lost registers. The thread-switch repair stays as a fallback.
  *     (reasoned: no APM machine has been measured yet; the counters below show what happened)
  *
+ *  Whose threads (version 3): CR4.OSFXSR is one bit for the whole machine, so it is switched with the threads. It is set
+ *  only while a thread runs that asked for SSE (DeviceIoControl 4 - KernelEx does it for every thread of the programs it
+ *  runs, k95/k95_sse.c). Programs KernelEx does not run, DOS boxes and the system get what plain Windows 95 gives: an SSE
+ *  instruction is an invalid opcode. A switch between two such threads costs two table lookups and touches nothing.
+ *  With the value AllPrograms = dword:1 in the VxD's registry key every thread has SSE (as before version 3).
+ *
  *  DeviceIoControl 1 (\\.\SSE95): {version, active, switches, threads with an area, switches to threads without,
  *  CR4 fixes, table full}; 2: the first 16 threads switched to without an area {count, (handle, switches)...};
- *  3 (version 2): {Power_Event messages, suspend saves, resume CR4 repairs, resume register reloads} - for the
- *  tests.
+ *  3 (version 2): {Power_Event messages, suspend saves, resume CR4 repairs, resume register reloads}; 5: {all programs,
+ *  threads that asked, switches that changed CR4} - for the tests. 4: SSE for the calling thread.
  *  Only documented VMM services. Built with Open Watcom like VKrnlEx.vxd (vmm.h: MIT, JHRobotics' vmdisp9x).
  */
 #include "winhack.h"
 #include "vmm.h"
 
-#define SSE95_VERSION 2
+#define SSE95_VERSION 3
 
 #define VMM__Get_VMM_Version 0
 #define VMM___HeapAllocate 79
@@ -71,7 +77,8 @@ typedef struct
 {
 	BYTE xmm[128];
 	DWORD mxcsr;
-	DWORD pad[3];
+	DWORD on;                       /* this thread has SSE */
+	DWORD pad[2];
 } sse_area;
 
 /* thread handle -> save area; linear probing, deletion by moving entries back */
@@ -82,6 +89,8 @@ static slot table[TABLE_SIZE];
 
 static DWORD ready;                     /* Sys_Critical_Init found Windows 95 and an SSE CPU: threads are tracked */
 static DWORD active;                    /* Device_Init enabled SSE */
+static DWORD all;                       /* every thread has SSE, not only those that asked */
+static DWORD stat_asked, stat_cr4sw;
 static DWORD stat_switches, stat_areas, stat_noarea, stat_cr4fix, stat_full;
 /* APM: Power_Event messages, saves at a suspend request, CR4 repairs and register reloads at a resume */
 static DWORD stat_power, stat_psave, stat_pcr4, stat_preload;
@@ -221,6 +230,7 @@ static void init_area(sse_area* a)
 	for (i = 0 ; i < 128 ; i++)
 		a->xmm[i] = 0;
 	a->mxcsr = 0x1F80;
+	a->on = 0;
 }
 
 /* Create_Thread (EDI = the new thread) */
@@ -264,6 +274,8 @@ static void __declspec(naked) on_switch(void)
 		pushfd
 		cli
 		inc stat_switches
+		cmp all, 0
+		je by_thread
 		/* CR4.OSFXSR still set? */
 		mov ecx, cr4
 		test ecx, 200h
@@ -281,6 +293,7 @@ static void __declspec(naked) on_switch(void)
 		call find_area
 		add esp, 4
 		mov edi, eax                    /* new thread's area or 0 */
+	both:
 		mov edx, cr0
 		clts
 #ifdef SSE95_NEGATIVE_CONTROL
@@ -336,6 +349,118 @@ static void __declspec(naked) on_switch(void)
 	ts_clear:
 		popfd
 		popad
+		ret
+
+	by_thread:
+		mov ebx, edi                    /* the new thread */
+		push eax
+		call find_area
+		add esp, 4
+		mov esi, eax                    /* old thread's area, 0 if it has no SSE */
+		test esi, esi
+		jz old_known
+		cmp dword ptr [esi+132], 0
+		jne old_known
+		xor esi, esi
+	old_known:
+		push ebx
+		call find_area
+		add esp, 4
+		mov edi, eax                    /* the same for the new thread */
+		test edi, edi
+		jz new_known
+		cmp dword ptr [edi+132], 0
+		jne new_known
+		xor edi, edi
+	new_known:
+		mov ecx, cr4
+		mov eax, esi
+		or eax, edi
+		jnz some_sse
+		/* neither: the bit stays clear */
+		test ecx, 200h
+		jz ts_clear
+		and ecx, not 200h
+		mov cr4, ecx
+		jmp ts_clear
+	some_sse:
+		test ecx, 200h
+		jnz enabled
+		or ecx, 200h                    /* the registers can only be moved while it is set */
+		mov cr4, ecx
+		inc stat_cr4sw
+	enabled:
+		test edi, edi
+		jnz both
+		/* from a thread with SSE to one without: save and switch SSE off */
+		mov edx, cr0
+		clts
+		movups [esi], xmm0
+		movups [esi+16], xmm1
+		movups [esi+32], xmm2
+		movups [esi+48], xmm3
+		movups [esi+64], xmm4
+		movups [esi+80], xmm5
+		movups [esi+96], xmm6
+		movups [esi+112], xmm7
+		stmxcsr [esi+128]
+		and ecx, not 200h
+		mov cr4, ecx
+		inc stat_cr4sw
+		jmp loaded
+	}
+}
+
+/* DeviceIoControl 4: SSE for the calling thread, from now on, with clean registers. EAX = 1 if it has it now. */
+static DWORD __declspec(naked) thread_on(void)
+{
+	_asm {
+		push ebx
+		push esi
+		push edi
+		pushfd
+		cli
+		xor ebx, ebx
+		cmp active, 0
+		je done
+		VMMCall(Get_Cur_Thread_Handle)  /* EDI = the running thread */
+		push edi
+		call find_area
+		add esp, 4
+		test eax, eax
+		jz done
+		mov ebx, 1
+		cmp dword ptr [eax+132], 0
+		jne done                        /* asked before: keep its registers */
+		mov dword ptr [eax+132], 1
+		inc stat_asked
+		cmp all, 0
+		jne done                        /* its registers are already its own */
+		mov ecx, cr4
+		or ecx, 200h
+		mov cr4, ecx
+		mov edx, cr0
+		clts
+		xorps xmm0, xmm0
+		xorps xmm1, xmm1
+		xorps xmm2, xmm2
+		xorps xmm3, xmm3
+		xorps xmm4, xmm4
+		xorps xmm5, xmm5
+		xorps xmm6, xmm6
+		xorps xmm7, xmm7
+		push 1F80h
+		ldmxcsr [esp]
+		add esp, 4
+		test edx, 8
+		jz done
+		mov cr0, edx
+	done:
+		popfd
+		mov eax, ebx
+		pop edi
+		pop esi
+		pop ebx
 		ret
 	}
 }
@@ -393,6 +518,13 @@ static void __declspec(naked) on_power(void)
 		cmp ebx, PWR_CRITICALRESUME
 		jne done
 	resume:
+		cmp all, 0
+		jne wanted
+		test esi, esi
+		jz cr4_set
+		cmp dword ptr [esi+132], 0
+		je cr4_set                      /* this thread has no SSE: the bit stays clear */
+	wanted:
 		mov ecx, cr4
 		test ecx, 200h
 		jnz cr4_set
@@ -540,12 +672,50 @@ static void __cdecl critical_init(void)
 	on_create(cur_thread());
 }
 
+static char reg_key[] = "System\\CurrentControlSet\\Services\\VxD\\SSE95";
+static char reg_all[] = "AllPrograms";
+
+/* the setup's check box: SSE for every program */
+static void __cdecl read_option(void)
+{
+	static DWORD hk, type, value, size;
+	DWORD r;
+	size = 4;
+	_asm {
+		push offset hk
+		push offset reg_key
+		push 80000002h                  /* HKEY_LOCAL_MACHINE */
+		VMMCall(_RegOpenKey)
+		add esp, 12
+		mov r, eax
+	}
+	if (r)
+		return;
+	_asm {
+		push offset size
+		push offset value
+		push offset type
+		push 0
+		push offset reg_all
+		push hk
+		VMMCall(_RegQueryValueEx)
+		add esp, 24
+		mov r, eax
+		push hk
+		VMMCall(_RegCloseKey)
+		add esp, 4
+	}
+	if (!r && type == 4 && size == 4 && value)
+		all = 1;
+}
+
 static void __cdecl device_init(void)
 {
 	if (!ready)
 		return;
 	if (!find_area(cur_thread()))
 		on_create(cur_thread());
+	read_option();
 	_asm {
 		mov eax, cr4
 		or eax, 200h
@@ -565,6 +735,12 @@ static void __cdecl device_init(void)
 		ldmxcsr [esp]
 		add esp, 4
 		mov cr0, edx
+		cmp all, 0
+		jne keep_on
+		mov eax, cr4                    /* off again until a thread asks */
+		and eax, not 200h
+		mov cr4, eax
+	keep_on:
 		mov esi, offset on_switch
 		VMMCall(Call_When_Thread_Switched)
 	}
@@ -600,6 +776,22 @@ DWORD __stdcall SSE95_ioctl(DWORD vm, struct DIOCParams* p)
 		out[3] = stat_preload;
 		if (p->lpcbBytesReturned)
 			*(DWORD*) p->lpcbBytesReturned = 16;
+		return 0;
+	case 4:
+		if (!out || p->cbOutBuffer < 4)
+			return 87;
+		out[0] = thread_on();
+		if (p->lpcbBytesReturned)
+			*(DWORD*) p->lpcbBytesReturned = 4;
+		return 0;
+	case 5:
+		if (!out || p->cbOutBuffer < 12)
+			return 87;
+		out[0] = all;
+		out[1] = stat_asked;
+		out[2] = stat_cr4sw;
+		if (p->lpcbBytesReturned)
+			*(DWORD*) p->lpcbBytesReturned = 12;
 		return 0;
 	case 2:
 	{

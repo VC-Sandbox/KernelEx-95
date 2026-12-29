@@ -37,6 +37,8 @@ static LONG inited = 0;
 #define K95_MAX_TABLES 24
 static apilib_api_table api_table[9 + K95_MAX_TABLES];
 extern "C" void k95_fiber_attach(void);
+extern "C" BOOL k95_sse_attach(void);	/* k95/k95_sse.c */
+extern "C" void k95_sse_thread_start(void);
 extern "C" void k95_fiber_detach(void);
 extern "C" int k95_fit_tables(apilib_api_table* dst, int max);   /* k95/k95_tables.c */
 
@@ -79,7 +81,9 @@ BOOL APIENTRY DllMain(HINSTANCE instance, DWORD reason, BOOL load_static)
 	{
 	case DLL_PROCESS_ATTACH:
 //		kexDebugPrint("KernelEx Base Shared library reporting in action!\n");
-		DisableThreadLibraryCalls(instance);
+		/* win95 port: SSE for this program (k95/k95_sse.c) - before init_once looks whether SSE works */
+		if (!k95_is_win95() || !k95_sse_attach())
+			DisableThreadLibraryCalls(instance);
 		if (InterlockedExchange(&inited, 1) == 0)
 		{
 			if (!init_once())
@@ -90,6 +94,10 @@ BOOL APIENTRY DllMain(HINSTANCE instance, DWORD reason, BOOL load_static)
 			k95_fiber_attach();
 			k95_dirnul_attach();   /* win95 port: WININIT.INI DIRNUL lines already there (k95/k95_dirnul.c) */
 		}
+		break;
+	case DLL_THREAD_ATTACH:
+		if (k95_is_win95())
+			k95_sse_thread_start();
 		break;
 	case DLL_PROCESS_DETACH:
 //		kexDebugPrint("KernelEx Base Shared library signing off!\n");
