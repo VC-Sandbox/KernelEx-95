@@ -172,6 +172,7 @@ extern "C" void k95sym_CreateDialogIndirectParamA(void) __asm__("_k95_CreateDial
 extern "C" void k95sym_CreateDialogParamA(void) __asm__("_k95_CreateDialogParamA@20");
 extern "C" void k95sym_CreateWindowExA(void) __asm__("_k95_CreateWindowExA@48");
 extern "C" void k95sym_DefWindowProcA(void) __asm__("_k95_DefWindowProcA@16");
+extern "C" void k95sym_DestroyCursor(void) __asm__("_k95_DestroyCursor@4");
 extern "C" void k95sym_DialogBoxIndirectParamA(void) __asm__("_k95_DialogBoxIndirectParamA@20");
 extern "C" void k95sym_DialogBoxParamA(void) __asm__("_k95_DialogBoxParamA@20");
 extern "C" void k95sym_DrawCaption(void) __asm__("_k95_DrawCaption@16");
@@ -221,6 +222,8 @@ UNIMPL_FUNC(USER32_IMPQueryIMEW, 0x01); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_IMPSetIMEA, 0x02); /* as on Windows 98 */
 UNIMPL_FUNC(USER32_IMPSetIMEW, 0x02); /* as on Windows 98 */
 extern "C" void k95sym_InSendMessageEx(void) __asm__("_InSendMessageEx@4");
+extern "C" void k95sym_LoadCursorA(void) __asm__("_k95_LoadCursorA@8");
+extern "C" void k95sym_LoadImageA(void) __asm__("_k95_LoadImageA@24");
 extern "C" void k95sym_MessageBoxA(void) __asm__("_k95_MessageBoxA@16");
 extern "C" void k95sym_MessageBoxExA(void) __asm__("_k95_MessageBoxExA@20");
 extern "C" void k95sym_MessageBoxIndirectA(void) __asm__("_k95_MessageBoxIndirectA@4");
@@ -262,6 +265,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("CreateDialogParamA", k95sym_CreateDialogParamA),
 	DECL_API("CreateWindowExA", k95sym_CreateWindowExA),
 	DECL_API("DefWindowProcA", k95sym_DefWindowProcA),
+	DECL_API("DestroyCursor", k95sym_DestroyCursor),
 	DECL_API("DialogBoxIndirectParamA", k95sym_DialogBoxIndirectParamA),
 	DECL_API("DialogBoxParamA", k95sym_DialogBoxParamA),
 	DECL_API("DrawCaption", k95sym_DrawCaption),
@@ -311,6 +315,8 @@ static const apilib_named_api k95_user32_named_apis[] =
 	DECL_API("IMPSetIMEA", USER32_IMPSetIMEA_stub),
 	DECL_API("IMPSetIMEW", USER32_IMPSetIMEW_stub),
 	DECL_API("InSendMessageEx", k95sym_InSendMessageEx),
+	DECL_API("LoadCursorA", k95sym_LoadCursorA),
+	DECL_API("LoadImageA", k95sym_LoadImageA),
 	DECL_API("MessageBoxA", k95sym_MessageBoxA),
 	DECL_API("MessageBoxExA", k95sym_MessageBoxExA),
 	DECL_API("MessageBoxIndirectA", k95sym_MessageBoxIndirectA),
@@ -343,7 +349,7 @@ static const apilib_named_api k95_user32_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_user32_kinds[] = "fffffooooooofoofoffofooooooffffffffffffoffooooffffffffffffoooffffffffffoffofoffffffffff";
+static const char k95_user32_kinds[] = "fffffoooooooofoofoffofooooooffffffffffffoffooooffffffffffffoooooffffffffffoffofoffffffffff";
 
 extern "C" void k95sym_CloseEnhMetaFile(void) __asm__("_k95_CloseEnhMetaFile@4");
 extern "C" void k95sym_CloseMetaFile(void) __asm__("_k95_CloseMetaFile@4");
@@ -1496,19 +1502,16 @@ extern "C" DWORD WINAPI SETUPAPI_SetupDiSetSelectedDriverA(DWORD a0, DWORD a1, D
 extern "C" DWORD WINAPI SETUPAPI_SetupDiSetSelectedDriverW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupDiUnremoveDevice(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupDuplicateDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
-extern "C" DWORD WINAPI SETUPAPI_SetupFindFirstLineW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupFindNextMatchLineW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetFileCompressionInfoW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) ERROR_CALL_NOT_IMPLEMENTED; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetInfFileListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetInfInformationW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetLineByIndexW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetLineCountW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
-extern "C" DWORD WINAPI SETUPAPI_SetupGetLineTextW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetMultiSzFieldW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceFileLocationW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceFileSizeW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetSourceInfoW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
-extern "C" DWORD WINAPI SETUPAPI_SetupGetStringFieldW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupGetTargetPathW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupInitializeFileLogW(DWORD a0, DWORD a1) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupInstallFileExW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
@@ -1520,7 +1523,6 @@ extern "C" DWORD WINAPI SETUPAPI_SetupInstallServicesFromInfSectionW(DWORD a0, D
 extern "C" DWORD WINAPI SETUPAPI_SetupIterateCabinetW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupLogFileW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupOpenAppendInfFileW(DWORD a0, DWORD a1, DWORD a2) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
-extern "C" DWORD WINAPI SETUPAPI_SetupOpenInfFileW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) (DWORD) -1; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupPromptForDiskW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6, DWORD a7, DWORD a8, DWORD a9) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 1; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupQueryDrivesInDiskSpaceListW(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
 extern "C" DWORD WINAPI SETUPAPI_SetupQueryFileLogW(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4, DWORD a5, DWORD a6) { SetLastError(ERROR_CALL_NOT_IMPLEMENTED); return (DWORD) 0; } /* as aux95 */
@@ -1701,19 +1703,16 @@ static const apilib_named_api k95_setupapi_named_apis[] =
 	DECL_API("SetupDiSetSelectedDriverW", SETUPAPI_SetupDiSetSelectedDriverW),
 	DECL_API("SetupDiUnremoveDevice", SETUPAPI_SetupDiUnremoveDevice),
 	DECL_API("SetupDuplicateDiskSpaceListW", SETUPAPI_SetupDuplicateDiskSpaceListW),
-	DECL_API("SetupFindFirstLineW", SETUPAPI_SetupFindFirstLineW),
 	DECL_API("SetupFindNextMatchLineW", SETUPAPI_SetupFindNextMatchLineW),
 	DECL_API("SetupGetFileCompressionInfoW", SETUPAPI_SetupGetFileCompressionInfoW),
 	DECL_API("SetupGetInfFileListW", SETUPAPI_SetupGetInfFileListW),
 	DECL_API("SetupGetInfInformationW", SETUPAPI_SetupGetInfInformationW),
 	DECL_API("SetupGetLineByIndexW", SETUPAPI_SetupGetLineByIndexW),
 	DECL_API("SetupGetLineCountW", SETUPAPI_SetupGetLineCountW),
-	DECL_API("SetupGetLineTextW", SETUPAPI_SetupGetLineTextW),
 	DECL_API("SetupGetMultiSzFieldW", SETUPAPI_SetupGetMultiSzFieldW),
 	DECL_API("SetupGetSourceFileLocationW", SETUPAPI_SetupGetSourceFileLocationW),
 	DECL_API("SetupGetSourceFileSizeW", SETUPAPI_SetupGetSourceFileSizeW),
 	DECL_API("SetupGetSourceInfoW", SETUPAPI_SetupGetSourceInfoW),
-	DECL_API("SetupGetStringFieldW", SETUPAPI_SetupGetStringFieldW),
 	DECL_API("SetupGetTargetPathW", SETUPAPI_SetupGetTargetPathW),
 	DECL_API("SetupInitializeFileLogW", SETUPAPI_SetupInitializeFileLogW),
 	DECL_API("SetupInstallFileExW", SETUPAPI_SetupInstallFileExW),
@@ -1725,7 +1724,6 @@ static const apilib_named_api k95_setupapi_named_apis[] =
 	DECL_API("SetupIterateCabinetW", SETUPAPI_SetupIterateCabinetW),
 	DECL_API("SetupLogFileW", SETUPAPI_SetupLogFileW),
 	DECL_API("SetupOpenAppendInfFileW", SETUPAPI_SetupOpenAppendInfFileW),
-	DECL_API("SetupOpenInfFileW", SETUPAPI_SetupOpenInfFileW),
 	DECL_API("SetupPromptForDiskW", SETUPAPI_SetupPromptForDiskW),
 	DECL_API("SetupQueryDrivesInDiskSpaceListW", SETUPAPI_SetupQueryDrivesInDiskSpaceListW),
 	DECL_API("SetupQueryFileLogW", SETUPAPI_SetupQueryFileLogW),
@@ -1777,7 +1775,7 @@ static const apilib_named_api k95_setupapi_named_apis[] =
 };
 /* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
-static const char k95_setupapi_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+static const char k95_setupapi_kinds[] = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 extern "C" DWORD WINAPI CFGMGR32_CM_Add_Empty_Log_Conf(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 0x34; } /* as aux95 */
 extern "C" void k95sym_CM_Add_Empty_Log_Conf_Ex(void) __asm__("_k95_CM_Add_Empty_Log_Conf_Ex@20");
@@ -2212,9 +2210,9 @@ extern "C" const char* const k95_api_kinds[] =
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[1017];
-apilib_named_api k95_kept_apis[1017];
-extern "C" const int k95_kept_apis_size = 1017;
+extern "C" apilib_named_api k95_kept_apis[1016];
+apilib_named_api k95_kept_apis[1016];
+extern "C" const int k95_kept_apis_size = 1016;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -2290,6 +2288,7 @@ extern "C" const int k95_kept_apis_size = 1017;
  *   USER32.CreateDialogParamA: k95/*.c
  *   USER32.CreateWindowExA: k95/*.c
  *   USER32.DefWindowProcA: k95/*.c
+ *   USER32.DestroyCursor: k95/*.c
  *   USER32.DialogBoxIndirectParamA: k95/*.c
  *   USER32.DialogBoxParamA: k95/*.c
  *   USER32.DrawCaption: k95/*.c
@@ -2331,6 +2330,8 @@ extern "C" const int k95_kept_apis_size = 1017;
  *   USER32.GetWindowModuleFileNameW: k95/*.c
  *   USER32.HasSystemSleepStarted: k95/*.c
  *   USER32.InSendMessageEx: k95imp.c
+ *   USER32.LoadCursorA: k95/*.c
+ *   USER32.LoadImageA: k95/*.c
  *   USER32.MessageBoxA: k95/*.c
  *   USER32.MessageBoxExA: k95/*.c
  *   USER32.MessageBoxIndirectA: k95/*.c

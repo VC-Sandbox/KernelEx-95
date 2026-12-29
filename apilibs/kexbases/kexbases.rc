@@ -106,3 +106,16 @@ END
 /////////////////////////////////////////////////////////////////////////////
 #endif    // not APSTUDIO_INVOKED
 
+// the cursors Windows 95's USER32 lacks (tools/mkcursors.py, k95/k95_syscur.c)
+32649 CURSOR "k95/cursors/32649.cur"
+32652 CURSOR "k95/cursors/32652.cur"
+32653 CURSOR "k95/cursors/32653.cur"
+32654 CURSOR "k95/cursors/32654.cur"
+32655 CURSOR "k95/cursors/32655.cur"
+32656 CURSOR "k95/cursors/32656.cur"
+32657 CURSOR "k95/cursors/32657.cur"
+32658 CURSOR "k95/cursors/32658.cur"
+32659 CURSOR "k95/cursors/32659.cur"
+32660 CURSOR "k95/cursors/32660.cur"
+32661 CURSOR "k95/cursors/32661.cur"
+32662 CURSOR "k95/cursors/32662.cur"
