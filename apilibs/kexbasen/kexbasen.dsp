@@ -145,6 +145,10 @@ SOURCE=.\user32\uniuser32.c
 # End Source File
 # Begin Source File
 
+SOURCE=.\user32\LoadImageW.c
+# End Source File
+# Begin Source File
+
 SOURCE=.\user32\EnumDisplaySettingsW.c
 # End Source File
 # End Group
