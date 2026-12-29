@@ -2795,3 +2795,21 @@ itself. MSMAPI32 compares the count a release returns with the references held i
 like "1 left", it closed the registry key of a section still in use, the next read failed with ERROR_BADKEY, and Outlook
 went on without a profile. KernelEx programs now get the exact value on 95 too (`apilibs/kexbases/k95/k95_interlocked.c`,
 `verify/k98ilk.c`: every answer as on 98 SE). Native 95 programs keep Windows 95's functions.
+
+### Office 2003 (after pre-release 5)
+
+Compared with Windows 98 SE and KernelEx 4.5.2 (IE 6 SP1 installed there: without it the setup rejects its own CD after the
+product key; Windows 95 had Microsoft's updates with IE 5.5 SP2). `SETUP.EXE` starts on neither system (error C06D007F, an
+ADVAPI32 function both lack); `PRO11.MSI` installs. The programs need Windows 2000 mode for the folder `Microsoft Office`: in
+the default mode Word does not start on 98 and shows garbled edit boxes on 95.
+
+Same on both: Word writes, saves and reopens; Excel calculates and saves; Access creates a database; Publisher opens;
+PowerPoint edits, but parts of the slide stay grey and saving fails; Outlook does not start ("file not found"); InfoPath
+closes itself. CTFMON.EXE ends with a stack fault at almost every start on 98 and did so at times on 95.
+Different: with MDAC 2.6 or later (which no longer brings the Jet ODBC drivers) the setup reports five ODBC data sources it
+cannot create (error 1919, Ignore); 98 SE's MDAC 2.1 still has the drivers.
+
+Fixed for it: a registry key name with one backslash at the end. Windows 98 ignores the backslash, Windows 95 finds such a
+key only while it has subkeys. Office's speech module (SPTIP.DLL) could not read "...\CTF\Sapilayr\", took itself for not
+set up and dropped the list of input methods while MSCTF was using it: Excel crashed at its start and PowerPoint hung.
+KernelEx programs now get 98's answers (`apilibs/kexbases/k95/k95_regname.c`, `verify/k98rkey.c`).
