@@ -59,7 +59,7 @@ static void devmode_out(const DEVMODEA* a, LPDEVMODEW w)
 		size = w->dmSize;
 	t.dmSize = (WORD)min(size, have - BLOCK2_A + BLOCK2_W);
 	t.dmDriverExtra = 0;
-	memcpy(w, &t, size);
+	memcpy(w, &t, t.dmSize);	/* not the part the system did not fill: a caller that left dmSize unset may have no room */
 }
 
 static BOOL enum_settings(LPCWSTR device, DWORD mode, LPDEVMODEW dm, DWORD flags, BOOL ex)

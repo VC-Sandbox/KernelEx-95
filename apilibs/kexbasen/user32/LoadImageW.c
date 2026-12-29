@@ -146,15 +146,51 @@ static HANDLE datafile_image(HINSTANCE h, LPCWSTR nameW, UINT type, int cx, int 
 	return p ? (HANDLE) CreateIconFromResourceEx(p, size, icon, 0x00030000, cx, cy, fl & LR_MONOCHROME) : NULL;
 }
 
+/* size and sum of a resource */
+static DWORD res_sum(HINSTANCE h, LPCSTR type, LPCSTR name)
+{
+	DWORD size, i, s;
+	BYTE* p = res_data(h, type, name, &size);
+	if (!p)
+		return 0;
+	for (s = size, i = 0; i < size; i++)
+		s = (s << 5 | s >> 27) ^ p[i];
+	return s;
+}
+
+/* what the group and its picture are made of. The handle alone does not tell: after FreeLibrary another file can be at
+ * the same address. */
+static DWORD image_sum(HINSTANCE h, LPCWSTR nameW, UINT type, int cx, int cy, UINT fl)
+{
+	LPSTR name;
+	DWORD size;
+	BYTE* p;
+	BOOL icon = type == IMAGE_ICON;
+	int id;
+
+	STACK_WtoA(nameW, name);
+	if (!(p = res_data(h, icon ? (LPCSTR) RT_GROUP_ICON : (LPCSTR) RT_GROUP_CURSOR, name, &size)))
+		return 0;
+	if (fl & LR_DEFAULTSIZE)
+	{
+		if (!cx) cx = GetSystemMetrics(icon ? SM_CXICON : SM_CXCURSOR);
+		if (!cy) cy = GetSystemMetrics(icon ? SM_CYICON : SM_CYCURSOR);
+	}
+	id = LookupIconIdFromDirectoryEx(p, icon, cx, cy, fl & LR_MONOCHROME);
+	return res_sum(h, icon ? (LPCSTR) RT_GROUP_ICON : (LPCSTR) RT_GROUP_CURSOR, name) * 31
+		+ (id ? res_sum(h, icon ? (LPCSTR) RT_ICON : (LPCSTR) RT_CURSOR, MAKEINTRESOURCEA(id)) : 0);
+}
+
 /* LoadIcon, LoadCursor and LR_SHARED give the same handle at every call */
-#define SHARED_MAX 32
-static struct { HINSTANCE h; WCHAR name[32]; UINT type; int cx, cy; HANDLE img; } shared[SHARED_MAX];
+#define SHARED_MAX 128
+static struct { HINSTANCE h; WCHAR name[32]; UINT type; int cx, cy; DWORD sum; HANDLE img; } shared[SHARED_MAX];
 static LONG shared_lock;
 
 static HANDLE datafile_shared(HINSTANCE h, LPCWSTR nameW, UINT type, int cx, int cy, UINT fl)
 {
 	WCHAR key[32];
 	HANDLE img = NULL;
+	DWORD sum;
 	int i, n = 0;
 
 	memset(key, 0, sizeof(key));
@@ -169,12 +205,17 @@ static HANDLE datafile_shared(HINSTANCE h, LPCWSTR nameW, UINT type, int cx, int
 		if (n == 32)
 			return datafile_image(h, nameW, type, cx, cy, fl);
 	}
+	sum = image_sum(h, nameW, type, cx, cy, fl);
 	while (InterlockedExchange(&shared_lock, 1))
 		Sleep(1);
-	for (i = 0; i < SHARED_MAX && shared[i].img && !img; i++)
+	for (i = 0; i < SHARED_MAX && shared[i].img; i++)
 		if (shared[i].h == h && shared[i].type == type && shared[i].cx == cx && shared[i].cy == cy
 				&& !memcmp(shared[i].name, key, sizeof(key)))
-			img = shared[i].img;
+		{
+			if (shared[i].sum == sum)
+				img = shared[i].img;
+			break;		/* else: another file now; its picture takes the entry (the old one may still be in use) */
+		}
 	if (!img)
 	{
 		img = datafile_image(h, nameW, type, cx, cy, fl);
@@ -182,6 +223,7 @@ static HANDLE datafile_shared(HINSTANCE h, LPCWSTR nameW, UINT type, int cx, int
 		{
 			shared[i].h = h; shared[i].type = type; shared[i].cx = cx; shared[i].cy = cy;
 			memcpy(shared[i].name, key, sizeof(key));
+			shared[i].sum = sum;
 			shared[i].img = img;
 		}
 	}
