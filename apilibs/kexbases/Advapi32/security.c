@@ -108,6 +108,43 @@ OpenProcessToken_new( HANDLE ProcessHandle, DWORD DesiredAccess,
 	return TRUE;
 }
 
+/* Threads that impersonate (by thread id). NT gives a thread a token only between ImpersonateSelf or SetThreadToken and
+ * RevertToSelf; without one OpenThreadToken fails with ERROR_NO_TOKEN and programs go on to the process token.
+ * Outlook 2003 took a token given to every thread for a real impersonation and waited forever for its own helper
+ * thread. A thread that ends without RevertToSelf leaves its id behind: harmless, the oldest entry is reused. */
+#define IMPERSONATING_MAX 64
+static LONG impersonating[IMPERSONATING_MAX];
+static LONG impersonating_next;
+
+static LONG* find_impersonating(void)
+{
+	LONG id = (LONG) GetCurrentThreadId();
+	int i;
+	for (i = 0; i < IMPERSONATING_MAX; i++)
+		if (impersonating[i] == id)
+			return &impersonating[i];
+	return NULL;
+}
+
+static void set_impersonating(BOOL on)
+{
+	LONG* p = find_impersonating();
+	int i;
+	if (!on)
+	{
+		if (p)
+			InterlockedExchange(p, 0);
+		return;
+	}
+	if (p)
+		return;
+	for (i = 0; i < IMPERSONATING_MAX; i++)
+		if (!InterlockedCompareExchange(&impersonating[i], (LONG) GetCurrentThreadId(), 0))
+			return;
+	i = impersonating_next++ & (IMPERSONATING_MAX - 1);
+	InterlockedExchange(&impersonating[i], (LONG) GetCurrentThreadId());
+}
+
 /******************************************************************************
  * OpenThreadToken [ADVAPI32.@]
  *
@@ -124,6 +161,11 @@ OpenThreadToken_new( HANDLE ThreadHandle, DWORD DesiredAccess,
 {
     FIXME("OpenThreadToken(0x%08x,0x08lx,0x%08x,%p): stub\n",
         ThreadHandle,DesiredAccess, OpenAsSelf, TokenHandle);
+	if (ThreadHandle != GetCurrentThread() || !find_impersonating())
+	{
+		SetLastError(ERROR_NO_TOKEN);
+		return FALSE;
+	}
 	*(int*)TokenHandle = 0xcafe;
 	return TRUE;
 }
@@ -348,6 +390,8 @@ GetTokenInformation_new( HANDLE token, TOKEN_INFORMATION_CLASS tokeninfoclass,
 BOOL WINAPI SetThreadToken_new(PHANDLE thread, HANDLE token)
 {
     FIXME("SetThreadToken(%p,%08x): stub\n", thread, token);
+	if (!thread || *thread == GetCurrentThread())
+		set_impersonating(token != NULL);
     return TRUE;
 }
 
@@ -1706,6 +1750,7 @@ BOOL WINAPI
 RevertToSelf_new( void )
 {
 	FIXME("RevertToSelf(), stub\n");
+	set_impersonating(FALSE);
 	return TRUE;
 }
 
@@ -1717,6 +1762,7 @@ BOOL WINAPI
 ImpersonateSelf_new(SECURITY_IMPERSONATION_LEVEL ImpersonationLevel)
 {
 	FIXME("ImpersonateSelf(%08x), stub\n", ImpersonationLevel);
+	set_impersonating(TRUE);
 	return TRUE;
 }
 
