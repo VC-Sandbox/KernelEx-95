@@ -2820,7 +2820,7 @@ Fixed after pre-release 6, on both systems (`verify/k98o11.c`: the same log on 9
   token only while the thread impersonates; the profile functions read and write Unicode INI files; the Unicode INF
   functions work.
 - InfoPath: a DLL's window class is found without an instance; pictures load from a module loaded as data. It needs
-  Internet Explorer 6.
+  Internet Explorer 6 (designed and saved a form on both systems).
 - CTFMON: CallNextHookEx never gives the same event to the same hook twice (`verify/k98hook.c`).
 "Windows configures Office" still appears at the start of a program on both systems.
 
