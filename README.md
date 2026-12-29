@@ -97,6 +97,9 @@ NSIS 2.51 source and the official zip. Its output is byte-identical to the offic
 make -f Makefile.clang installer MAKENSIS=/path/to/nsis-2.51/makensis
 ```
 
+`tools/mkiso.sh` puts that setup, a readme and the license on a CD image (`out/KernelEx-95.iso`), for machines
+that cannot reach the file in another way. It needs `genisoimage`.
+
 `COMPILE.TXT` is the original build note (Visual C++ 6.0 and the Windows 98 DDK); this tree builds with
 `Makefile.clang` instead.
 
