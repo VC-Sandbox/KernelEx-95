@@ -2579,12 +2579,12 @@ data, binary, multi-string with APPEND, expand, none, NOCLOBBER, a type number) 
 "1,2": 01 00 00 00; "1,2,3,4" and "1,2,3,4,5": 01 02 03 04), 95 as REG_BINARY with the INF's bytes (first byte of a
 number, every byte field); both SETUPXs stop at the DWORD line without data (the lines after it are missing on both).
 
-## SSE on Windows 95 (optional)
+## SSE on Windows 95
 
 Windows 95 predates SSE: it never sets CR4.OSFXSR, so every SSE instruction is an invalid opcode, and its VMM saves
 a thread's floating-point state with FNSAVE, which leaves out the XMM registers. Almost every modern program and
-runtime needs SSE2. `sse95/sse95.c` builds **SSE95.VXD**, an optional static VxD that does on Windows 95 what
-Windows 98 SE does (measured there: CR4 = 200h, OSFXSR only; an unmasked SSE exception is an invalid opcode):
+runtime needs SSE2. `sse95/sse95.c` builds **SSE95.VXD**, a static VxD that does for the programs KernelEx runs what
+Windows 98 SE does for all (measured there: CR4 = 200h, OSFXSR only; an unmasked SSE exception is an invalid opcode):
 
 - It acts only on Windows 95 (VMM 4.00), only on a CPU with CPUID, FXSR and SSE, and only while CR4.OSFXSR is
   clear; anywhere else it stays inactive (checked: Windows 98 SE, Pentium II, Pentium).
@@ -2619,15 +2619,18 @@ that thread's registers back, so the first SSE instruction after a resume can ne
 registers. The repair at the next thread switch stays as a fallback. Reasoned, not measured: a virtual machine
 cannot show it (QEMU's BIOS does not power the CPU down on an APM suspend, and clearing CR4 through QEMU's debugger
 stub under KVM does not reach the virtual CPU); `verify/ksse.c` prints the VxD's power counters (events, saves, CR4
-repairs, reloads), so a run across a suspend on real APM hardware with SSE (the ThinkPad T41 with 95 on a spare disk)
+repairs, reloads), so a run across a suspend on real APM hardware with SSE (a laptop of that time)
 decides it.
 
-SSE95.VXD stays optional and off by default, although 98 SE always enables SSE: CR4.OSFXSR is one bit for the whole
-machine, so with the VxD every program - also programs made for Windows 95 and DOS programs - can run SSE
-instructions that fault on plain Windows 95 (a program that checks CPUID itself and then uses SSE stops with an
-invalid instruction there, and works with the VxD). That is a system-wide change of Windows 95's behaviour, which KernelEx-95 makes only when the
-user chooses it. Making it per program would need the VxD to set CR4.OSFXSR at each thread switch only for threads of
-processes KernelEx runs with its extensions (KernelEx telling the VxD which processes those are); not built.
+**Only for the programs KernelEx runs (version 3).** 98 SE enables SSE for everything, but CR4.OSFXSR is one bit for the
+whole machine, and programs made for Windows 95 keep what plain Windows 95 gives them. So the VxD sets the bit only while
+a thread runs that asked for SSE, and clears it for the others at the thread switch. kexbases, which is attached to every
+program KernelEx runs before the program's own code, asks for each thread (`apilibs/kexbases/k95/k95_sse.c`, DeviceIoControl
+4). The setup always installs the VxD on Windows 95; its check box (off by default) sets the value `AllPrograms`, which
+gives SSE to every program, as versions 1 and 2 did. An upgrade keeps it for those who had chosen the VxD before.
+Measured with `verify/k95ssen.c` (does this thread have SSE?): with KernelEx every thread of the program has it, with KernelEx
+disabled none, and with AllPrograms all; also with two ksse, two such programs and one native one running at the same time for 100
+seconds (556 000 SSE and 123 000 x87 checks, 916 threads of the native program: nothing wrong).
 
 Fixed after pre-release 1: on the path for a thread switched to without a save area, the hook called a C helper
 (note_noarea) while EDX held the saved CR0, and wrote EDX back to CR0 when CR0.TS had been set. The helper may change
@@ -2638,13 +2641,13 @@ pass with the fixed VxD.
 **Programs that need it.** GCC's `-ffast-math` start-up code (crtfastmath) runs `stmxcsr` before main() when CPUID
 reports SSE and never asks the system, so a program linked with it stops with an invalid instruction on a Windows 95
 without SSE95.VXD, on any CPU with SSE. Seen 2026-12-20 with the same code bytes in VLC 1.1.1's vlc.exe and mplayer2's
-mplayer.exe (`0f ae 5c 24 0c`). Without the VxD nine runs of the program list ended in an illegal operation: VLC 1.1.1
+mplayer.exe (`0f ae 5c 24 0c`). Before version 3, without the VxD nine runs of the program list ended in an illegal operation: VLC 1.1.1
 and 2.0.5, mplayer2, MPlayerWW, Redxii's MPlayer, SMPlayer, AviDemux, QtWeb and Pale Moon 3.6.32; the two dumps above
 were read, the other seven only seen. With the VxD all nine give the same result as in pre-release 1. A program that
 tests the system itself (an SSE instruction under SetUnhandledExceptionFilter) is answered correctly without the VxD.
 
-Install: copy SSE95.VXD to `C:\WINDOWS\KERNELEX` and import `sse95/sse95.reg` (StaticVxD key), then restart;
-deleting the key turns it off.
+The setup installs it. By hand: copy SSE95.VXD to `C:\WINDOWS\KERNELEX`, import `sse95/sse95.reg` (StaticVxD key) and
+restart; deleting the key turns it off.
 
 ## Installing on Windows 95
 
@@ -2656,7 +2659,8 @@ leaves nothing behind). On Windows 95 it adds:
 - the 95-only DLLs from `aux95/` (SHFOLDER, SENSAPI, POWRPROF, HID, OLEACC, CFGMGR32, SETUPAPI, IPHLPAPI,
   CABINET, USP10, STI) in the KernelEx folder, each listed under `HKLM\Software\KernelEx\KnownDLLs95` - KernelEx loads them
   only for programs it runs, nothing is put into SYSTEM;
-- SSE95.VXD, and on the Default configuration page a check box for it (off by default; the setup remembers it);
+- SSE95.VXD (SSE for the programs KernelEx runs), and on the Default configuration page a check box that gives SSE to
+  every program (off by default; the setup remembers it);
 - a page "Microsoft updates for Windows 95" after the Default configuration page: a checklist of Microsoft's free
   updates for Windows 95, each marked [X] installed (with the version found) or [  ] missing, in install order with
   Microsoft's names (DCOM95 1.3, Windows Sockets 2,
@@ -2803,9 +2807,23 @@ product key; Windows 95 had Microsoft's updates with IE 5.5 SP2). `SETUP.EXE` st
 ADVAPI32 function both lack); `PRO11.MSI` installs. The programs need Windows 2000 mode for the folder `Microsoft Office`: in
 the default mode Word does not start on 98 and shows garbled edit boxes on 95.
 
-Same on both: Word writes, saves and reopens; Excel opens and calculates (saving checked on 95 only); Access creates a database; Publisher opens;
-PowerPoint edits, but parts of the slide stay grey and saving fails; Outlook does not start ("file not found"); InfoPath
-closes itself. CTFMON.EXE ends with a stack fault at almost every start on 98 and did so at times on 95.
+Same on both, with pre-release 6: Word writes, saves and reopens; Excel opens and calculates (saving checked on 95 only); Access
+creates a database; Publisher opens. PowerPoint's slide stayed grey and saving failed, Outlook did not start ("file not
+found"), InfoPath closed itself and CTFMON.EXE ended with a stack fault at almost every start on 98 and at times on 95.
+
+Fixed after pre-release 6, on both systems (`verify/k98o11.c`: the same log on 95 and 98):
+- PowerPoint: StgCreateStorageEx and StgOpenStorageEx are new; CreateEnhMetaFileW takes a missing description;
+  GetRandomRgn gives only the system region in screen coordinates; EnumDisplaySettingsW no longer writes a private part of
+  a size the caller never set (24 KB over PowerPoint's stack in its slide show). Office's own UNICOWS.DLL 1.0 has the second
+  and fourth fault, too.
+- Outlook: CoAllowSetForegroundWindow, the event tracing functions and NetUserChangePassword are new; OpenThreadToken gives a
+  token only while the thread impersonates; the profile functions read and write Unicode INI files; the Unicode INF
+  functions work.
+- InfoPath: a DLL's window class is found without an instance; pictures load from a module loaded as data. It needs
+  Internet Explorer 6.
+- CTFMON: CallNextHookEx never gives the same event to the same hook twice (`verify/k98hook.c`).
+"Windows configures Office" still appears at the start of a program on both systems.
+
 Different: with MDAC 2.6 or later (which no longer brings the Jet ODBC drivers) the setup reports five ODBC data sources it
 cannot create (error 1919, Ignore); 98 SE's MDAC 2.1 still has the drivers.
 

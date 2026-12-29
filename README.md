@@ -34,10 +34,10 @@ the programs it runs. All of that was written against Windows 98's internals. Th
   Nothing is copied into SYSTEM.
 - **converts Windows 98 SE's 20 single-byte code pages with 98's tables** (the euro sign in 1252, 775/855/857, which
   95 never has, best fit as on 98) for the programs it runs - its own tables from public Unicode/ICU data.
-- **optionally enables SSE** (SSE95.VXD, a setup check box, off by default). Windows 95 predates SSE and never saves the SSE
-  registers. This driver turns SSE on and saves the registers on every thread switch and across an APM suspend, as
-  Windows 98 SE does. SSE is one switch for the whole machine, so it also reaches programs made for Windows 95;
-  that is why it is the user's choice. On a CPU with SSE some programs need it: they look only at the CPU, not at
+- **enables SSE for the programs it runs** (SSE95.VXD). Windows 95 predates SSE and never saves the SSE registers. This
+  driver turns SSE on while a program with KernelEx runs and saves the registers on every thread switch and across an
+  APM suspend, as Windows 98 SE does. Other programs find SSE switched off, as on plain Windows 95; a setup check box (off
+  by default) gives it to them too. On a CPU with SSE some programs need it: they look only at the CPU, not at
   Windows, and stop with an invalid instruction on a Windows 95 without it (in the list below VLC 1.1.1 and 2.0.5,
   the MPlayer builds, SMPlayer, AviDemux, QtWeb and Pale Moon; also DirectX 9's DirectSound).
 - **optionally draws Windows 98's gradient title bars** for the programs it runs (off by default: opt in with the DWORD
