@@ -2207,21 +2207,13 @@ The final program list (KernelEx-95 at gaps-integ 3a3eaa4, plain Windows 95 OSR2
   neither, so it shows a runtime error on 98 SE as well (on 95 its unpacking had not finished when the test looked).
 - test artifacts: VLC 2.0.5 shows its first-run privacy dialog on 95 because the 98 test image already held a VLC
   profile; the Acrobat Reader "unexpected error" box comes from the test starting the NT installer redistributable.
-- Windows 95 itself: TopOCR 2.4 (Armadillo-protected) shows "Error while unpacking program, code 2" on plain
-  Windows 95 with no KernelEx installed at all, exactly as with KernelEx-95; on 98 SE it starts. The protector's
-  child process ends (exit code FFFFFFFF) before the parent can attach to it; the protector's code is encrypted, so
-  which 95 behaviour it trips on is not known. Not something KernelEx-95 causes. What is known (inventory TOPOCR, API log
-  and a single-step trace of the child on 95): the parent starts TOPOCR.EXE again suspended with inherited handles,
-  writes `EB FE` at its entry point, resumes it, sleeps 100 ms and suspends it - by then the child has ended; it
-  ended inside a KERNEL32 heap routine (the heap's "HI" signature check, then its lock) before reaching its entry
-  point, also with KernelEx disabled for it; replaying the same calls from another EXE keeps the child alive. So
-  the child's own code before its entry point (TLS callbacks or DLL initialisation of TOPOCR.EXE itself) meets a 95
-  difference. No documented 95/98 difference explains it yet, so nothing is changed. Experiment needed (VM): (1) the
-  same single-step trace on 98 SE up to the child's entry point, compared instruction by instruction with 95's -
-  first point where they part; (2) TOPOCR.EXE's PE: TLS directory and callbacks, and whether 95 calls them for a
-  process started suspended (a small probe EXE with a TLS callback that logs, started the same way); (3) the
-  heap the routine checks (process heap, a heap the parent passed, or the shared heap) - its handle and header
-  bytes at the failing instruction on 95, and the same address on 98.
+- fixed after pre-release 5: TopOCR 2.4 (Armadillo-protected) showed "Error while unpacking program, code 2". Its parent
+  process debugs the child, and Windows 95 puts stubs before the KERNEL32 functions GetProcAddress gives to a debugged
+  process. The stub's return address lies in KERNEL32, so KernelEx took the caller for a system module and left
+  GetProcAddress to Windows 95: every function KernelEx adds was missing in a program under a debugger. Armadillo copied
+  the first bytes of IsDebuggerPresent without checking the NULL. KernelEx now reads the real caller from the stub's record
+  (`core/internals.cpp`, debug_stub_caller95, Windows 95 only); `verify/k98dbgp.c` answers as on 98 SE, and TopOCR shows
+  its key window as there. (It fails the same way on a Windows 95 without KernelEx, which has no IsDebuggerPresent.)
 
 Fixes these needed in core: API tables for a DLL Windows 95 relocates per process (IMM32) keep offsets, not one
 process's addresses (`core/apilib.cpp`); KnownDLLs95, where a DLL of that name in the program's own folder or the

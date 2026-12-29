@@ -170,12 +170,28 @@ static DWORD decode_calljmp(DWORD* addr)
 	else return 0;
 }
 
+/* win95 port: while a program is debugged, Windows 95 puts a stub before each KERNEL32 function GetProcAddress gives it.
+ * The stub swaps the return address on the stack for one in KERNEL32 (push ebx / mov ebx,fs:[20h] / mov ebx,[ebx] /
+ * xchg fs:[20h],ebx) and keeps the caller's registers in a CONTEXT at fs:[20h]+10h. With the address in KERNEL32 the
+ * caller looked like a system module, and GetProcAddress answered without KernelEx: TopOCR's protection (Armadillo, its
+ * own debugger) got no IsDebuggerPresent. Returns the caller's own address. */
+static DWORD debug_stub_caller95(DWORD addr)
+{
+	static const BYTE stub[] = { 0x53, 0x64, 0x8b, 0x1d, 0x20, 0, 0, 0, 0x8b, 0x1b, 0x64, 0x87, 0x1d, 0x20, 0, 0, 0 };
+	DWORD rec;
+	if (!is_win95 || addr < 0xbff70000 || addr >= 0xbffff000 || memcmp((void*) addr, stub, sizeof(stub)))
+		return addr;
+	__asm__ volatile ("movl %%fs:0x20, %0" : "=r" (rec));
+	return rec ? ((CONTEXT*) (rec + 0x10))->Eip : addr;
+}
+
 MODREF* MRfromCallerAddr(DWORD addr)
 {
 	MODREF* mr;
 	PDB98* ppdbCur = *pppdbCur;
 	IMTE** pmteModTable = *ppmteModTable;
 
+	addr = debug_stub_caller95(addr);
 	mr = pdb_exe_modref(ppdbCur);
 	if (mr)
 	{
