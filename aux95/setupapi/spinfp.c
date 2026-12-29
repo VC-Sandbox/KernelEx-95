@@ -458,7 +458,7 @@ const char* inf_value(inf_file* f, const char* section, const char* key)
 
 /* read and parse one file; NULL with CreateFile's error when it cannot be opened, ERROR_FILE_INVALID for an empty
    file (Windows 98 SE, measured) */
-inf_file* inf_read(const char* path)
+static inf_file* inf_read_ex(const char* path, BOOL utf16)
 {
 	HANDLE h;
 	DWORD size, got;
@@ -486,6 +486,24 @@ inf_file* inf_read(const char* path)
 	}
 	CloseHandle(h);
 	text[got] = 0;
+	if (utf16 && got >= 2 && (BYTE) text[0] == 0xFF && (BYTE) text[1] == 0xFE)
+	{
+		/* a file in UTF-16, for SetupOpenInfFileW */
+		int n = WideCharToMultiByte(CP_ACP, 0, (WCHAR*) (text + 2), (got - 2) / 2, NULL, 0, NULL, NULL);
+		char* a = (char*) xalloc(n + 2);
+		if (!a)
+		{
+			xfree(text);
+			xfree(f);
+			SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+			return NULL;
+		}
+		WideCharToMultiByte(CP_ACP, 0, (WCHAR*) (text + 2), (got - 2) / 2, a, n, NULL, NULL);
+		xfree(text);
+		text = a;
+		got = n;
+		text[got] = 0;
+	}
 	{
 		/* Ctrl+Z ends the text (Windows 98 SE reads a file of only that as empty, measured) */
 		char* z = (char*) memchr(text, 0x1A, got);
@@ -502,6 +520,11 @@ inf_file* inf_read(const char* path)
 	parse_inf(f, text);
 	xfree(text);
 	return f;
+}
+
+inf_file* inf_read(const char* path)
+{
+	return inf_read_ex(path, FALSE);
 }
 
 /* as inf_read, and a syntax error fails (its line in *errline) */
@@ -542,6 +565,11 @@ static void inf_search(PCSTR FileName, char* path)
 
 X95 HINF WINAPI x95_SetupOpenInfFileA(PCSTR FileName, PCSTR InfClass, DWORD InfStyle, PUINT ErrorLine)
 {
+	return inf_open(FileName, InfClass, InfStyle, ErrorLine, FALSE);
+}
+
+HINF inf_open(PCSTR FileName, PCSTR InfClass, DWORD InfStyle, PUINT ErrorLine, BOOL utf16)
+{
 	char path[MAX_PATH];
 	inf_file* f;
 	UINT el;
@@ -554,7 +582,7 @@ X95 HINF WINAPI x95_SetupOpenInfFileA(PCSTR FileName, PCSTR InfClass, DWORD InfS
 		return INVALID_HANDLE_VALUE;
 	}
 	inf_search(FileName, path);
-	if (!(f = inf_read(path)))
+	if (!(f = inf_read_ex(path, utf16)))
 	{
 		if (ErrorLine)
 			*ErrorLine = 0;

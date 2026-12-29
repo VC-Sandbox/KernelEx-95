@@ -67,6 +67,7 @@ inf_file* inf_load_ex(const char* path, UINT* errline);
 /* the same, but a file with a syntax error is returned too (synerr/synline set): Windows 98 SE checks the style
    before the syntax, and lists such files by their style */
 inf_file* inf_read(const char* path);
+HINF inf_open(PCSTR FileName, PCSTR InfClass, DWORD InfStyle, PUINT ErrorLine, BOOL utf16);
 void inf_free(inf_file* f);
 /* fill the directory IDs of SetupSetDirectoryId into the lines that name them */
 void inf_dirids(inf_file* f);

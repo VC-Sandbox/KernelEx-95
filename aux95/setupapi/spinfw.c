@@ -16,7 +16,6 @@ extern BOOL WINAPI x95_SetupGetStringFieldA(PINFCONTEXT, DWORD, PSTR, DWORD, PDW
 
 static FARPROC own(const char* name)
 {
-	if (!strcmp(name, "SetupOpenInfFileA")) return (FARPROC) x95_SetupOpenInfFileA;
 	if (!strcmp(name, "SetupFindFirstLineA")) return (FARPROC) x95_SetupFindFirstLineA;
 	if (!strcmp(name, "SetupGetLineTextA")) return (FARPROC) x95_SetupGetLineTextA;
 	if (!strcmp(name, "SetupGetStringFieldA")) return (FARPROC) x95_SetupGetStringFieldA;
@@ -28,7 +27,21 @@ static FARPROC own(const char* name)
 
 X95 HINF WINAPI x95_SetupOpenInfFileW(PCWSTR name, PCWSTR cls, DWORD style, PUINT line)
 {
-	return SetupOpenInfFileW_new(name, cls, style, line);
+	/* 98's own function fails here; NT reads an INF in UTF-16 */
+	char *an = a_dup(name), *ac = a_dup(cls);
+	HINF h;
+	DWORD e;
+	if (!an)
+	{
+		SetLastError(ERROR_INVALID_PARAMETER);
+		return INVALID_HANDLE_VALUE;
+	}
+	h = inf_open(an, ac, style, line, TRUE);
+	e = GetLastError();
+	a_free(an);
+	a_free(ac);
+	SetLastError(e);
+	return h;
 }
 
 X95 BOOL WINAPI x95_SetupFindFirstLineW(HINF inf, PCWSTR sec, PCWSTR key, PINFCONTEXT ctx)
