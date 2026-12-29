@@ -367,6 +367,10 @@ SOURCE=.\ole32\_ole32_apilist.h
 
 SOURCE=.\ole32\CoWaitForMultipleHandles.c
 # End Source File
+# Begin Source File
+
+SOURCE=.\ole32\StgStorageEx.c
+# End Source File
 # End Group
 # Begin Group "cryptui"
 
