@@ -139,6 +139,10 @@ SOURCE=.\user32\_user32_apilist.h
 
 SOURCE=.\user32\uniuser32.c
 # End Source File
+# Begin Source File
+
+SOURCE=.\user32\EnumDisplaySettingsW.c
+# End Source File
 # End Group
 # Begin Group "gdi32"
 
