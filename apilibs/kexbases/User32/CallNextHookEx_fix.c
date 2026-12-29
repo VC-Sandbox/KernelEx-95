@@ -28,8 +28,9 @@
  * almost every start of an Office program.
  *
  * So the calls of a thread that have not returned yet are remembered. When the same handle comes with the same event
- * once more, the caller is not that hook but the one reached last, and the call goes on after that one. Every other call
- * goes to the system unchanged.
+ * once more, and the hook that call reached has the same procedure as the handle's, the caller is not the handle's hook
+ * but that one, and the call goes on after it. Every other call goes to the system unchanged: another procedure that
+ * passes its own handle, also when it sees an equal event inside the first one, is right.
  */
 
 #include <windows.h>
@@ -43,6 +44,10 @@ typedef struct
 	WORD magic;
 	WORD next;		/* offset of the next hook, 0 at the end */
 	short type;		/* WH_... */
+	WORD module;
+	WORD queue;		/* 0: a hook for all programs. After the last hook of a thread come the hooks for all programs */
+	WORD unknown[5];
+	DWORD proc;		/* the 16-bit entry made for the procedure: one for each procedure and type */
 } hook_rec;
 
 static const hook_rec* hook_of(HHOOK h)
@@ -134,14 +139,12 @@ LRESULT WINAPI CallNextHookEx_fix(HHOOK hook, int code, WPARAM wp, LPARAM lp)
 	for (; c > &me && !IsBadReadPtr(c, sizeof(*c)) && c->magic == CALL_MAGIC; c = c->outer)
 		if (c->given == hook && c->code == code && c->wp == wp && !memcmp(c->key, me.key, sizeof(me.key)))
 		{
-			/* the same event again: go on after the hook that call reached */
+			/* the same event again: which hook did that call reach? */
 			const hook_rec* f = hook_of(c->from);
-			if (!f || !f->next)
-				return 0;
-			me.from = (HHOOK) MAKELONG(f->next, HOOK_MAGIC);
-			f = hook_of(me.from);
-			if (!f || !f->next)
-				return 0;
+			HHOOK reached = f && f->next ? (HHOOK) MAKELONG(f->next, HOOK_MAGIC) : NULL;
+			f = reached ? hook_of(reached) : NULL;
+			if (f && f->proc == r->proc)
+				me.from = reached;
 			break;
 		}
 	open_calls[slot].top = &me;

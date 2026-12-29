@@ -35,6 +35,17 @@ static LRESULT CALLBACK bottom_proc(int code, WPARAM wp, LPARAM lp)
 	return CallNextHookEx(bottom, code, wp, lp);
 }
 
+/* two procedures that each pass their own handle, and the same message sent again from inside the lower one: right as
+ * they are, every hook must get both */
+static HHOOK upper, lower;
+static int n_upper, n_lower;
+static LRESULT CALLBACK upper_proc(int code, WPARAM wp, LPARAM lp) { if (code >= 0) n_upper++; return CallNextHookEx(upper, code, wp, lp); }
+static LRESULT CALLBACK lower_proc(int code, WPARAM wp, LPARAM lp)
+{
+	if (code >= 0 && ++n_lower == 1) SendMessageA(main_wnd, WM_USER + 7, 3, 4);
+	return CallNextHookEx(lower, code, wp, lp);
+}
+
 static LRESULT CALLBACK wnd(HWND h, UINT m, WPARAM w, LPARAM l) { return m == WM_USER + 7 ? 77 : DefWindowProcA(h, m, w, l); }
 
 static void run(const char* what, int type)
@@ -81,6 +92,11 @@ int main(void)
 	run("CALLWNDPROC", WH_CALLWNDPROC);
 	nest = 1; run("CALLWNDPROC with a message sent inside", WH_CALLWNDPROC);
 	run("GETMESSAGE", WH_GETMESSAGE);
+	lower = SetWindowsHookExA(WH_CALLWNDPROC, lower_proc, NULL, GetCurrentThreadId());
+	upper = SetWindowsHookExA(WH_CALLWNDPROC, upper_proc, NULL, GetCurrentThreadId());
+	SendMessageA(main_wnd, WM_USER + 7, 3, 4);
+	fprintf(f, "same message inside itself: upper hook %d, lower hook %d\n", n_upper, n_lower);
+	UnhookWindowsHookEx(upper); UnhookWindowsHookEx(lower);
 	fclose(f);
 	return 0;
 }
