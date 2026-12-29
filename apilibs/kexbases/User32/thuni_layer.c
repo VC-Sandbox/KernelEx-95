@@ -26,6 +26,7 @@
 #include "thuni_layer.h"
 #include "thuni_macro.h"
 #include "../k95/k95.h"
+#include <tlhelp32.h>
 
 extern "C" HWND k95_create_message_window(DWORD, LPCSTR, LPCSTR, DWORD, int, int, int, int, HMENU, HINSTANCE, LPVOID);
 /* win95 port: the style of message-only windows as Windows 98 shows it (k95/k95_user32.c) */
@@ -502,6 +503,38 @@ static void UniCreateEnd(HWINEVENTHOOK h)
 }
 
 
+/* A class a DLL registered, created without an instance: NT finds it all the same, Windows 95 and 98 look only at the
+ * program's own classes and the system's and fail. InfoPath 2003 creates its first window this way. The answer is the
+ * module that registered the class, or NULL when Windows finds the class itself or no module has it. */
+static HINSTANCE class_module(LPCSTR cls)
+{
+	WNDCLASSA wc;
+	MODULEENTRY32 me;
+	HANDLE snap;
+	HINSTANCE inst = NULL;
+	DWORD err = GetLastError();
+
+	if (!cls || GetClassInfoA(NULL, cls, &wc) || GetClassInfoA(GetModuleHandleA(NULL), cls, &wc))
+	{
+		SetLastError(err);
+		return NULL;
+	}
+	snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 0);
+	if (snap != INVALID_HANDLE_VALUE)
+	{
+		me.dwSize = sizeof(me);
+		if (Module32First(snap, &me))
+			do
+			{
+				if (GetClassInfoA((HINSTANCE) me.hModule, cls, &wc))
+					inst = (HINSTANCE) me.hModule;
+			} while (!inst && Module32Next(snap, &me));
+		CloseHandle(snap);
+	}
+	SetLastError(err);
+	return inst;
+}
+
 /* MAKE_EXPORT CreateWindowExW_NEW=CreateWindowExW */
 HWND WINAPI CreateWindowExW_NEW(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR lpWindowName, DWORD dwStyle, int x, int y, int nWidth, int nHeight, HWND hWndParent, HMENU hMenu, HINSTANCE hInstance, LPVOID lpParam)
 {
@@ -512,6 +545,8 @@ HWND WINAPI CreateWindowExW_NEW(DWORD dwExStyle, LPCWSTR lpClassName, LPCWSTR lp
 	
 	STACK_WtoA(lpClassName, lpClassNameA);
 	STACK_WtoA(lpWindowName, lpWindowNameA);	
+	if (!hInstance)
+		hInstance = class_module(lpClassNameA);
 	uniEvent = UniCreateBegin();
 	/* Windows 95: message-only windows (parent HWND_MESSAGE) as 98 has them, see k95/k95_user32.c */
 	if (hWndParent == (HWND) -3 && k95_is_win95())
