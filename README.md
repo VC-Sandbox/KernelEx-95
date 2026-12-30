@@ -71,6 +71,8 @@ DirectX 9, fonts - or refuse Windows 95 on purpose; WIN95.md names the cause of 
   OSR 1 are not supported.
 - Microsoft Layer for Unicode (unicows.dll) in SYSTEM, as for KernelEx 4.5.2. If it is missing, put `unicows.exe` or `unicows.dll`
   next to the setup program, or let setup download it from the Internet Archive.
+- On Windows 95, Microsoft's free updates for what Windows 98 SE can do. `K95UPD.EXE` downloads and installs them (see
+  WIN95.md).
 - Any x86 CPU Windows 9x runs on, 486 included: built for the 486 and checked for any instruction a 486 lacks;
   tested on Windows 95 and 98 with an emulated 486 and Pentium.
 

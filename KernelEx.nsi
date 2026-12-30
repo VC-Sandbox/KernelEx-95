@@ -243,7 +243,7 @@ Function K95CheckUpdates
   ;1. DCOM: COM/OLE for 32-bit programs (needed by everything below)
   !insertmacro K95_NEEDFILE "$SYSDIR\ole32.dll" 4 71 3328 "DCOM95 1.3 (dcom95.exe) - OLE32.DLL 4.71.3328"
   ;2. Windows Sockets 2 (OSR2 lacks WS2_32.DLL)
-  !insertmacro K95_NEEDFILE "$SYSDIR\ws2_32.dll" 4 10 1656 "Windows Sockets 2 update for Windows 95 (W95ws2setup.exe) - WS2_32.DLL"
+  !insertmacro K95_NEEDFILE "$SYSDIR\ws2_32.dll" 4 10 0 "Windows Sockets 2 update for Windows 95 (W95ws2setup.exe) - WS2_32.DLL"
   ;3. Internet Explorer 5.5 SP2: SHDOCVW, COMCTL32 5.81, CRYPT32, HTML Help 1.32, WinInet, ...
   !insertmacro K95_NEEDFILE "$SYSDIR\shdocvw.dll" 5 50 4807 "Internet Explorer 5.5 SP2 (ie5setup.exe) - SHDOCVW.DLL 5.50.4807"
   !insertmacro K95_NEEDFILE "$SYSDIR\comctl32.dll" 5 81 0 "Internet Explorer 5.5 SP2 - COMCTL32.DLL 5.81 (common controls)"
@@ -257,7 +257,7 @@ Function K95CheckUpdates
   !insertmacro K95_NEEDFILE "$SYSDIR\msvcrt.dll" 6 0 8397 "Visual C++ 6.0 run-time (vcredist.exe) - MSVCRT.DLL 6.0"
   ;9-10. Jet 4.0 and MDAC (data access)
   !insertmacro K95_NEEDFILE "$SYSDIR\msjet40.dll" 4 0 0 "Jet 4.0 SP8 (Jet40SP8_9xNT.exe) - MSJET40.DLL"
-  !insertmacro K95_NEEDFILE "$COMMONFILES\System\ado\msado15.dll" 2 10 0 "Microsoft Data Access Components 2.6 SP2 (mdac_typ.exe) - ADO, ODBC"
+  !insertmacro K95_NEEDFILE "$COMMONFILES\System\ado\msado15.dll" 2 60 0 "Microsoft Data Access Components 2.6 SP2 (mdac_typ.exe) - ADO, ODBC"
   ;11. DirectX: 8.0a is the last DirectX for Windows 95
   ReadRegStr $R0 HKLM "Software\Microsoft\DirectX" "Version"
   StrCpy $R5 0
@@ -287,14 +287,14 @@ Function K95CheckUpdates
   ${Else}
     !insertmacro K95_HAVE "Multilanguage Support from the Windows 95 CD - Central European, Cyrillic and Greek fonts" ""
   ${EndIf}
-  ;95's own ARIAL.TTF (65,412 bytes, 1996) has no euro sign; the euro-enabled one (as on 98 SE: 273,020) is larger
+  ;95's own ARIAL.TTF (65,412 bytes, 1996) has no euro sign; the euro update's has 154,600 bytes, 98 SE's 273,020
   StrCpy $R5 0
   ClearErrors
   FileOpen $R0 "$FONTS\ARIAL.TTF" r
   ${IfNot} ${Errors}
     FileSeek $R0 0 END $R1
     FileClose $R0
-    ${If} $R1 < 200000
+    ${If} $R1 < 100000
       StrCpy $R5 1
     ${EndIf}
   ${EndIf}
