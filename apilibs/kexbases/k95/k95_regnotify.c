@@ -236,7 +236,7 @@ static DWORD WINAPI watcher(LPVOID param)
 			active++;
 		}
 		LeaveCriticalSection(&p->cs);
-		WaitForSingleObject(p->wake, active ? K95_RN_PERIOD : INFINITE);
+		kexHelperWait(p->wake, active ? K95_RN_PERIOD : INFINITE);
 	}
 	return 0;
 }
@@ -257,10 +257,7 @@ static LONG rn_add(HKEY k, BOOL subtree, DWORD filter, HANDLE ev)
 	if (!p->wake)
 		p->wake = CreateEventA(NULL, FALSE, FALSE, NULL);
 	if (p->wake && !p->thread)
-	{
-		DWORD tid;
-		p->thread = CreateThread(NULL, 0, watcher, p, 0, &tid);
-	}
+		p->thread = kexHelperCreate(watcher, p);
 	if (!p->thread)
 		r = ERROR_NOT_ENOUGH_MEMORY;
 	else if (!key_state(p, k, filter, subtree, state))

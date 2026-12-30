@@ -389,7 +389,7 @@ static DWORD WINAPI k95_timer_thread(LPVOID param)
 			}
 		}
 		LeaveCriticalSection(&ts->cs);
-		WaitForSingleObject(ts->wake, wait);
+		kexHelperWait(ts->wake, wait);
 	}
 	return 0;
 }
@@ -786,8 +786,7 @@ K95IMP("KERNEL32", BOOL, SetWaitableTimer, 24,
 	t->active = TRUE;
 	if (!ts->thread)
 	{
-		DWORD tid;
-		ts->thread = CreateThread(NULL, 0, k95_timer_thread, ts, 0, &tid);
+		ts->thread = kexHelperCreate(k95_timer_thread, ts);
 	}
 	LeaveCriticalSection(&ts->cs);
 	SetEvent(ts->wake);

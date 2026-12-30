@@ -57,7 +57,7 @@ static DWORD WINAPI watcher(LPVOID param)
 	{
 		HANDLE l[16];
 		int i, n, active = 0;
-		Sleep(1000);
+		kexHelperWait(NULL, 1000);
 		n = list_conns(l, 16);
 		if (n < 0)
 			continue;
@@ -122,10 +122,7 @@ K95API("RASAPI32", DWORD, RasConnectionNotificationA, 12, (HANDLE hrasconn, HAND
 		p->ras[freei].present = TRUE;
 	}
 	if (freei >= 0 && !p->ras_thread)
-	{
-		DWORD tid;
-		p->ras_thread = CreateThread(NULL, 0, watcher, p, 0, &tid);
-	}
+		p->ras_thread = kexHelperCreate(watcher, p);
 	LeaveCriticalSection(&p->cs);
 	if (freei < 0)
 	{

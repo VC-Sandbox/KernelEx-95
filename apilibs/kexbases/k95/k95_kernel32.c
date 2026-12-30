@@ -955,7 +955,7 @@ static DWORD WINAPI stes_keeper_proc(LPVOID param)
 	for (;;)
 	{
 		BOOL held;
-		Sleep(20000);
+		kexHelperWait(NULL, 20000);
 		EnterCriticalSection(&p->cs);
 		held = stes_any_held(p);
 		if (!held)
@@ -1010,10 +1010,7 @@ K95API("KERNEL32", EXECUTION_STATE, SetThreadExecutionState, 4, (EXECUTION_STATE
 			if (slot >= 0)
 				p->stes[slot].es = esFlags & K95_ES_HELD;
 			if (!p->stes_keeper && (esFlags & ES_DISPLAY_REQUIRED))
-			{
-				DWORD id;
-				p->stes_keeper = CreateThread(NULL, 0, stes_keeper_proc, p, 0, &id);
-			}
+				p->stes_keeper = kexHelperCreate(stes_keeper_proc, p);
 		}
 	}
 	LeaveCriticalSection(&p->cs);

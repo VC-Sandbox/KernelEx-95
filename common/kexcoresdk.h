@@ -152,6 +152,18 @@ _KEXCOREIMP DWORD kexGetVersion();
 _KEXCOREIMP DWORD kexK95ClipboardSequence();
 
 
+/** kexHelperCreate - Windows 95 only: starts a thread of KernelEx's own in the current process (CreateThread with
+ * default attributes). It must do every wait of more than a moment with kexHelperWait.
+ */
+_KEXCOREIMP HANDLE kexHelperCreate(LPTHREAD_START_ROUTINE proc, void* param);
+
+
+/** kexHelperWait - WaitForSingleObject(wake, ms), or Sleep(ms) for wake NULL, in such a thread. Ends the thread when
+ * only threads of this kind are left in the process, so that a program ends with its own last thread.
+ */
+_KEXCOREIMP DWORD kexHelperWait(HANDLE wake, DWORD ms);
+
+
 /** kexK95ExeVersion - the GetVersion value the current process's EXE gets through its KernelEx API
  * configuration (its compatibility mode); the real GetVersion when KernelEx is disabled for it. Added for the
  * Windows 95 port; answers the same on every system.
