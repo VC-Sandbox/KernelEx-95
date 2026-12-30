@@ -2702,7 +2702,10 @@ leaves nothing behind). On Windows 95 it adds:
   are to be confirmed;
 - Windows 95 retail (build 950) is refused with a message: KernelEx needs OSR 2.
 
-MSLU (unicows.dll) must be in SYSTEM, as on 98 (the setup offers to download it otherwise).
+MSLU (unicows.dll 1.1.3790.0) must be in SYSTEM, as on 98. If it is missing, setup takes `unicows.dll` or Microsoft's
+`unicows.exe` from the folder it was started from; otherwise it offers the Internet Archive's copy of Microsoft's file (Microsoft
+removed the original). `unicows.exe` runs only when its SHA-1 is the known one (6bbbe7e68b3630c5e6c73bdf6b9d7806ef079104).
+Without the file setup stops before it changes anything and says where to get it.
 
 Two Windows 95 limits the setup works around or lives with (both measured):
 

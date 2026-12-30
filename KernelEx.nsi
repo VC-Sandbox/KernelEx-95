@@ -82,20 +82,34 @@
 
   !insertmacro MUI_LANGUAGE "English"
   
+  ;Microsoft removed unicows.exe from its download center: the Internet Archive's copy of Microsoft's address ("id_" = the
+  ;file as it was), over http because Windows 95 has no current https. MSLU_SHA1 = SHA-1 of that file (the one Legacy
+  ;Update's page lists, 6bbbe7e68b3630c5e6c73bdf6b9d7806ef079104) as five little-endian DWORDs, checked before it runs
+  !ifndef URL_PRODUCT
+    !define URL_PRODUCT "http://web.archive.org/web/20200803205236id_/https://download.microsoft.com/download/b/7/5/b75eace3-00e2-4aa0-9a6f-0b6882c71642/unicows.exe"
+  !endif
+  !ifndef MSLU_SHA1
+    !define MSLU_SHA1 "e6e7bb6bc530368bdf3bc7e606789d6b049107ef"
+  !endif
+  !define URL_MANUAL "https://legacyupdate.net/download-center/download/4237"
+
   LangString DESC_SHORTPRODUCT ${LANG_ENGLISH} "Microsoft Layer for Unicode"
   LangString DESC_LONGPRODUCT ${LANG_ENGLISH} "Microsoft Layer for Unicode on Windows 95, 98, and Me Systems, 1.1.3790.0"
-  LangString DESC_PRODUCT_DECISION ${LANG_ENGLISH} "$(DESC_SHORTPRODUCT) is required.$\nIt is strongly \
-    advised that you install$\n$(DESC_SHORTPRODUCT) before continuing.$\nIf you choose to continue, \
-    you will need to connect$\nto the internet before proceeding.$\nWould you like to continue with \
-    the installation?"
+  LangString DESC_PRODUCT_DECISION ${LANG_ENGLISH} "KernelEx needs a Microsoft file that is missing here:$\n\
+    UNICOWS.DLL 1.1.3790.0 ($(DESC_SHORTPRODUCT)).$\n$\n\
+    Setup can download it from the Internet Archive (about 210 KB,$\n\
+    needs a network connection).$\n$\nDownload it now?"
+  LangString DESC_PRODUCT_MANUAL ${LANG_ENGLISH} "Setup has stopped and changed nothing. To get UNICOWS.DLL yourself:$\n$\n\
+    1. On a computer with a current browser, open$\n     ${URL_MANUAL}$\n     \
+    (or search legacyupdate.net for $\"Microsoft Layer for Unicode$\")$\n\
+    2. Download UNICOWS.EXE.$\n\
+    3. Put it in the same folder as this setup program. If setup is on a$\n\
+         CD, copy setup to a folder on the hard disk first.$\n\
+    4. Start setup again."
   LangString SEC_PRODUCT ${LANG_ENGLISH} "$(DESC_SHORTPRODUCT) "
   LangString DESC_INSTALLING ${LANG_ENGLISH} "Installing"
   LangString DESC_DOWNLOADING1 ${LANG_ENGLISH} "Downloading"
-  LangString DESC_DOWNLOADFAILED ${LANG_ENGLISH} "Download Failed:"
-  LangString ERROR_PRODUCT_INVALID_PATH ${LANG_ENGLISH} "The $(DESC_SHORTPRODUCT) Installation$\n\
-    was not found in the following location:$\n"
-  LangString ERROR_PRODUCT_FATAL ${LANG_ENGLISH} "A fatal error occurred during the installation$\n\
-    of the $(DESC_SHORTPRODUCT)."
+  LangString DESC_DOWNLOADFAILED ${LANG_ENGLISH} "Download failed:"
   LangString DESC_SETTINGS_PRESERVE ${LANG_ENGLISH} "Do you want to preserve custom settings?"
 
 ;--------------------------------
@@ -409,62 +423,178 @@ FunctionEnd
 ;--------------------------------
 ;Installer Section
 
+; $R0 = a DLL: $R0 = its version "a.b.c.d", "" when there is none
+Function MsluVersion
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  ClearErrors
+  GetDllVersion "$R0" $0 $1
+  ${If} ${Errors}
+    StrCpy $R0 ""
+  ${Else}
+    IntOp $R0 $0 >> 16
+    IntOp $R0 $R0 & 0xFFFF
+    IntOp $2 $0 & 0xFFFF
+    IntOp $3 $1 >> 16
+    IntOp $3 $3 & 0xFFFF
+    IntOp $1 $1 & 0xFFFF
+    StrCpy $R0 "$R0.$2.$3.$1"
+  ${EndIf}
+  ClearErrors
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; $R0 = a file: $R0 = "ok" Microsoft's unicows.exe, "bad" another file, "?" not checked (no CryptoAPI provider)
+Function MsluCheckExe
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  StrCpy $9 "bad"
+  System::Call "kernel32::CreateFileA(t R0, i 0x80000000, i 1, i 0, i 3, i 0, i 0) i .r0"
+  StrCpy $8 $0
+  ${If} $0 <> -1
+    System::Call "kernel32::GetFileSize(i r0, i 0) i .r1"
+    ${If} $1 > 100
+    ${AndIf} $1 < 2000000
+      System::Alloc $1
+      Pop $2
+      System::Call "kernel32::ReadFile(i r0, i r2, i r1, *i .r3, i 0) i .r4"
+      ${If} $4 <> 0
+      ${AndIf} $3 = $1
+        StrCpy $9 "?"
+        ;PROV_RSA_FULL, CRYPT_VERIFYCONTEXT; CALG_SHA1; HP_HASHVAL
+        System::Call "advapi32::CryptAcquireContextA(*i .r5, i 0, i 0, i 1, i 0xF0000000) i .r4"
+        ${If} $4 <> 0
+          System::Call "advapi32::CryptCreateHash(i r5, i 0x8004, i 0, i 0, *i .r6) i .r4"
+          ${If} $4 <> 0
+            System::Call "advapi32::CryptHashData(i r6, i r2, i r1, i 0) i .r4"
+            ${If} $4 <> 0
+              System::Call "advapi32::CryptGetHashParam(i r6, i 2, i r2, *i 20, i 0) i .r4"
+              ${If} $4 <> 0
+                System::Call "*$2(i .r0, i .r1, i .r3, i .r4, i .r7)"
+                IntFmt $0 "%08x" $0
+                IntFmt $1 "%08x" $1
+                IntFmt $3 "%08x" $3
+                IntFmt $4 "%08x" $4
+                IntFmt $7 "%08x" $7
+                StrCpy $9 "bad"
+                ${If} "$0$1$3$4$7" == "${MSLU_SHA1}"
+                  StrCpy $9 "ok"
+                ${EndIf}
+              ${EndIf}
+            ${EndIf}
+            System::Call "advapi32::CryptDestroyHash(i r6)"
+          ${EndIf}
+          System::Call "advapi32::CryptReleaseContext(i r5, i 0)"
+        ${EndIf}
+      ${EndIf}
+      System::Free $2
+    ${EndIf}
+    System::Call "kernel32::CloseHandle(i r8)"
+  ${EndIf}
+  StrCpy $R0 $9
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; $R1 = unicows.exe: unpacks it; $R1 = the DLL or "" when that failed
+Function MsluUnpack
+  Push $0
+  CreateDirectory "$PLUGINSDIR\MSLU"
+  Banner::show /NOUNLOAD "$(DESC_INSTALLING) $(DESC_SHORTPRODUCT)..."
+  ClearErrors
+  ExecWait '"$R1" /t:$PLUGINSDIR\MSLU' $0
+  Banner::destroy
+  StrCpy $R1 "$PLUGINSDIR\MSLU\unicows.dll"
+  Push $R0
+  StrCpy $R0 $R1
+  Call MsluVersion
+  ${If} $R0 != "1.1.3790.0"
+    DetailPrint "$(DESC_SHORTPRODUCT): unpacking failed ($0)"
+    StrCpy $R1 ""
+  ${EndIf}
+  Pop $R0
+  ClearErrors
+  Pop $0
+FunctionEnd
+
+; UNICOWS.DLL 1.1.3790.0 into SYSTEM: from the folder of the setup program (unicows.dll or unicows.exe), otherwise from the
+; Internet Archive when the user agrees. Nothing is changed on the disk before the file is there.
 Section "MSLU" SECPRODUCT
 
-  !define URL_PRODUCT "http://download.microsoft.com/download/b/7/5/b75eace3-00e2-4aa0-9a6f-0b6882c71642/unicows.exe"
+  StrCpy $R0 "$SYSDIR\unicows.dll"
+  Call MsluVersion
+  StrCmp $R0 "1.1.3790.0" lbl_Skip
 
-  IfFileExists $SYSDIR\unicows.dll 0 lbl_download
-  
-  ;check version
-  GetDllVersion $SYSDIR\unicows.dll $R0 $R1
-  IntOp $R2 $R0 / 0x00010000
-  IntOp $R3 $R0 & 0x0000FFFF
-  IntOp $R4 $R1 / 0x00010000
-  IntOp $R5 $R1 & 0x0000FFFF
-  StrCmp "1.1.3790.0" "$R2.$R3.$R4.$R5" lbl_Skip
-  
-  lbl_download:
+  InitPluginsDir
+  StrCpy $R0 "$EXEDIR\unicows.dll"
+  StrCpy $R1 $R0
+  Call MsluVersion
+  StrCmp $R0 "1.1.3790.0" lbl_Copy
+  ${If} $R0 != ""
+    DetailPrint "$R1: version $R0, 1.1.3790.0 is needed"
+  ${EndIf}
+
+  StrCpy $R1 "$EXEDIR\unicows.exe"
+  ${If} ${FileExists} "$R1"
+    StrCpy $R0 $R1
+    Call MsluCheckExe
+    ${If} $R0 == "bad"
+      DetailPrint "$R1: not Microsoft's file, not used"
+    ${Else}
+      Call MsluUnpack
+      StrCmp $R1 "" 0 lbl_Copy
+    ${EndIf}
+  ${EndIf}
+
+  MessageBox MB_ICONEXCLAMATION|MB_YESNO "$(DESC_PRODUCT_DECISION)" /SD IDNO IDNO lbl_Manual
   DetailPrint "$(DESC_DOWNLOADING1) $(DESC_SHORTPRODUCT)..."
-  MessageBox MB_ICONEXCLAMATION|MB_YESNO|MB_DEFBUTTON2 "$(DESC_PRODUCT_DECISION)" /SD IDNO \
-    IDYES +2 IDNO 0
-  Abort
-  ; Download
-  AddSize 900
-  nsisdl::download /TIMEOUT=30000 "${URL_PRODUCT}" "$TEMP\unicows.exe"
+  StrCpy $R1 "$PLUGINSDIR\unicows.exe"
+  nsisdl::download /TIMEOUT=30000 "${URL_PRODUCT}" "$R1"
   Pop $0
-  StrCmp "$0" "success" lbl_continue
+  ${If} $0 != "success"
     DetailPrint "$(DESC_DOWNLOADFAILED) $0"
-    Abort
- 
-  lbl_continue:
-  DetailPrint "$(DESC_INSTALLING) $(DESC_SHORTPRODUCT)..."
-  Banner::show /NOUNLOAD "$(DESC_INSTALLING) $(DESC_SHORTPRODUCT)..."
-  CreateDirectory "$INSTDIR\MSLU"
-  ExecWait '"$TEMP\unicows.exe" /t:$INSTDIR\MSLU' $0
-  Banner::destroy
-  Delete "$TEMP\unicows.exe"
-   
-  ; obtain any error code and inform the user ($0)
-  ; If nsExec is unable to execute the process,
-  ; it will return "error"
-  ; If the process timed out it will return "timeout"
-  ; else it will return the return code from the executed process.
-  StrCmp $0 "" lbl_Error
-  StrCmp $0 "0" lbl_NoError
-  ; all others are fatal
-  DetailPrint "$(ERROR_PRODUCT_FATAL)[$0]"
-  Goto lbl_commonError
- 
-  lbl_Error:
-  DetailPrint "$(ERROR_PRODUCT_INVALID_PATH)"
-  Goto lbl_commonError
-  
-  lbl_commonError:
-  RMDir /r "$INSTDIR"
+    Goto lbl_Manual
+  ${EndIf}
+  StrCpy $R0 $R1
+  Call MsluCheckExe
+  ${If} $R0 != "ok"
+    DetailPrint "$(DESC_DOWNLOADFAILED) the file could not be verified ($R0)"
+    Goto lbl_Manual
+  ${EndIf}
+  Call MsluUnpack
+  StrCmp $R1 "" 0 lbl_Copy
+
+  lbl_Manual:
+  DetailPrint "UNICOWS.DLL 1.1.3790.0 is missing: ${URL_MANUAL}"
+  MessageBox MB_ICONINFORMATION|MB_OK "$(DESC_PRODUCT_MANUAL)" /SD IDOK
   Abort
- 
-  lbl_NoError:
-  CopyFiles /SILENT "$INSTDIR\MSLU\unicows.dll" "$INSTDIR\mslu.tmp"
+
+  lbl_Copy:
+  DetailPrint "$(DESC_INSTALLING) $(DESC_SHORTPRODUCT): $R1"
+  CreateDirectory "$INSTDIR"
+  CopyFiles /SILENT "$R1" "$INSTDIR\mslu.tmp"
+  SetFileAttributes "$INSTDIR\mslu.tmp" NORMAL
   Rename /REBOOTOK "$INSTDIR\mslu.tmp" "$SYSDIR\unicows.dll"
 
   lbl_Skip:

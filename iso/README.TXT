@@ -15,8 +15,11 @@ To install
    updates for Windows 95 and marks the ones you already have.
    Install the missing ones; many programs need them.
 3. UNICOWS.DLL (Microsoft Layer for Unicode) must be in the
-   Windows SYSTEM folder. If it is missing, setup tries to download it
-   from Microsoft; without a working network, put it there first.
+   Windows SYSTEM folder. If it is missing, setup offers to
+   download it from the Internet Archive. Without a network, get
+   UNICOWS.EXE on another computer (search legacyupdate.net for
+   "Microsoft Layer for Unicode"), copy it and K95SETUP.EXE into
+   one folder on the hard disk, and run setup from there.
 4. Restart Windows when setup asks for it.
 
 To choose the Windows version a program sees, right-click the program,
