@@ -2130,17 +2130,23 @@ Still open in these DLLs (each with what it needs):
   a machine handle; 4.10.1422 leaves it untouched. KernelEx now stands in for 4.10.1422's real CM_Get_Child for
   KernelEx programs ('o' entry: the installed function, then last error 0) and CM_Get_Child_Ex does the same for
   every outcome; aux95's own copy sets it too and answers CR_INVALID_FLAG for flags as 98 SE.
-- IPHLPAPI 4.00.1500 (a Microsoft copy on the 95 test machine, origin unknown - PARITY_INVENTORY SETUPCHK): its
-  GetInterfaceInfo, GetAdaptersInfo, GetNetworkParams, GetAdapterIndex, GetPerAdapterInfo, NotifyAddrChange, ...
-  share "push 32h / pop eax / ret N" (ERROR_NOT_SUPPORTED) stubs, so on that machine KernelEx programs get no
-  adapter list (k98auxp: 0 adapters; plain 95 with aux95's copy: 1, the machine's adapter) and GetRTTAndHopCount
-  leaves the last error 0 for a host that does not answer (98 SE and aux95: 11010). aux95's implementations live in
-  its DLL, not in kexbases, so they cannot stand in for single exports as CFGMGR32's above; serving aux95's whole
-  DLL to KernelEx programs instead would drop 4.00.1500's real route/ARP table functions. Not changed; needs a
-  per-export comparison of aux95's IPHLPAPI and 4.00.1500 on that machine (k98iph with KnownDLLs95 forced).
+- IPHLPAPI 4.00.1500 (a Microsoft copy on the 95 test machine): GetAdaptersInfo, GetNetworkParams, GetInterfaceInfo
+  and others share "push 32h / pop eax / ret N" (ERROR_NOT_SUPPORTED) stubs, so KernelEx programs found no network
+  adapter; GetBestInterface failed with 1003 for an address its own GetBestRoute answers, and GetRTTAndHopCount left
+  the last error 0 for a host that does not answer (98 SE and aux95: 11010). After pre-release 7 kexbases stands in for
+  those five (`apilibs/kexbases/k95/k95_iphlpapi.c`, which compiles aux95's implementation; `tools/k95gen.py`
+  OPTIONAL_OWN, stub pattern in `k95_tables.c`). 4.00.1500's tables, statistics and route/ARP functions stay in use;
+  its other stubs fail as aux95's do. Native 95 programs keep the installed DLL.
 - MDAC 2.8's setup (DASETUP) faulted on 95 with updates in a run from an older build; the FreeLibrary fix in
-  core (section above) came later. No new code: the program-list run of MDAC_2.8 on 95u has to be repeated (98 SE:
-  exit code 0xBC2 and the ODBC Administrator).
+  core (section above) ended that. Checked after pre-release 7 on 95 with updates: "Setup was Successful: 1",
+  2.80.1022.3 over 2.62, ADO recordsets (sort, filter, save, reopen) and the ODBC Administrator work. The program list
+  calls it "nothing to start" there because MDAC 2.62 had brought ODBCAD32 before.
+- The registry (`verify/k98reg64.c`, 98 SE against 95): one key's values may total only about 60 KB on 95 (28880 bytes
+  in 16-byte values, 52000 in 100-byte ones, 60000 in 1000-byte ones), then RegSetValueEx fails with error 14; 98 SE
+  took every total tried (320000 bytes). One value may have 16300 bytes on 95, 16384 on 98. Both limits are VMM's
+  and stay. Text (REG_SZ) of more than 64 KB, though, was reported as written on 95 and stored with the low 16 bits of
+  its length (65540 bytes as 4): for KernelEx programs RegSetValueExA and RegSetValueA now refuse text that does not
+  end within 16384 bytes with error 87, as 98 SE does. 3000 subkeys in one key work on both.
 
 Exports keep Windows 98's names and ordinals; what is not implemented fails cleanly (`tools/k95dll.py` generates
 those stubs). Core loads them from the KernelEx folder
@@ -2358,6 +2364,7 @@ design / machine here); 6 have a KernelEx item fixed in round 14 and still to be
 open; k98u32n: UserTickleTimer fixed; k98brush: EMR_SETBRUSHORGEX fixed; k98img: 98's monochrome TransparentBlt
 rule open, not derived from the now complete data; k98stub_internal: 95 Explorer's Z: box open; ksse: 98 SE under
 KVM open). Every other line of these six has a proven reason in the table.
+(After pre-release 7, items (1) and (2) below are settled: see the k98img row and "IPHLPAPI 4.00.1500" above.)
 Open items, each with what settles it: (1) k98img mono TransparentBlt - deriving 98's transparency rule from
 s98z's [r7pix]/[r8pix]/[r11pix] (repeatable: s98l = s98z; drawn colour always the source pixel to the left - proven
 over 1128 measured pixels; transparency not local - no window of up to 5 source pixels with the byte position, and
@@ -2414,7 +2421,7 @@ CallNtPowerInformation(4) and (12) bytes), k98u32n (UserTickleTimer = the low wo
 | k98img | [alpha]/[transparent]/[alpha2]/[transparent2]/[stack]/[tpix] faults (MSIMG32+8eb2/1f3d/2075/4817) / answers; 1:1, shrink, colour, clip, MM_ANISOTROPIC x2 sums, NULL vertices; the "(0)" after a faulted case | 98's MSIMG32 reads past the source (and GradientFill from address 0); these sums differ between 98 runs again (s98m against s98z) | 98 fault / uninitialised, not copied |
 | k98img | [r10pix] "tb aniso rows", "ab aniso rows"/"raw" (32/24/16 bits), dib8 "ab sca0"/"ab overlap" | 98 draws destination (x,y) with source (x,y), writes outside the destination rectangle and reads past the source (round 11); dib8 sca0 faults at MSIMG32+8eb2 in s98z | 98 fault / uninitialised, not copied |
 | k98img | [r10pix] dib8 "ab aniso raw" colours | 98's geometry is KernelEx's; its 8-bit colours fit neither KernelEx's 5-bit-cut nearest entry nor a plain nearest entry | not derived (repeatable on 98) |
-| k98img | [r7pix] "mono rows", [r8pix] (all cases), [r11pix] (all byte tables): TransparentBlt from a monochrome source | 98 draws the source shifted one pixel right with a transparency that depends on earlier bytes of the row (data complete since s98z, repeatable) - KernelEx draws plain "white transparent" | open: plan (1) above |
+| k98img | [r7pix] "mono rows", [r8pix] (all cases), [r11pix] (all byte tables): TransparentBlt from a monochrome source | 98 draws the source shifted one pixel right with a transparency that depends on earlier bytes of the row (data complete since s98z, repeatable) - KernelEx draws plain "white transparent" | closed after pre-release 7: with KernelEx on, 98 SE also loads KernelEx's MSIMG32, and k98img run so on 98 SE gives the same pixels as 95 for every monochrome case on 32, 24 and 16 bits (8 bits: the same transparency, another nearest palette entry - 95 follows stock 98 there). Stock 98's shifted drawing is not copied |
 | k98loc, k98loc_r01, _r11, _r13, _r19, _r20, _r40, k98loc_heap | W lines (GetLocaleInfoW) | stock 98 SE has no GetLocaleInfoW | by design |
 | k98loc_r01, _r11, _r13, _r19, _r20, _r40 | `reg` lines (Nls\Codepage, Nls\Locale) and `nls file` lines | each system's own registry and NLS files (95's LOCALE.NLS 134022, 98's 174996 bytes) | machine |
 | k98loc, k98loc_r01, _r11, _r20, k98loc_heap | locale data, "valid"/"locale"/"why" lines, LCID_INSTALLED, EnumSystemLocalesA lists, heap after-all 0418/041b | the shared NLS heap (rule of round 12) and 98's locale tables | round-14 NLS package (not this table's) |
