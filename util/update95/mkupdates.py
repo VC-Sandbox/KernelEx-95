@@ -27,7 +27,8 @@ ITEMS = [
  ('WMI', 'WMI Core 1.5 (Windows Management)', 1, 0, ['%D\\wmi9x.exe /S'], ['v %S\\wbem\\wbemcore.dll 1 10 0'], [f('wmi9x.exe')]),
  # the euro update refuses a Windows 95 with Active Accessibility: it goes first, and is not offered afterwards (NOTWITH)
  ('EURO', 'Euro currency support (fonts with the euro sign)', 1, 0, ['%D\\w95euro.exe' + EXE], ['s %F\\ARIAL.TTF 100000'], [f('w95euro.exe')]),
- ('MSAA', 'Active Accessibility 1.2.3 (window events)', 1, 0, ['%D\\msaardk.exe' + EXE], ['v %S\\user32.dll 4 1 0'], [f('msaardk.exe')]),
+ ('MSAA', 'Active Accessibility 1.3 (window events)', 1, 0, ['%D\\MSAA_13_SDK.EXE /Q /T:%X /C', 'msaakit %X|%D\\msaardk.exe', '%D\\msaardk.exe' + EXE],
+  ['v %S\\user32.dll 4 1 0'], [f('MSAA_13_SDK.EXE')]),
  ('TAHOMA', 'Tahoma font', 0, 0, ['%D\\tahoma32.exe' + EXE], ['e %F\\TAHOMA.TTF'], [f('tahoma32.exe')]),
  ('VERDANA', 'Verdana font', 0, 0, ['%D\\verdan32.exe' + EXE], ['e %F\\VERDANA.TTF'], [f('verdan32.exe')]),
  ('UNICOWS', 'Microsoft Layer for Unicode', 0, 0, ['%D\\unicows.exe /Q /T:%X /C', 'copy %X\\unicows.dll|%S\\unicows.dll'],

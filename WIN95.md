@@ -61,6 +61,12 @@ alertable SleepEx with WAIT_IO_COMPLETION without calling the completion routine
 than 3 times in 600 ms); 95 calls it on the setting thread - not copied, since a routine that never runs is a defect
 and one run is no proof (parity run s98r2 shows the same: "0 calls" and "FEWER calls" - still a 98 defect, not
 copied).
+KernelEx's own threads in a program on 95 (waitable timers, RegNotifyChangeKeyValue, RasConnectionNotification,
+SetThreadExecutionState) are started with kexHelperCreate and wait with kexHelperWait (`core/helper95.cpp`): such a thread
+also waits for a thread of the program and ends when only helper threads are left. Without that a program whose start
+routine returns, or whose last thread calls ExitThread, never ended (up to pre-release 9): MSTINIT.EXE /setup of Internet
+Explorer 5.5's setup did not, and the restart after it stood at "System Services" for ever when KernelEx was installed
+before Internet Explorer. `verify/k98tend.c`: end and exit codes as on 98 SE.
 The timer thread (parity round 4 decision, no code change): 98 SE starts no thread for a waitable timer (`k98wt`,
 s98r2: "threads +0 after SetWaitableTimer"); KernelEx on 95 starts one per process at the first SetWaitableTimer
 ("+1"; one thread serves every timer of the process, so it is already a single shared worker). Considered and not
@@ -2525,6 +2531,10 @@ did on one without. A pair whose SETUPAPI lacks them now counts as missing for t
 KernelEx-95's own two DLLs, which follow 98 SE (`core/resolver.cpp`, known95_old_setupapi; `k95_tables.c` fits the API
 tables alike). 95's own programs and components keep Microsoft's.
 
+A file queue also copies files that [SourceDisksNames] puts into a cabinet (the tag file field), in 98 SE's order: loose
+files, the cabinet's, missing ones (`verify/k98icab.c`; missing up to pre-release 9, Jet 4.0 SP8's setup failed). Not
+copied: when neither the file nor the tag file is there, 98 SE asks for the medium again without end; here it is a COPYERROR.
+
 KernelEx-95's SETUPAPI reads INF lines as 98 SE's 5.00.1671.1 does (`verify/k98inf.c`, no difference left): a line has a
 key only when its "=" comes before the first comma, a line of one value is its own key, SetupSetDirectoryId changes what
 the lines read afterwards contain, a drive's root loses its backslash before another one, and successful calls clear the
@@ -2707,8 +2717,8 @@ leaves nothing behind). On Windows 95 it adds:
   is downloaded. It needs nothing but Windows 95 OSR 2 and TCP/IP: its own HTTP over WSOCK32, no Internet Explorer.
   Files in the folder of the program or in `UPDATES` beside it are used instead of a download when their SHA-1 is right.
   Details go to `K95UPD.TXT` in the Windows folder. It contains no Microsoft files. Not covered: TAPI 2.1 (no copy of
-  Microsoft's file found), the CD's Multilanguage Support, and Active Accessibility (the archive's only copy of
-  `msaardk.exe` ends after 1 MB of 1.3; it is installed when the file lies beside the program). Dial-Up Networking 1.4
+  Microsoft's file found) and the CD's Multilanguage Support. Active Accessibility 1.3
+  comes out of Microsoft's SDK (`MSAA_13_SDK.EXE`), because the archive's only copy of `msaardk.exe` ends after 1 MB. Dial-Up Networking 1.4
   is not ticked: its setup asks about older files and wants the Windows 95 CD;
 - Windows 95 retail (build 950) is refused with a message: KernelEx needs OSR 2.
 

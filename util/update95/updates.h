@@ -106,7 +106,7 @@ static const CHECK c_EURO[] = {
 	{ 's', "%F\\ARIAL.TTF", 100000, 0 },
 };
 static const FILEREC f_MSAA[] = {
-	{ "msaardk.exe", "", 1318112, "a364b4ecc77f20461794f981f5f549a63451caf3" },
+	{ "MSAA_13_SDK.EXE", "http://web.archive.org/web/20060212002858id_/http://download.microsoft.com/download/7/2/2/7220f185-9195-4e89-8c70-dfc0e2f308c5/MSAA_13_SDK.EXE", 3646176, "0d4bd40e29c1e40c922f1dde5e0e9d46ecec0b75" },
 };
 static const CHECK c_MSAA[] = {
 	{ 'v', "%S\\user32.dll", V(4, 1, 0, 0) },
@@ -147,7 +147,7 @@ static const ITEM items[] = {
 	{ "DX8", "DirectX 8.0a", 1, 0, { "%D\\DX80eng.exe /Q /T:%X /C", "%X\\DXSETUP.EXE /silent", NULL, NULL }, c_DX8, 1, f_DX8, 1, NULL, 0, -1 },
 	{ "WMI", "WMI Core 1.5 (Windows Management)", 1, 0, { "%D\\wmi9x.exe /S", NULL, NULL, NULL }, c_WMI, 1, f_WMI, 1, NULL, 0, -1 },
 	{ "EURO", "Euro currency support (fonts with the euro sign)", 1, 0, { "%D\\w95euro.exe /Q:A /R:N", NULL, NULL, NULL }, c_EURO, 1, f_EURO, 1, NULL, 0, 11 },
-	{ "MSAA", "Active Accessibility 1.2.3 (window events)", 1, 0, { "%D\\msaardk.exe /Q:A /R:N", NULL, NULL, NULL }, c_MSAA, 1, f_MSAA, 1, NULL, 0, -1 },
+	{ "MSAA", "Active Accessibility 1.3 (window events)", 1, 0, { "%D\\MSAA_13_SDK.EXE /Q /T:%X /C", "msaakit %X|%D\\msaardk.exe", "%D\\msaardk.exe /Q:A /R:N", NULL }, c_MSAA, 1, f_MSAA, 1, NULL, 0, -1 },
 	{ "TAHOMA", "Tahoma font", 0, 0, { "%D\\tahoma32.exe /Q:A /R:N", NULL, NULL, NULL }, c_TAHOMA, 1, f_TAHOMA, 1, NULL, 0, -1 },
 	{ "VERDANA", "Verdana font", 0, 0, { "%D\\verdan32.exe /Q:A /R:N", NULL, NULL, NULL }, c_VERDANA, 1, f_VERDANA, 1, NULL, 0, -1 },
 	{ "UNICOWS", "Microsoft Layer for Unicode", 0, 0, { "%D\\unicows.exe /Q /T:%X /C", "copy %X\\unicows.dll|%S\\unicows.dll", NULL, NULL }, c_UNICOWS, 1, f_UNICOWS, 1, NULL, 0, -1 },

@@ -287,6 +287,115 @@ static int fetch(int item, const FILEREC *f)
 	return 0;
 }
 
+/* ---- the Active Accessibility 1.3 kit ----
+ * Microsoft's msaardk.exe 1.3 is only left inside its SDK: MSAA_13_SDK.EXE holds a self-extracting ZIP, that one an
+ * InstallShield 6 set, whose data2.cab has msaardk.exe in deflated pieces (16-bit length, raw deflate, 32 KB each). Taken
+ * from there directly, so that the SDK's own setup need not run. The downloaded file is always the same one (SHA-1), so
+ * the place in data2.cab is known; what comes out is checked by its own SHA-1. */
+typedef struct { const BYTE *p, *e; DWORD b; int n; BYTE *o, *o0, *oe; int bad; } INF;
+typedef struct { WORD cnt[16], sym[288]; } HUF;
+static int bits(INF *s, int n)
+{
+	int v;
+	while (s->n < n) { if (s->p >= s->e) { s->bad = 1; return 0; } s->b |= (DWORD)*s->p++ << s->n; s->n += 8; }
+	v = (int)(s->b & ((1u << n) - 1)); s->b >>= n; s->n -= n; return v;
+}
+static int sym(INF *s, const HUF *h)
+{
+	int code = 0, first = 0, idx = 0, l;
+	for (l = 1; l < 16 && !s->bad; l++) { int c = h->cnt[l]; code |= bits(s, 1); if (code - c < first) return h->sym[idx + code - first]; idx += c; first = (first + c) << 1; code <<= 1; }
+	s->bad = 1; return 0;
+}
+static void huf(HUF *h, const BYTE *len, int n)
+{
+	int i; WORD off[16];
+	for (i = 0; i < 16; i++) h->cnt[i] = 0;
+	for (i = 0; i < n; i++) h->cnt[len[i]]++;
+	h->cnt[0] = 0; off[1] = 0; for (i = 1; i < 15; i++) off[i + 1] = off[i] + h->cnt[i];
+	for (i = 0; i < n; i++) if (len[i]) h->sym[off[len[i]]++] = (WORD)i;
+}
+/* bytes written, or 0 */
+static DWORD inflate(const BYTE *in, DWORD n, BYTE *out, DWORD max)
+{
+	static const WORD lb[29] = { 3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258 };
+	static const BYTE lx[29] = { 0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0 }, ord[19] = { 16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15 };
+	static const WORD db[30] = { 1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577 };
+	static HUF L, D; static BYTE len[320]; INF s; int last, i, c, t, nl, nd, nc;
+	s.p = in; s.e = in + n; s.b = 0; s.n = 0; s.o = s.o0 = out; s.oe = out + max; s.bad = 0;
+	do {
+		last = bits(&s, 1); t = bits(&s, 2);
+		if (t == 0) {
+			s.b = 0; s.n = 0; if (s.p + 4 > s.e) return 0;
+			i = s.p[0] | s.p[1] << 8; s.p += 4; if (s.p + i > s.e || s.o + i > s.oe) return 0;
+			memcpy(s.o, s.p, i); s.o += i; s.p += i; continue;
+		}
+		if (t == 3) return 0;
+		if (t == 1) { for (i = 0; i < 144; i++) len[i] = 8; for (; i < 256; i++) len[i] = 9; for (; i < 280; i++) len[i] = 7; for (; i < 288; i++) len[i] = 8; huf(&L, len, 288); for (i = 0; i < 30; i++) len[i] = 5; huf(&D, len, 30); }
+		else {
+			nl = bits(&s, 5) + 257; nd = bits(&s, 5) + 1; nc = bits(&s, 4) + 4; if (nl > 286 || nd > 30) return 0;
+			for (i = 0; i < nc; i++) len[ord[i]] = (BYTE)bits(&s, 3);
+			for (; i < 19; i++) len[ord[i]] = 0;
+			huf(&L, len, 19);
+			for (i = 0; i < nl + nd && !s.bad; ) {
+				c = sym(&s, &L);
+				if (c < 16) len[i++] = (BYTE)c;
+				else { int r, v = 0; if (c == 16) { if (!i) return 0; v = len[i - 1]; r = 3 + bits(&s, 2); } else r = c == 17 ? 3 + bits(&s, 3) : 11 + bits(&s, 7); if (i + r > nl + nd) return 0; while (r--) len[i++] = (BYTE)v; }
+			}
+			huf(&D, len + nl, nd); huf(&L, len, nl);
+		}
+		while (!s.bad) {
+			c = sym(&s, &L); if (c == 256) break;
+			if (c < 256) { if (s.o >= s.oe) return 0; *s.o++ = (BYTE)c; }
+			else {
+				DWORD d; c -= 257; if (c > 28) return 0; i = lb[c] + bits(&s, lx[c]); c = sym(&s, &D); if (c > 29) return 0;
+				d = db[c] + bits(&s, c < 4 ? 0 : (c >> 1) - 1);
+				if (d > (DWORD)(s.o - s.o0) || s.o + i > s.oe) return 0;
+				while (i--) { *s.o = s.o[-(int)d]; s.o++; }
+			}
+		}
+	} while (!last && !s.bad);
+	return s.bad ? 0 : (DWORD)(s.o - s.o0);
+}
+static DWORD le4(const BYTE *p) { return p[0] | p[1] << 8 | (DWORD)p[2] << 16 | (DWORD)p[3] << 24; }
+/* DIR = the folder MSAA_13_SDK.EXE was unpacked to (one self-extracting ZIP); writes msaardk.exe to DST */
+static int msaakit(const char *dir, const char *dst)
+{
+	enum { AT = 0x11AF87, PACKED = 1471942, SIZE = 1514640 };
+	char p[MAX_PATH]; WIN32_FIND_DATAA f; HANDLE h; BYTE *z = NULL, *cab = NULL, *out = NULL; DWORD n = 0, i, w, len = 0, got = 0; int ok = 0; SHA s;
+	wsprintfA(p, "%s\\MSAA*.EXE", dir); h = FindFirstFileA(p, &f); if (h == INVALID_HANDLE_VALUE) return 0;
+	FindClose(h); wsprintfA(p, "%s\\%s", dir, f.cFileName);
+	h = CreateFileA(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL); if (h == INVALID_HANDLE_VALUE) return 0;
+	n = GetFileSize(h, NULL); if (n < 10000000 && (z = VirtualAlloc(NULL, n + 16, MEM_COMMIT, PAGE_READWRITE))) if (!ReadFile(h, z, n, &w, NULL) || w != n) n = 0;
+	CloseHandle(h);
+	/* the entry of data2.cab in the central directory; offsets count from the start of the ZIP */
+	for (i = n > 100 ? n - 22 : 0; z && i; i--) if (le4(z + i) == 0x06054b50) break;
+	if (z && i) {
+		DWORD cd = i - le4(z + i + 12), base = cd - le4(z + i + 16), q = cd;
+		while (q + 46 < i && le4(z + q) == 0x02014b50) {
+			DWORD nl = z[q + 28] | z[q + 29] << 8;
+			if (nl == 9 && starts((char *)z + q + 46, "data2.cab") && z[q + 10] == 8) {
+				DWORD lo = base + le4(z + q + 42), cs = le4(z + q + 20); len = le4(z + q + 24);
+				lo += 30 + (z[lo + 26] | z[lo + 27] << 8) + (z[lo + 28] | z[lo + 29] << 8);
+				if (lo + cs <= n && len < 10000000 && (cab = VirtualAlloc(NULL, len + 16, MEM_COMMIT, PAGE_READWRITE))) if (inflate(z + lo, cs, cab, len) != len) len = 0;
+				break;
+			}
+			q += 46 + nl + (z[q + 30] | z[q + 31] << 8) + (z[q + 32] | z[q + 33] << 8);
+		}
+	}
+	if (cab && len >= AT + PACKED && (out = VirtualAlloc(NULL, SIZE + 16, MEM_COMMIT, PAGE_READWRITE))) {
+		for (i = AT; i + 2 < AT + PACKED; ) { DWORD k = cab[i] | cab[i + 1] << 8, r = inflate(cab + i + 2, k, out + got, SIZE - got); if (!r) break; got += r; i += 2 + k; }
+		sha_init(&s); sha_add(&s, out, got);
+		if (got == SIZE && sha_is(&s, "2f1fe44436eecedbbe8008f4c1cc920c23413bb0")) {
+			h = CreateFileA(dst, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+			if (h != INVALID_HANDLE_VALUE) { ok = WriteFile(h, out, SIZE, &w, NULL) && w == SIZE; CloseHandle(h); }
+		}
+	}
+	if (z) VirtualFree(z, 0, MEM_RELEASE);
+	if (cab) VirtualFree(cab, 0, MEM_RELEASE);
+	if (out) VirtualFree(out, 0, MEM_RELEASE);
+	return ok;
+}
+
 /* ---- install ---- */
 typedef struct { int buttons; HWND ok; } BOX;
 static BOOL CALLBACK boxkid(HWND w, LPARAM l)
@@ -310,9 +419,16 @@ static int run(int item, const char *cmd)
 	expand(c, cmd, item);
 	memset(&si, 0, sizeof(si)); si.cb = sizeof(si);
 	if (starts(c, "copy ")) {                /* "copy FROM|TO" */
-		char *b = c + 5; while (*b && *b != '|') b++; *b++ = 0;
+		char *b = c + 5; while (*b && *b != '|') b++;
+		*b++ = 0;
 		if (CopyFileA(c + 5, b, FALSE)) return 1;
 		wsprintfA(t, "cannot copy %s to %s: %lu", c + 5, b, GetLastError()); logline(t); return 0;
+	}
+	if (starts(c, "msaakit ")) {             /* "msaakit DIR|TO" */
+		char *b = c + 8; while (*b && *b != '|') b++;
+		*b++ = 0;
+		if (msaakit(c + 8, b)) return 1;
+		wsprintfA(t, "cannot take %s out of %s", b, c + 8); logline(t); return 0;
 	}
 	if (!CreateProcessA(NULL, c, NULL, NULL, FALSE, 0, NULL, g_dir, &si, &pi)) { wsprintfA(t, "cannot start %s: %lu", c, GetLastError()); logline(t); return 0; }
 	while (WaitForSingleObject(pi.hProcess, 700) == WAIT_TIMEOUT) if (items[item].autook) EnumWindows(boxes, 0);

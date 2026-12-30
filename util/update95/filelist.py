@@ -8,8 +8,8 @@ FILES = {
  'jet40sp8_9xnt.exe': ('20051102041954 download/4/3/9/4393c9ac-e69e-458d-9f6d-2fe191c51469/jet40sp8_9xnt.exe', 3872168, '8cd25342030857969ede2d8fcc34f3f7bcc2d6d4'),
  'MDAC_TYP.EXE': ('20020602191834 download/MDAC26/SP/1.0/W98NT42KMeXP/EN-US/MDAC_TYP.EXE', 5287488, '9820d7bf5f1e1e3b863790c0ae2b955bc3150c51'),
  'DX80eng.exe': ('20120105105445 download/winme/Update/8.0a/W9XMe/EN-US/DX80eng.exe', 11477656, 'b92f94e50b4b7c198390bff14c4c851d33330e7a'),
- # the only capture of http://www.microsoft.com/enable/download/msaa/msaardk.exe (20000819044325) ends after 1 MB: no address
- 'msaardk.exe': ('', 1318112, 'a364b4ecc77f20461794f981f5f549a63451caf3'),
+ # msaardk.exe alone has only a capture that ends after 1 MB; the 1.3 one is inside this SDK (update95.c: msaakit)
+ 'MSAA_13_SDK.EXE': ('20060212002858 download/7/2/2/7220f185-9195-4e89-8c70-dfc0e2f308c5/MSAA_13_SDK.EXE', 3646176, '0d4bd40e29c1e40c922f1dde5e0e9d46ecec0b75'),
  'dun14-95.exe': ('2005 download/win95/Update/17648/W95/EN-US/dun14-95.exe', 1890376, '2a995a7df6d553f048f5ff8e0dfe97ba235e1e79'),
  'wmi9x.exe': ('20160401071609 download/platformsdk/wmi9x/1.5/W9X/EN-US/wmi9x.exe', 3101672, '62752e9c1b879688c26f205eebf07d3783906c3e'),
  'w95euro.exe': ('2001 msdownload/euro/95/w95euro.exe', 2307920, 'd1a00b3ad835c74df75ac71b512bbf8713ca57cb'),
