@@ -2143,10 +2143,27 @@ Still open in these DLLs (each with what it needs):
   calls it "nothing to start" there because MDAC 2.62 had brought ODBCAD32 before.
 - The registry (`verify/k98reg64.c`, 98 SE against 95): one key's values may total only about 60 KB on 95 (28880 bytes
   in 16-byte values, 52000 in 100-byte ones, 60000 in 1000-byte ones), then RegSetValueEx fails with error 14; 98 SE
-  took every total tried (320000 bytes). One value may have 16300 bytes on 95, 16384 on 98. Both limits are VMM's
-  and stay. Text (REG_SZ) of more than 64 KB, though, was reported as written on 95 and stored with the low 16 bits of
-  its length (65540 bytes as 4): for KernelEx programs RegSetValueExA and RegSetValueA now refuse text that does not
-  end within 16384 bytes with error 87, as 98 SE does. 3000 subkeys in one key work on both.
+  took every total tried (320000 bytes). For programs KernelEx runs this limit is gone, see "Large registry keys" below.
+  One value may have 16300 bytes on 95, 16384 on 98: 95's own limit, it stays. Text (REG_SZ) of more than 64 KB was
+  reported as written on 95 and stored with the low 16 bits of its length (65540 bytes as 4): for KernelEx programs
+  RegSetValueExA and RegSetValueA now refuse text that does not end within 16384 bytes with error 87, as 98 SE does.
+  3000 subkeys in one key work on both.
+
+  **Large registry keys** (`apilibs/kexbases/k95/k95_regbig.c`, after pre-release 7). Both systems keep a key's values in
+  one record of a 64 KB block of the registry file. 98 goes on in further records that hang below the key like hidden
+  subkeys (names "1", "2", ...; seen in files 98's RegSaveKey wrote; 95 loads such a file, but shows the first record's
+  values and the records as subkeys). KernelEx-95 does the same with ordinary subkeys: what does not fit goes to
+  `<key>\K95~more\1`, `\2`, ... No system file or memory of 95 is changed. The A and W functions for values, key
+  information and subkey lists, RegQueryMultipleValues, RegNotifyChangeKeyValue's comparison and KernelEx's own SHReg*
+  functions put the parts together; a value goes where 98 puts it, so RegEnumValue's order is 98's too. The probe
+  `verify/k98rbig.c` (growing, replacing, deleting, refilling, default values, files, W functions, 9000 small values)
+  gives 98 SE's answers but for one point: the default value always stays in the key itself, and values at the end of
+  the key's own part make room for it (98 puts it behind the others).
+  Limits: programs without KernelEx (REGEDIT too) and 95's own DLLs (SHLWAPI's SHGetValue, SHDeleteKey, ...) see the
+  first 60 KB and a subkey `K95~more`; deleting, saving, loading or exporting the key takes the parts along. KernelEx
+  uninstalled: the same view. If two programs write the same value at the very moment the key overflows for the first
+  time, the older data can stay. Keys that are not full cost one failing RegOpenKeyEx more per write, delete, missing
+  value, subkey listed and key information (a call takes 1 to 3 microseconds in all on the test machine).
 
 Exports keep Windows 98's names and ordinals; what is not implemented fails cleanly (`tools/k95dll.py` generates
 those stubs). Core loads them from the KernelEx folder

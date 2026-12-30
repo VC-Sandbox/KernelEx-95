@@ -8,6 +8,7 @@
  */
 
 #include "k95.h"
+#include "k95regbig.h"
 
 /* key names from the program: one backslash at the end is ignored, as on 98 (k95_regname.c) */
 #define RegOpenKeyExA k95_RegOpenKeyExA
@@ -277,10 +278,10 @@ static LONG copy_key(HKEY src, HKEY dst, int depth)
 		n = sizeof(name);
 		cb = maxdata + 2;
 		r = RegEnumValueA(src, i, name, &n, NULL, &type, buf, &cb);
-		if (r == ERROR_NO_MORE_ITEMS)
-			break;
-		if (r != ERROR_SUCCESS)
+		if (r == ERROR_MORE_DATA)
 			continue;
+		if (r != ERROR_SUCCESS)     /* the end, or the key is gone */
+			break;
 		RegSetValueExA(dst, name, 0, type, buf, cb);
 	}
 	HeapFree(GetProcessHeap(), 0, buf);

@@ -29,6 +29,7 @@
  */
 
 #include "k95.h"
+#include "k95regbig.h"
 #include "kexcoresdk.h"
 
 #ifndef REG_NOTIFY_CHANGE_NAME

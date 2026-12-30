@@ -22,6 +22,7 @@
 #include <windows.h>
 #include <string.h>
 #include "../k95/k95.h"
+#include "../k95/k95regbig.h"
 
 /* win95 port: typed default values (k95/k95_regdef.c) */
 extern "C" LONG k95_reg_set_default(HKEY, LPCSTR, DWORD, DWORD, CONST BYTE*, DWORD);

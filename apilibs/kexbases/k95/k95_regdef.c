@@ -36,6 +36,7 @@
  */
 
 #include "k95.h"
+#include "k95regbig.h"
 #include <string.h>
 
 #define K95_REG_DEFAULT "KernelEx.DefaultValue"
@@ -241,6 +242,9 @@ K95API("ADVAPI32", LONG, RegQueryMultipleValuesA, 20, (HKEY hKey, PVALENTA val_l
 		for (i = 0 ; i < num_vals && !typed ; i++)
 			if (k95_verreg_data(val_list[i].ve_valuename) && k95_verreg_lookup(hKey, val_list[i].ve_valuename))
 				typed = TRUE;
+	/* values in further records (k95_regbig.c): read one by one too */
+	if (val_list && ldwTotsize && !typed)
+		typed = k95_big_has(hKey);
 	if (!typed)
 		return RegQueryMultipleValuesA(hKey, val_list, num_vals, lpValueBuf, ldwTotsize);
 	for (i = 0 ; i < num_vals ; i++)
@@ -287,6 +291,13 @@ K95API("ADVAPI32", LONG, RegSetValueA, 20, (HKEY hKey, LPCSTR lpSubKey, DWORD dw
 		return ERROR_INVALID_PARAMETER;
 	lpSubKey = K95_REGNAME(lpSubKey);	/* one backslash at the end: k95_regname.c */
 	r = RegSetValueA(hKey, lpSubKey, dwType, lpData, cbData);
+	if (r == ERROR_OUTOFMEMORY && dwType == REG_SZ && lpData && k95_is_win95() &&
+			RegCreateKeyA(hKey, lpSubKey, &k) == ERROR_SUCCESS)
+	{
+		/* a full key: another value makes room (k95_regbig.c) */
+		r = RegSetValueExA(k, "", 0, REG_SZ, (CONST BYTE*) lpData, lstrlenA(lpData) + 1);
+		RegCloseKey(k);
+	}
 	if (r != ERROR_SUCCESS || !k95_is_win95())
 		return r;
 	k95_rn_written(hKey, lpSubKey && *lpSubKey);	/* RegNotifyChangeKeyValue watches (k95_regnotify.c) */
@@ -312,17 +323,16 @@ K95API("ADVAPI32", LONG, RegQueryInfoKeyA, 48, (HKEY hKey, LPSTR lpClass, LPDWOR
 	{
 		/* the values as RegEnumValueA above lists them */
 		char name[1024];
-		BYTE data[1024];   /* a data buffer: the length is then the stored one (a larger value gives ERROR_MORE_DATA
-		                    * and its length) */
+		/* a data buffer for the largest value: the length is then the stored one (with a smaller buffer
+		 * ERROR_MORE_DATA left the name's length as it was given) */
+		BYTE* data = (BYTE*) HeapAlloc(GetProcessHeap(), 0, 65536);
 		DWORD i, n, d, longest = 0, longdata = 0;
-		LONG e;
-		for (i = 0 ; ; i++)
+		LONG e = ERROR_OUTOFMEMORY;
+		for (i = 0 ; data ; i++)
 		{
 			n = sizeof(name);
-			d = sizeof(data);
+			d = 65536;
 			e = k95_RegEnumValueA(hKey, i, name, &n, NULL, NULL, data, &d);
-			if (e == ERROR_MORE_DATA && n < sizeof(name))
-				e = ERROR_SUCCESS;
 			if (e != ERROR_SUCCESS)
 				break;
 			if (n > longest)
@@ -330,6 +340,8 @@ K95API("ADVAPI32", LONG, RegQueryInfoKeyA, 48, (HKEY hKey, LPSTR lpClass, LPDWOR
 			if (d > longdata)
 				longdata = d;
 		}
+		if (data)
+			HeapFree(GetProcessHeap(), 0, data);
 		if (e == ERROR_NO_MORE_ITEMS)   /* else (a name longer than the buffer) 95's answer stays */
 		{
 			if (lpcValues)
