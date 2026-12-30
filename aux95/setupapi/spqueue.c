@@ -578,11 +578,207 @@ static UINT notify(PSP_FILE_CALLBACK_A cb, PVOID ctx, UINT n, UINT_PTR p1, UINT_
 			TRUE : n == SPFILENOTIFY_NEEDMEDIA ? FILEOP_DOIT : 0);
 }
 
+/* ---- files in a cabinet: the tag file of a medium may be one ----
+ * Windows 98 SE (verify/k98icab.c): of a medium whose tag file is a cabinet, first the files that lie loose in the source
+ * folder are copied, then the cabinet's files in the cabinet's order, then the missing ones fail (COPYERROR). For a file
+ * from the cabinet the source named to the callback is the cabinet, FILEPATHS.Flags has 0x40. */
+#define FP_IN_CABINET 0x40
+X95 BOOL WINAPI x95_SetupIterateCabinetA(PCSTR CabinetFile, DWORD Reserved, PSP_FILE_CALLBACK_A MsgHandler, PVOID Context);
+
+typedef struct
+{
+	fqueue* q;
+	int* idx;
+	char* done;                     /* by position in idx */
+	int from, count;                /* the positions to look at */
+	qop* medium;
+	PSP_FILE_CALLBACK_A cb;
+	PVOID ctx;
+	char cab[MAX_PATH];
+	char temp[MAX_PATH];            /* the file just extracted */
+	char name[MAX_PATH];            /* its name in the cabinet */
+	DWORD error;                    /* not 0: the callback aborted */
+} cabcopy;
+
+/* the cabinet of a medium: its tag file in the source folder, or in the source root */
+static BOOL medium_cabinet(qop* o, char* cab)
+{
+	int i;
+	if (!o->tag[0])
+		return FALSE;
+	for (i = 0 ; i < 2 ; i++)
+	{
+		char tag[MAX_PATH];
+		DWORD got = 0, sig = 0;
+		HANDLE h;
+		lstrcpynA(tag, o->tag, sizeof(tag));
+		CharLowerA(tag);
+		lstrcpynA(cab, o->src_root, MAX_PATH);
+		if (!i)
+			path_cat(cab, o->src_path, MAX_PATH);
+		path_cat(cab, tag, MAX_PATH);
+		h = CreateFileA(cab, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+		if (h == INVALID_HANDLE_VALUE)
+			continue;
+		ReadFile(h, &sig, 4, &got, NULL);
+		CloseHandle(h);
+		if (got == 4 && sig == 0x4643534D)      /* MSCF */
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static BOOL is_loose(qop* o)
+{
+	char src[MAX_PATH], actual[MAX_PATH];
+	DWORD ss, ds;
+	UINT t;
+	op_source(o, src);
+	return !compression_info(src, actual, &ss, &ds, &t);
+}
+
+/* one queued copy of the file just extracted; FALSE: the callback aborted (c->error) */
+static BOOL copy_from_cabinet(cabcopy* c, qop* o)
+{
+	char dst[MAX_PATH];
+	FILEPATHS_A fp;
+	DWORD style = o->style, e;
+	UINT r;
+	op_target(o, dst);
+	fp.Target = dst;
+	fp.Source = c->cab;
+	fp.Win32Error = NO_ERROR;
+	fp.Flags = FP_IN_CABINET;
+	r = notify(c->cb, c->ctx, SPFILENOTIFY_STARTCOPY, (UINT_PTR) &fp, FILEOP_COPY);
+	if (r == FILEOP_ABORT)
+	{
+		c->error = ERROR_OPERATION_ABORTED;
+		return FALSE;
+	}
+	if (r == FILEOP_SKIP)
+		return TRUE;
+	if ((style & SP_COPY_NOOVERWRITE) && GetFileAttributesA(dst) != 0xFFFFFFFF)
+	{
+		if (!notify(c->cb, c->ctx, SPFILENOTIFY_TARGETEXISTS, (UINT_PTR) &fp, 0))
+		{
+			notify(c->cb, c->ctx, SPFILENOTIFY_ENDCOPY, (UINT_PTR) &fp, 0);
+			return TRUE;
+		}
+		style &= ~SP_COPY_NOOVERWRITE;
+	}
+	for (;;)
+	{
+		BOOL in_use = FALSE;
+		char newpath[MAX_PATH];
+		e = copy_one(c->temp, dst, style, &in_use);
+		if (e == COPY_SKIPPED)
+			e = NO_ERROR;
+		if (in_use)
+		{
+			c->q->flags |= SPFILEQ_FILE_IN_USE;
+			notify(c->cb, c->ctx, SPFILENOTIFY_FILEOPDELAYED, (UINT_PTR) &fp, 0);
+		}
+		if (!e)
+			break;
+		newpath[0] = 0;
+		fp.Win32Error = e;
+		r = notify(c->cb, c->ctx, SPFILENOTIFY_COPYERROR, (UINT_PTR) &fp, (UINT_PTR) newpath);
+		if (r == FILEOP_ABORT)
+		{
+			c->error = e;
+			return FALSE;
+		}
+		fp.Win32Error = NO_ERROR;
+		if (r == FILEOP_SKIP)
+			break;
+	}
+	notify(c->cb, c->ctx, SPFILENOTIFY_ENDCOPY, (UINT_PTR) &fp, 0);
+	return TRUE;
+}
+
+static BOOL wanted_from_cabinet(cabcopy* c, int k, const char* name)
+{
+	qop* o = &c->q->ops[c->idx[k]];
+	return !c->done[k] && same_media(c->medium, o) && !lstrcmpiA(c->medium->src_path, o->src_path) &&
+			!lstrcmpiA(o->src_file, name);
+}
+
+static UINT CALLBACK cabinet_step(PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
+{
+	cabcopy* c = (cabcopy*) ctx;
+	int k;
+	if (n == SPFILENOTIFY_FILEINCABINET)
+	{
+		FILE_IN_CABINET_INFO_A* f = (FILE_IN_CABINET_INFO_A*) p1;
+		if (c->error)
+			return FILEOP_ABORT;
+		for (k = c->from ; k < c->count ; k++)
+			if (wanted_from_cabinet(c, k, f->NameInCabinet))
+				break;
+		if (k == c->count)
+			return FILEOP_SKIP;
+		lstrcpynA(c->name, f->NameInCabinet, sizeof(c->name));
+		lstrcpynA(f->FullTargetName, c->temp, sizeof(f->FullTargetName));
+		return FILEOP_DOIT;
+	}
+	if (n == SPFILENOTIFY_FILEEXTRACTED)
+	{
+		FILEPATHS_A* f = (FILEPATHS_A*) p1;
+		if (f->Win32Error)
+			return NO_ERROR;                /* these copies stay in the queue and fail as missing */
+		for (k = c->from ; k < c->count ; k++)
+			if (wanted_from_cabinet(c, k, c->name))
+			{
+				c->done[k] = 1;
+				if (!copy_from_cabinet(c, &c->q->ops[c->idx[k]]))
+					return c->error;
+			}
+		return NO_ERROR;
+	}
+	return n == SPFILENOTIFY_NEEDNEWCABINET ? NO_ERROR : 0;
+}
+
+/* the copies from position k on that the medium's cabinet has; returns 0 or the error of an abort */
+static DWORD copy_cabinet(fqueue* q, int* idx, char* done, int k, int count, const char* cab, PSP_FILE_CALLBACK_A cb, PVOID ctx)
+{
+	char dir[MAX_PATH];
+	DWORD e;
+	cabcopy* c = (cabcopy*) xalloc(sizeof(*c));
+	if (!c)
+		return ERROR_NOT_ENOUGH_MEMORY;
+	c->q = q;
+	c->idx = idx;
+	c->done = done;
+	c->from = k;
+	c->count = count;
+	c->medium = &q->ops[idx[k]];
+	c->cb = cb;
+	c->ctx = ctx;
+	c->error = 0;
+	lstrcpynA(c->cab, cab, sizeof(c->cab));
+	if (GetTempPathA(sizeof(dir), dir) && GetTempFileNameA(dir, "SPC", 0, c->temp))
+	{
+		x95_SetupIterateCabinetA(cab, 0, cabinet_step, c);
+		SetFileAttributesA(c->temp, FILE_ATTRIBUTE_NORMAL);
+		DeleteFileA(c->temp);
+	}
+	e = c->error;
+	xfree(c);
+	return e;
+}
+
 /* the sub-queue of one operation kind; FALSE when the callback aborts */
 static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 {
-	int i, k, count, *idx = (int*) xalloc((q->n + 1) * sizeof(int));
+	/* idx: the operations in their order; done: positions a cabinet has dealt with (in the same block) */
+	int i, k, count, *idx = (int*) xalloc((q->n + 1) * (2 * sizeof(int) + 1));
+	int* later = idx ? idx + q->n + 1 : NULL;
+	char* done = idx ? (char*) (later + q->n + 1) : NULL;
+	char cab[MAX_PATH];
+	BOOL in_cab = FALSE;                /* the medium has a cabinet (cab) nobody has looked into yet */
 	qop* media = NULL;                  /* the medium whose NEEDMEDIA was answered with "there" */
+	if (idx)
+		memset(done, 0, q->n + 1);
 	if (!idx)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
@@ -610,6 +806,8 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 		UINT end = start + 1, err_n = start + 2;
 		DWORD e, style = o->style, ss, ds;
 		UINT t;
+		if (done[k])
+			continue;
 		op_target(o, dst);
 		op_source(o, src);
 		if (op == FILEOP_COPY && (!media || !same_media(media, o)))
@@ -658,6 +856,37 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 				op_source(o, src);
 			}
 			media = o;
+			in_cab = medium_cabinet(o, cab);
+			if (in_cab)
+			{
+				/* the loose files of this medium first; the others keep their order behind them */
+				int m, end_m, n1 = 0, n2 = 0;
+				for (end_m = k ; end_m < count && same_media(o, &q->ops[idx[end_m]]) ; end_m++)
+					;
+				for (m = k ; m < end_m ; m++)
+					if (is_loose(&q->ops[idx[m]]))
+						idx[k + n1++] = idx[m];
+					else
+						later[n2++] = idx[m];
+				for (m = 0 ; m < n2 ; m++)
+					idx[k + n1 + m] = later[m];
+				o = media = &q->ops[idx[k]];
+				style = o->style;
+				op_target(o, dst);
+				op_source(o, src);
+			}
+		}
+		if (op == FILEOP_COPY && in_cab && !is_loose(o))
+		{
+			/* the source folder can differ within a medium: each has its own cabinet */
+			if (medium_cabinet(o, cab) && (e = copy_cabinet(q, idx, done, k, count, cab, cb, ctx)) != NO_ERROR)
+			{
+				xfree(idx);
+				SetLastError(e);
+				return FALSE;
+			}
+			if (done[k])
+				continue;
 		}
 		fp.Target = dst;
 		fp.Source = op == FILEOP_DELETE ? NULL : src;
@@ -735,7 +964,10 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 					return FALSE;
 				}
 				if (r == FILEOP_SKIP)
+				{
+					fp.Win32Error = NO_ERROR;       /* 98 SE's ENDCOPY after a skipped error (k98icab) */
 					break;
+				}
 				if (r == FILEOP_NEWPATH && newpath[0] && op == FILEOP_COPY)
 				{
 					xfree(o->src_root);
