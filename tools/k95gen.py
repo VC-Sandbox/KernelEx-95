@@ -32,8 +32,8 @@ import sys, os, re, struct, subprocess
 
 LLVM = os.environ.get('LLVM', '/home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64')
 DLLS = ['KERNEL32', 'USER32', 'GDI32', 'ADVAPI32', 'SHELL32', 'COMCTL32', 'COMDLG32', 'IMM32', 'RASAPI32', 'SHLWAPI', 'NTDLL', 'WININET',
-        'SETUPAPI', 'CFGMGR32', 'DESK.CPL', 'ICMUI']
-OPTIONAL = {'SETUPAPI', 'CFGMGR32'}
+        'SETUPAPI', 'CFGMGR32', 'DESK.CPL', 'ICMUI', 'IPHLPAPI']
+OPTIONAL = {'SETUPAPI', 'CFGMGR32', 'IPHLPAPI'}
 # modules that are not DLLs (named with their extension). The reference folders hold Windows 98 SE's DESK.CPL as
 # DESKW95.CPL (the CD's name, same exports) and no Windows 95 DESK.CPL: 95's exports (DESK.CPL 4.00.950, read from
 # an installed Windows 95 OSR2) are listed here.
@@ -90,7 +90,10 @@ def stub_zero(code):
 # install on Windows 95 ('u': kept only while such a copy is installed and exports the name as a stub or not at
 # all - e.g. CFGMGR32 4.10.1422, whose _Ex and W forms only return 2Ch) or that adjust that copy's real function ('o').
 # aux95's own copy has them all, so neither kind is used without an installed copy.
-OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o', 'CM_Get_Child': 'o'})}
+# IPHLPAPI 4.00.1500 (Microsoft's update): GetAdaptersInfo, GetNetworkParams and GetInterfaceInfo only return
+# ERROR_NOT_SUPPORTED; GetBestInterface fails (1003) and GetRTTAndHopCount leaves no last error.
+OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o', 'CM_Get_Child': 'o'}),
+                'IPHLPAPI': ('u', {'GetBestInterface': 'o', 'GetRTTAndHopCount': 'o'})}
 
 # K95IMPO functions of common/k95imp.c: Microsoft's Active Accessibility 1.2.3 adds them to 95's USER32 but they work
 # differently from 98's, so KernelEx-95's own always stay ('o')

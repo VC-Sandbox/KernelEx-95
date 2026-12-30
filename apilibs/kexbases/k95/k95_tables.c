@@ -202,7 +202,9 @@ static BOOL exports_update_stub(const k95_exports* e, const char* name)
 		return FALSE;
 	c = e->file + off;
 	return (c[0] == 0xb8 && (c[1] == 0x2c || c[1] == 0x34) && !c[2] && !c[3] && !c[4] && c[5] == 0xc2 && !c[7])
-			|| (c[0] == 0x66 && c[1] == 0xb8 && (c[2] == 0x2c || c[2] == 0x34) && !c[3] && c[4] == 0xc2 && !c[6]);
+			|| (c[0] == 0x66 && c[1] == 0xb8 && (c[2] == 0x2c || c[2] == 0x34) && !c[3] && c[4] == 0xc2 && !c[6])
+			/* IPHLPAPI 4.00.1500: push 32h (ERROR_NOT_SUPPORTED) / pop eax / ret N */
+			|| (c[0] == 0x6a && c[1] == 0x32 && c[2] == 0x58 && c[3] == 0xc2 && !c[5]);
 }
 
 /* The system's SETUPAPI lacks Windows 98's device interface functions (Microsoft's 4.00 for Windows 95), or there is

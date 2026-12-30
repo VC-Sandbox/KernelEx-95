@@ -2163,6 +2163,100 @@ static const apilib_named_api k95_icmui_named_apis[] =
  * DLL has a real function), f = fill-in (dropped while the installed DLL has it) */
 static const char k95_icmui_kinds[] = "ff";
 
+extern "C" DWORD WINAPI IPHLPAPI_AddIPAddress(DWORD a0, DWORD a1, DWORD a2, DWORD a3, DWORD a4) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_AllocateAndGetIpAddrTableFromStack(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_CreateIpForwardEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_CreateIpNetEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_CreateProxyArpEntry(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_DeleteIPAddress(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_DeleteIpForwardEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_DeleteIpNetEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_DeleteProxyArpEntry(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" void k95sym_GetAdaptersInfo(void) __asm__("_k95_GetAdaptersInfo@8");
+extern "C" void k95sym_GetBestInterface(void) __asm__("_k95_GetBestInterface@8");
+extern "C" void k95sym_GetInterfaceInfo(void) __asm__("_k95_GetInterfaceInfo@8");
+extern "C" void k95sym_GetNetworkParams(void) __asm__("_k95_GetNetworkParams@8");
+extern "C" void k95sym_GetRTTAndHopCount(void) __asm__("_k95_GetRTTAndHopCount@16");
+extern "C" DWORD WINAPI IPHLPAPI_GetUniDirectionalAdapterInfo(DWORD a0, DWORD a1) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalCreateIpForwardEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalCreateIpNetEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalDeleteIpForwardEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalDeleteIpNetEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalGetIfTable(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalGetIpAddrTable(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalGetIpForwardTable(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalGetIpNetTable(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalGetTcpTable(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalGetUdpTable(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalSetIfEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalSetIpForwardEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalSetIpNetEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalSetIpStats(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_InternalSetTcpEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_IpReleaseAddress(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_IpRenewAddress(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_NTPTimeToNTFileTime(DWORD a0, DWORD a1, DWORD a2) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_NTTimeToNTPTime(DWORD a0, DWORD a1) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_NotifyAddrChange(DWORD a0, DWORD a1) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_NotifyRouteChange(DWORD a0, DWORD a1) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_SendARP(DWORD a0, DWORD a1, DWORD a2, DWORD a3) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_SetIfEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_SetIpForwardEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_SetIpNetEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_SetIpStatistics(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_SetIpTTL(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+extern "C" DWORD WINAPI IPHLPAPI_SetTcpEntry(DWORD a0) { return (DWORD) 50; } /* as aux95 */
+
+static const apilib_named_api k95_iphlpapi_named_apis[] =
+{
+	DECL_API("AddIPAddress", IPHLPAPI_AddIPAddress),
+	DECL_API("AllocateAndGetIpAddrTableFromStack", IPHLPAPI_AllocateAndGetIpAddrTableFromStack),
+	DECL_API("CreateIpForwardEntry", IPHLPAPI_CreateIpForwardEntry),
+	DECL_API("CreateIpNetEntry", IPHLPAPI_CreateIpNetEntry),
+	DECL_API("CreateProxyArpEntry", IPHLPAPI_CreateProxyArpEntry),
+	DECL_API("DeleteIPAddress", IPHLPAPI_DeleteIPAddress),
+	DECL_API("DeleteIpForwardEntry", IPHLPAPI_DeleteIpForwardEntry),
+	DECL_API("DeleteIpNetEntry", IPHLPAPI_DeleteIpNetEntry),
+	DECL_API("DeleteProxyArpEntry", IPHLPAPI_DeleteProxyArpEntry),
+	DECL_API("GetAdaptersInfo", k95sym_GetAdaptersInfo),
+	DECL_API("GetBestInterface", k95sym_GetBestInterface),
+	DECL_API("GetInterfaceInfo", k95sym_GetInterfaceInfo),
+	DECL_API("GetNetworkParams", k95sym_GetNetworkParams),
+	DECL_API("GetRTTAndHopCount", k95sym_GetRTTAndHopCount),
+	DECL_API("GetUniDirectionalAdapterInfo", IPHLPAPI_GetUniDirectionalAdapterInfo),
+	DECL_API("InternalCreateIpForwardEntry", IPHLPAPI_InternalCreateIpForwardEntry),
+	DECL_API("InternalCreateIpNetEntry", IPHLPAPI_InternalCreateIpNetEntry),
+	DECL_API("InternalDeleteIpForwardEntry", IPHLPAPI_InternalDeleteIpForwardEntry),
+	DECL_API("InternalDeleteIpNetEntry", IPHLPAPI_InternalDeleteIpNetEntry),
+	DECL_API("InternalGetIfTable", IPHLPAPI_InternalGetIfTable),
+	DECL_API("InternalGetIpAddrTable", IPHLPAPI_InternalGetIpAddrTable),
+	DECL_API("InternalGetIpForwardTable", IPHLPAPI_InternalGetIpForwardTable),
+	DECL_API("InternalGetIpNetTable", IPHLPAPI_InternalGetIpNetTable),
+	DECL_API("InternalGetTcpTable", IPHLPAPI_InternalGetTcpTable),
+	DECL_API("InternalGetUdpTable", IPHLPAPI_InternalGetUdpTable),
+	DECL_API("InternalSetIfEntry", IPHLPAPI_InternalSetIfEntry),
+	DECL_API("InternalSetIpForwardEntry", IPHLPAPI_InternalSetIpForwardEntry),
+	DECL_API("InternalSetIpNetEntry", IPHLPAPI_InternalSetIpNetEntry),
+	DECL_API("InternalSetIpStats", IPHLPAPI_InternalSetIpStats),
+	DECL_API("InternalSetTcpEntry", IPHLPAPI_InternalSetTcpEntry),
+	DECL_API("IpReleaseAddress", IPHLPAPI_IpReleaseAddress),
+	DECL_API("IpRenewAddress", IPHLPAPI_IpRenewAddress),
+	DECL_API("NTPTimeToNTFileTime", IPHLPAPI_NTPTimeToNTFileTime),
+	DECL_API("NTTimeToNTPTime", IPHLPAPI_NTTimeToNTPTime),
+	DECL_API("NotifyAddrChange", IPHLPAPI_NotifyAddrChange),
+	DECL_API("NotifyRouteChange", IPHLPAPI_NotifyRouteChange),
+	DECL_API("SendARP", IPHLPAPI_SendARP),
+	DECL_API("SetIfEntry", IPHLPAPI_SetIfEntry),
+	DECL_API("SetIpForwardEntry", IPHLPAPI_SetIpForwardEntry),
+	DECL_API("SetIpNetEntry", IPHLPAPI_SetIpNetEntry),
+	DECL_API("SetIpStatistics", IPHLPAPI_SetIpStatistics),
+	DECL_API("SetIpTTL", IPHLPAPI_SetIpTTL),
+	DECL_API("SetTcpEntry", IPHLPAPI_SetTcpEntry),
+};
+/* per entry: o = override (95 has it too), s = replaces 95's "not implemented" stub (dropped once the installed
+ * DLL has a real function), f = fill-in (dropped while the installed DLL has it), u = stands in for a stub of an installed Microsoft copy (dropped without one) */
+static const char k95_iphlpapi_kinds[] = "fffffffffuouuofffffffffffffffffffffffffffff";
+
 static const apilib_unnamed_api k95_no_ordinal_apis[] = { { 0, 0 } };
 
 /* the tables, terminated by an empty entry; fill_apitable() appends them on Windows 95 */
@@ -2184,6 +2278,7 @@ extern "C" const apilib_api_table k95_api_tables[] =
 	{ "CFGMGR32.DLL", k95_cfgmgr32_named_apis, sizeof(k95_cfgmgr32_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "DESK.CPL", k95_desk_cpl_named_apis, sizeof(k95_desk_cpl_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ "ICMUI.DLL", k95_icmui_named_apis, sizeof(k95_icmui_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
+	{ "IPHLPAPI.DLL", k95_iphlpapi_named_apis, sizeof(k95_iphlpapi_named_apis) / sizeof(apilib_named_api), k95_no_ordinal_apis, 0 },
 	{ NULL, NULL, 0, NULL, 0 }
 };
 
@@ -2206,13 +2301,14 @@ extern "C" const char* const k95_api_kinds[] =
 	k95_cfgmgr32_kinds,
 	k95_desk_cpl_kinds,
 	k95_icmui_kinds,
+	k95_iphlpapi_kinds,
 	NULL
 };
 
 /* room for the entries fill_apitable() keeps */
-extern "C" apilib_named_api k95_kept_apis[1016];
-apilib_named_api k95_kept_apis[1016];
-extern "C" const int k95_kept_apis_size = 1016;
+extern "C" apilib_named_api k95_kept_apis[1059];
+apilib_named_api k95_kept_apis[1059];
+extern "C" const int k95_kept_apis_size = 1059;
 
 /* report:
  *   KERNEL32.CancelDeviceWakeupRequest: k95/*.c
@@ -3053,4 +3149,52 @@ extern "C" const int k95_kept_apis_size = 1016;
  *   DESK.CPL.InstallScreenSaverW: k95/*.c
  *   ICMUI.SetupColorMatchingA: k95/*.c
  *   ICMUI.SetupColorMatchingW: k95/*.c
+ *   IPHLPAPI.AllocateAndGetArpEntTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.AllocateAndGetIfTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.AllocateAndGetIpForwardTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.AllocateAndGetIpNetTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.AllocateAndGetTcpTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.AllocateAndGetUdpTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetAdapterIndex: left out (aux95 implements it)
+ *   IPHLPAPI.GetAdaptersInfo: k95/*.c
+ *   IPHLPAPI.GetBestInterface: k95/*.c
+ *   IPHLPAPI.GetBestInterfaceFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetBestRoute: left out (aux95 implements it)
+ *   IPHLPAPI.GetBestRouteFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetFriendlyIfIndex: left out (aux95 implements it)
+ *   IPHLPAPI.GetIcmpStatistics: left out (aux95 implements it)
+ *   IPHLPAPI.GetIcmpStatsFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetIfEntry: left out (aux95 implements it)
+ *   IPHLPAPI.GetIfEntryFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetIfTable: left out (aux95 implements it)
+ *   IPHLPAPI.GetIfTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetInterfaceInfo: k95/*.c
+ *   IPHLPAPI.GetIpAddrTable: left out (aux95 implements it)
+ *   IPHLPAPI.GetIpAddrTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetIpForwardTable: left out (aux95 implements it)
+ *   IPHLPAPI.GetIpForwardTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetIpNetTable: left out (aux95 implements it)
+ *   IPHLPAPI.GetIpNetTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetIpStatistics: left out (aux95 implements it)
+ *   IPHLPAPI.GetIpStatsFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetNetworkParams: k95/*.c
+ *   IPHLPAPI.GetNumberOfInterfaces: left out (aux95 implements it)
+ *   IPHLPAPI.GetRTTAndHopCount: k95/*.c
+ *   IPHLPAPI.GetTcpStatistics: left out (aux95 implements it)
+ *   IPHLPAPI.GetTcpStatsFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetTcpTable: left out (aux95 implements it)
+ *   IPHLPAPI.GetTcpTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetUdpStatistics: left out (aux95 implements it)
+ *   IPHLPAPI.GetUdpStatsFromStack: left out (not in aux95)
+ *   IPHLPAPI.GetUdpTable: left out (aux95 implements it)
+ *   IPHLPAPI.GetUdpTableFromStack: left out (not in aux95)
+ *   IPHLPAPI.IpHlpDllEntry: left out (not in aux95)
+ *   IPHLPAPI.IsLocalAddress: left out (not in aux95)
+ *   IPHLPAPI.SetIfEntryToStack: left out (not in aux95)
+ *   IPHLPAPI.SetIpForwardEntryToStack: left out (not in aux95)
+ *   IPHLPAPI.SetIpNetEntryToStack: left out (not in aux95)
+ *   IPHLPAPI.SetIpRouteEntryToStack: left out (not in aux95)
+ *   IPHLPAPI.SetIpStatsToStack: left out (not in aux95)
+ *   IPHLPAPI.SetProxyArpEntryToStack: left out (not in aux95)
+ *   IPHLPAPI.SetTcpEntryToStack: left out (not in aux95)
  */

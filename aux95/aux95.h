@@ -12,7 +12,9 @@
 
 #include <windows.h>
 
+#ifndef X95
 #define X95
+#endif
 #define X95DATA
 
 #endif

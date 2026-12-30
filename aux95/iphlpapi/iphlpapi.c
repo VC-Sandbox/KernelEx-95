@@ -92,7 +92,8 @@ typedef DWORD (WINAPI* WSCONTROL)(DWORD, DWORD, LPVOID, LPDWORD, LPVOID, LPDWORD
 
 static WSCONTROL wscontrol(void)
 {
-	static HMODULE ws;          /* this DLL is not shared: per-process statics are fine */
+	/* no static: kexbases (k95_iphlpapi.c includes this file) is shared by all processes */
+	HMODULE ws = GetModuleHandleA("WSOCK32.DLL");
 	if (!ws)
 		ws = LoadLibraryA("WSOCK32.DLL");
 	return ws ? (WSCONTROL) GetProcAddress(ws, "WsControl") : NULL;
@@ -881,13 +882,16 @@ X95 DWORD WINAPI x95_GetAdapterIndex(LPWSTR AdapterName, PULONG IfIndex)
    from 1 until the host itself answers, at most MaxHops */
 typedef struct { BYTE Ttl, Tos, Flags, OptionsSize; BYTE* OptionsData; } k95_IPOPT;
 typedef struct { DWORD Address; ULONG Status, RoundTripTime; USHORT DataSize, Reserved; void* Data; k95_IPOPT Options; } k95_ECHO;
+typedef HANDLE (WINAPI* k95_icmpcreate)(void);
+typedef BOOL (WINAPI* k95_icmpclose)(HANDLE);
+typedef DWORD (WINAPI* k95_icmpecho)(HANDLE, DWORD, void*, WORD, k95_IPOPT*, void*, DWORD, DWORD);
 
 X95 BOOL WINAPI x95_GetRTTAndHopCount(DWORD DestIpAddress, PULONG HopCount, ULONG MaxHops, PULONG RTT)
 {
 	HMODULE icmp;
-	HANDLE (WINAPI* create)(void);
-	BOOL (WINAPI* close)(HANDLE);
-	DWORD (WINAPI* echo)(HANDLE, DWORD, void*, WORD, k95_IPOPT*, void*, DWORD, DWORD);
+	k95_icmpcreate create;
+	k95_icmpclose close;
+	k95_icmpecho echo;
 	HANDLE h;
 	ULONG ttl;
 	BOOL ok = FALSE;
@@ -897,9 +901,9 @@ X95 BOOL WINAPI x95_GetRTTAndHopCount(DWORD DestIpAddress, PULONG HopCount, ULON
 		return FALSE;
 	if (!(icmp = LoadLibraryA("ICMP.DLL")))
 		return FALSE;
-	create = (void*) GetProcAddress(icmp, "IcmpCreateFile");
-	close = (void*) GetProcAddress(icmp, "IcmpCloseHandle");
-	echo = (void*) GetProcAddress(icmp, "IcmpSendEcho");
+	create = (k95_icmpcreate) GetProcAddress(icmp, "IcmpCreateFile");
+	close = (k95_icmpclose) GetProcAddress(icmp, "IcmpCloseHandle");
+	echo = (k95_icmpecho) GetProcAddress(icmp, "IcmpSendEcho");
 	if (create && close && echo && (h = create()) != INVALID_HANDLE_VALUE)
 	{
 		for (ttl = 1 ; ttl <= MaxHops && ttl < 256 && !ok ; ttl++)
@@ -937,9 +941,11 @@ X95 BOOL WINAPI x95_GetRTTAndHopCount(DWORD DestIpAddress, PULONG HopCount, ULON
 	return ok;
 }
 
+#ifndef K95_IN_KEXBASES
 BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID r)
 {
 	if (reason == DLL_PROCESS_ATTACH)
 		DisableThreadLibraryCalls(h);
 	return TRUE;
 }
+#endif
