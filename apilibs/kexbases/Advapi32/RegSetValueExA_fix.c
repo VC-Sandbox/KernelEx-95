@@ -20,6 +20,7 @@
  */
 
 #include <windows.h>
+#include <string.h>
 #include "../k95/k95.h"
 
 /* win95 port: typed default values (k95/k95_regdef.c) */
@@ -47,6 +48,10 @@ LONG WINAPI RegSetValueExA_fix(
 	 * an empty value (measured with verify/k98regv.c). Opera 12's setup writes its OpenWithProgIDs values so. */
 	else if (!lpData && k95_is_win95())
 		lpData = (CONST BYTE*) "";
+	/* Windows 95 keeps only the low 16 bits of a text's length: text of 65540 bytes was "written" as 4. Windows 98
+	 * refuses text that does not end within 16384 bytes (measured with verify/k98reg64.c) */
+	if (dwType == REG_SZ && cbData > 16384 && k95_is_win95() && !memchr(lpData, 0, 16384))
+		return ERROR_INVALID_PARAMETER;
 	/* Windows 95 keeps only a string as a key's default value; 98 stores any type there (k95/k95_regdef.c) */
 	if ((!lpValueName || !lpValueName[0]) && k95_is_win95())
 		return k95_reg_set_default(hKey, lpValueName, Reserved, dwType, lpData, cbData);

@@ -282,6 +282,9 @@ K95API("ADVAPI32", LONG, RegSetValueA, 20, (HKEY hKey, LPCSTR lpSubKey, DWORD dw
 {
 	LONG r;
 	HKEY k;
+	/* text above 64 KB was cut to its length's low 16 bits; 98 refuses text above 16384 bytes (verify/k98reg64.c) */
+	if (dwType == REG_SZ && lpData && k95_is_win95() && !memchr(lpData, 0, 16384))
+		return ERROR_INVALID_PARAMETER;
 	lpSubKey = K95_REGNAME(lpSubKey);	/* one backslash at the end: k95_regname.c */
 	r = RegSetValueA(hKey, lpSubKey, dwType, lpData, cbData);
 	if (r != ERROR_SUCCESS || !k95_is_win95())
