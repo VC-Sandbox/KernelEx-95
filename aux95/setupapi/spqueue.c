@@ -589,7 +589,7 @@ typedef struct
 {
 	fqueue* q;
 	int* idx;
-	char* done;                     /* by position in idx */
+	char* done;                     /* by operation (index in q->ops) */
 	int from, count;                /* the positions to look at */
 	qop* medium;
 	PSP_FILE_CALLBACK_A cb;
@@ -600,32 +600,25 @@ typedef struct
 	DWORD error;                    /* not 0: the callback aborted */
 } cabcopy;
 
-/* the cabinet of a medium: its tag file in the source folder, or in the source root */
+/* the cabinet of a medium: its tag file in the source folder (98 SE does not look in the source root for it) */
 static BOOL medium_cabinet(qop* o, char* cab)
 {
-	int i;
+	char tag[MAX_PATH];
+	DWORD got = 0, sig = 0;
+	HANDLE h;
 	if (!o->tag[0])
 		return FALSE;
-	for (i = 0 ; i < 2 ; i++)
-	{
-		char tag[MAX_PATH];
-		DWORD got = 0, sig = 0;
-		HANDLE h;
-		lstrcpynA(tag, o->tag, sizeof(tag));
-		CharLowerA(tag);
-		lstrcpynA(cab, o->src_root, MAX_PATH);
-		if (!i)
-			path_cat(cab, o->src_path, MAX_PATH);
-		path_cat(cab, tag, MAX_PATH);
-		h = CreateFileA(cab, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-		if (h == INVALID_HANDLE_VALUE)
-			continue;
-		ReadFile(h, &sig, 4, &got, NULL);
-		CloseHandle(h);
-		if (got == 4 && sig == 0x4643534D)      /* MSCF */
-			return TRUE;
-	}
-	return FALSE;
+	lstrcpynA(tag, o->tag, sizeof(tag));
+	CharLowerA(tag);
+	lstrcpynA(cab, o->src_root, MAX_PATH);
+	path_cat(cab, o->src_path, MAX_PATH);
+	path_cat(cab, tag, MAX_PATH);
+	h = CreateFileA(cab, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	if (h == INVALID_HANDLE_VALUE)
+		return FALSE;
+	ReadFile(h, &sig, 4, &got, NULL);
+	CloseHandle(h);
+	return got == 4 && sig == 0x4643534D;       /* MSCF */
 }
 
 static BOOL is_loose(qop* o)
@@ -670,7 +663,7 @@ static BOOL copy_from_cabinet(cabcopy* c, qop* o)
 	{
 		BOOL in_use = FALSE;
 		char newpath[MAX_PATH];
-		e = copy_one(c->temp, dst, style, &in_use);
+		e = copy_one(c->temp, dst, style | SP_COPY_NODECOMP, &in_use);      /* it is out of its container */
 		if (e == COPY_SKIPPED)
 			e = NO_ERROR;
 		if (in_use)
@@ -699,7 +692,7 @@ static BOOL copy_from_cabinet(cabcopy* c, qop* o)
 static BOOL wanted_from_cabinet(cabcopy* c, int k, const char* name)
 {
 	qop* o = &c->q->ops[c->idx[k]];
-	return !c->done[k] && same_media(c->medium, o) && !lstrcmpiA(c->medium->src_path, o->src_path) &&
+	return !c->done[c->idx[k]] && same_media(c->medium, o) && !lstrcmpiA(c->medium->src_path, o->src_path) &&
 			!lstrcmpiA(o->src_file, name);
 }
 
@@ -718,6 +711,7 @@ static UINT CALLBACK cabinet_step(PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
 		if (k == c->count)
 			return FILEOP_SKIP;
 		lstrcpynA(c->name, f->NameInCabinet, sizeof(c->name));
+		SetFileAttributesA(c->temp, FILE_ATTRIBUTE_NORMAL);     /* the file before may have been read-only */
 		lstrcpynA(f->FullTargetName, c->temp, sizeof(f->FullTargetName));
 		return FILEOP_DOIT;
 	}
@@ -726,10 +720,11 @@ static UINT CALLBACK cabinet_step(PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
 		FILEPATHS_A* f = (FILEPATHS_A*) p1;
 		if (f->Win32Error)
 			return NO_ERROR;                /* these copies stay in the queue and fail as missing */
+		SetFileAttributesA(c->temp, FILE_ATTRIBUTE_ARCHIVE);    /* 98 SE does not take over the cabinet's attributes */
 		for (k = c->from ; k < c->count ; k++)
 			if (wanted_from_cabinet(c, k, c->name))
 			{
-				c->done[k] = 1;
+				c->done[c->idx[k]] = 1;
 				if (!copy_from_cabinet(c, &c->q->ops[c->idx[k]]))
 					return c->error;
 			}
@@ -738,12 +733,15 @@ static UINT CALLBACK cabinet_step(PVOID ctx, UINT n, UINT_PTR p1, UINT_PTR p2)
 	return n == SPFILENOTIFY_NEEDNEWCABINET ? NO_ERROR : 0;
 }
 
-/* the copies from position k on that the medium's cabinet has; returns 0 or the error of an abort */
-static DWORD copy_cabinet(fqueue* q, int* idx, char* done, int k, int count, const char* cab, PSP_FILE_CALLBACK_A cb, PVOID ctx)
+/* the copies from position k on that the medium's cabinet has; returns 0 or the error of an abort; *failed: why the
+ * cabinet could not be read to its end, or 0 */
+static DWORD copy_cabinet(fqueue* q, int* idx, char* done, int k, int count, const char* cab, PSP_FILE_CALLBACK_A cb,
+		PVOID ctx, DWORD* failed)
 {
 	char dir[MAX_PATH];
 	DWORD e;
 	cabcopy* c = (cabcopy*) xalloc(sizeof(*c));
+	*failed = NO_ERROR;
 	if (!c)
 		return ERROR_NOT_ENOUGH_MEMORY;
 	c->q = q;
@@ -758,10 +756,13 @@ static DWORD copy_cabinet(fqueue* q, int* idx, char* done, int k, int count, con
 	lstrcpynA(c->cab, cab, sizeof(c->cab));
 	if (GetTempPathA(sizeof(dir), dir) && GetTempFileNameA(dir, "SPC", 0, c->temp))
 	{
-		x95_SetupIterateCabinetA(cab, 0, cabinet_step, c);
+		if (!x95_SetupIterateCabinetA(cab, 0, cabinet_step, c) && !c->error)
+			*failed = GetLastError();
 		SetFileAttributesA(c->temp, FILE_ATTRIBUTE_NORMAL);
 		DeleteFileA(c->temp);
 	}
+	else
+		*failed = GetLastError();
 	e = c->error;
 	xfree(c);
 	return e;
@@ -770,7 +771,7 @@ static DWORD copy_cabinet(fqueue* q, int* idx, char* done, int k, int count, con
 /* the sub-queue of one operation kind; FALSE when the callback aborts */
 static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 {
-	/* idx: the operations in their order; done: positions a cabinet has dealt with (in the same block) */
+	/* idx: the operations in their order; done: operations a cabinet has dealt with (in the same block) */
 	int i, k, count, *idx = (int*) xalloc((q->n + 1) * (2 * sizeof(int) + 1));
 	int* later = idx ? idx + q->n + 1 : NULL;
 	char* done = idx ? (char*) (later + q->n + 1) : NULL;
@@ -806,7 +807,8 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 		UINT end = start + 1, err_n = start + 2;
 		DWORD e, style = o->style, ss, ds;
 		UINT t;
-		if (done[k])
+		DWORD cab_error = NO_ERROR;
+		if (done[idx[k]])
 			continue;
 		op_target(o, dst);
 		op_source(o, src);
@@ -856,7 +858,12 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 				op_source(o, src);
 			}
 			media = o;
-			in_cab = medium_cabinet(o, cab);
+			{
+				int m;
+				in_cab = FALSE;
+				for (m = k ; m < count && !in_cab ; m++)
+					in_cab = same_media(o, &q->ops[idx[m]]) && medium_cabinet(&q->ops[idx[m]], cab);
+			}
 			if (in_cab)
 			{
 				/* the loose files of this medium first; the others keep their order behind them */
@@ -871,6 +878,8 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 				for (m = 0 ; m < n2 ; m++)
 					idx[k + n1 + m] = later[m];
 				o = media = &q->ops[idx[k]];
+				if (done[idx[k]])
+					continue;
 				style = o->style;
 				op_target(o, dst);
 				op_source(o, src);
@@ -879,13 +888,13 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 		if (op == FILEOP_COPY && in_cab && !is_loose(o))
 		{
 			/* the source folder can differ within a medium: each has its own cabinet */
-			if (medium_cabinet(o, cab) && (e = copy_cabinet(q, idx, done, k, count, cab, cb, ctx)) != NO_ERROR)
+			if (medium_cabinet(o, cab) && (e = copy_cabinet(q, idx, done, k, count, cab, cb, ctx, &cab_error)) != NO_ERROR)
 			{
 				xfree(idx);
 				SetLastError(e);
 				return FALSE;
 			}
-			if (done[k])
+			if (done[idx[k]])
 				continue;
 		}
 		fp.Target = dst;
@@ -936,7 +945,7 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 			else
 			{
 				if (compression_info(src, actual, &ss, &ds, &t))
-					e = ERROR_FILE_NOT_FOUND;
+					e = cab_error ? cab_error : ERROR_FILE_NOT_FOUND;
 				else
 					e = copy_one(src, dst, style, &in_use);
 				if (e == COPY_SKIPPED)
@@ -978,9 +987,21 @@ static BOOL commit_ops(fqueue* q, UINT op, PSP_FILE_CALLBACK_A cb, PVOID ctx)
 				}
 				/* FILEOP_RETRY: again */
 				fp.Win32Error = NO_ERROR;
+				if (op == FILEOP_COPY && !is_loose(o) && medium_cabinet(o, cab))
+				{
+					if ((e = copy_cabinet(q, idx, done, k, count, cab, cb, ctx, &cab_error)) != NO_ERROR)
+					{
+						xfree(idx);
+						SetLastError(e);
+						return FALSE;
+					}
+					if (done[idx[k]])
+						break;                  /* STARTCOPY and ENDCOPY were sent for it */
+				}
 			}
 		}
-		notify(cb, ctx, end, (UINT_PTR) &fp, 0);
+		if (!done[idx[k]])
+			notify(cb, ctx, end, (UINT_PTR) &fp, 0);
 	}
 	xfree(idx);
 	notify(cb, ctx, SPFILENOTIFY_ENDSUBQUEUE, op, 0);

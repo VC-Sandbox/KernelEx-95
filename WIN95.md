@@ -2532,8 +2532,8 @@ KernelEx-95's own two DLLs, which follow 98 SE (`core/resolver.cpp`, known95_old
 tables alike). 95's own programs and components keep Microsoft's.
 
 A file queue also copies files that [SourceDisksNames] puts into a cabinet (the tag file field), in 98 SE's order: loose
-files, the cabinet's, missing ones (`verify/k98icab.c`; missing up to pre-release 9, Jet 4.0 SP8's setup failed). Not
-copied: when neither the file nor the tag file is there, 98 SE asks for the medium again without end; here it is a COPYERROR.
+files, the cabinet's, missing ones (`verify/k98icab.c`; missing up to pre-release 9, Jet 4.0 SP8's setup failed). A file from the cabinet
+gets the attribute "archive" only and is not expanded a second time. Not copied: when neither the file nor the tag file is there, 98 SE asks for the medium again without end; here it is a COPYERROR.
 
 KernelEx-95's SETUPAPI reads INF lines as 98 SE's 5.00.1671.1 does (`verify/k98inf.c`, no difference left): a line has a
 key only when its "=" comes before the first comma, a line of one value is its own key, SetupSetDirectoryId changes what

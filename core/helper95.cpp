@@ -39,19 +39,21 @@ struct HELPER
 	LPTHREAD_START_ROUTINE proc;
 	void* param;
 	HANDLE owner;            /* a thread of the program, first the one that started the helper; NULL: none found */
+	DWORD owner_tid;
+	HANDLE second;           /* one more, opened before owner ends: the main thread often returns as soon as a thread it
+	                          * waited for has ended, and then its exit code is the program's */
+	DWORD second_tid;
 	DWORD code;              /* exit code of the last one that ended: the program's exit code, as without the helper */
 	DWORD tid;
 	volatile LONG live;      /* running: counted */
 	volatile LONG used;      /* 0: ended, the record can be used again */
 };
 
-/* shared by all processes, like every variable of this DLL */
-static int helper_index = -1;
-static LONG helper_lock;
-
-static HELPER** helper_list()
+/* the list of this process; records are never taken out, so it can be read and added to without a lock (a lock shared by
+ * all processes could stay locked by a program that is ended while it holds it) */
+static HELPER* volatile* helper_list()
 {
-	return (HELPER**) kexPsGetValue(helper_index);
+	return (HELPER* volatile*) &ProcessStorage::get_instance()->helpers;
 }
 
 /* only helper threads left? A helper counts itself only when it runs, so a thread that is just being created never makes
@@ -59,14 +61,14 @@ static HELPER** helper_list()
 static bool alone()
 {
 	LONG n = 0;
-	HELPER** l = helper_list();
-	for (HELPER* h = l ? *l : NULL ; h ; h = h->next)
+	for (HELPER* h = *helper_list() ; h ; h = h->next)
 		n += h->live;
 	return (LONG) (*pppdbCur)->cNotTermThreads <= n;
 }
 
-/* another thread of the program itself, or NULL */
-static HANDLE own_thread()
+/* a thread of the program itself that still runs, not me->owner_tid; or NULL. For one that has just ended its exit code is
+ * noted in me->code. */
+static HANDLE own_thread(HELPER* me, DWORD* tid)
 {
 	typedef HANDLE (WINAPI *snap_t)(DWORD, DWORD);
 	typedef BOOL (WINAPI *walk_t)(HANDLE, THREADENTRY32*);
@@ -74,7 +76,6 @@ static HANDLE own_thread()
 	snap_t snap = (snap_t) GetProcAddress(k, "CreateToolhelp32Snapshot");
 	walk_t first = (walk_t) GetProcAddress(k, "Thread32First"), next = (walk_t) GetProcAddress(k, "Thread32Next");
 	DWORD pid = GetCurrentProcessId();
-	HELPER** l = helper_list();
 	THREADENTRY32 e;
 	HANDLE s, t = NULL;
 	if (!snap || !first || !next || (s = snap(TH32CS_SNAPTHREAD, 0)) == INVALID_HANDLE_VALUE)
@@ -83,18 +84,21 @@ static HANDLE own_thread()
 	for (BOOL ok = first(s, &e) ; ok && !t ; ok = next(s, &e))
 	{
 		HELPER* h;
-		if (e.th32OwnerProcessID != pid)
+		if (e.th32OwnerProcessID != pid || e.th32ThreadID == me->owner_tid)
 			continue;
-		for (h = l ? *l : NULL ; h && !(h->used && h->tid == e.th32ThreadID) ; h = h->next)
+		for (h = *helper_list() ; h && !(h->used && h->tid == e.th32ThreadID) ; h = h->next)
 			;
 		if (h)
 			continue;
 		t = kexOpenThread(THREAD_ALL_ACCESS, FALSE, e.th32ThreadID);
 		if (t && WaitForSingleObject(t, 0) == WAIT_OBJECT_0)
 		{
-			CloseHandle(t);         /* it is just ending */
+			GetExitCodeThread(t, &me->code);
+			CloseHandle(t);
 			t = NULL;
 		}
+		if (t)
+			*tid = e.th32ThreadID;
 	}
 	CloseHandle(s);
 	return t;
@@ -110,44 +114,51 @@ static DWORD WINAPI helper_start(LPVOID param)
 	InterlockedExchange((LONG*) &h->live, 0);
 	if (h->owner)
 		CloseHandle(h->owner);
-	h->owner = NULL;
+	if (h->second)
+		CloseHandle(h->second);
+	h->owner = h->second = NULL;
 	InterlockedExchange((LONG*) &h->used, 0);
 	return r;
 }
 
-/* a free record of this process's list, or a new one; its list is made at the first use */
+/* the next thread to wait for, when there is no owner */
+static void next_owner(HELPER* h)
+{
+	DWORD tid = 0;
+	if (h->second && WaitForSingleObject(h->second, 0) == WAIT_TIMEOUT)
+	{
+		h->owner = h->second;
+		h->owner_tid = h->second_tid;
+	}
+	else
+	{
+		if (h->second)
+		{
+			GetExitCodeThread(h->second, &h->code);
+			CloseHandle(h->second);
+		}
+		h->owner = own_thread(h, &tid);
+		if (h->owner)
+			h->owner_tid = tid;
+	}
+	h->second = h->owner ? own_thread(h, &h->second_tid) : NULL;
+}
+
+/* a free record of this process's list, or a new one */
 static HELPER* helper_record()
 {
-	HELPER* h = NULL;
-	HELPER** l;
-	while (InterlockedExchange(&helper_lock, 1))
-		Sleep(1);
-	if (helper_index < 0)
-		helper_index = kexPsAllocIndex();
-	l = helper_index < 0 ? NULL : helper_list();
-	if (!l && helper_index >= 0)
-	{
-		l = (HELPER**) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*l));
-		if (l)
-			kexPsSetValue(helper_index, l);
-	}
-	if (l)
-	{
-		for (h = *l ; h && h->used ; h = h->next)
-			;
-		if (!h)
-		{
-			h = (HELPER*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*h));
-			if (h)
-			{
-				h->next = *l;
-				*l = h;
-			}
-		}
-		if (h)
-			h->used = 1;
-	}
-	InterlockedExchange(&helper_lock, 0);
+	HELPER* volatile* l = helper_list();
+	HELPER* h;
+	for (h = *l ; h ; h = h->next)
+		if (!h->used && !InterlockedExchange((LONG*) &h->used, 1))
+			return h;
+	h = (HELPER*) HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*h));
+	if (!h)
+		return NULL;
+	h->used = 1;
+	do
+		h->next = *l;
+	while (!__sync_bool_compare_and_swap(l, h->next, h));
 	return h;
 }
 
@@ -163,8 +174,10 @@ HANDLE kexHelperCreate(LPTHREAD_START_ROUTINE proc, void* param)
 	h->code = 0;
 	h->tid = 0;
 	h->owner = NULL;
+	h->owner_tid = GetCurrentThreadId();
 	DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h->owner, 0, FALSE,
 			DUPLICATE_SAME_ACCESS);
+	h->second = own_thread(h, &h->second_tid);
 	t = CreateThread(NULL, 0, helper_start, h, 0, &tid);
 	if (t)
 		h->tid = tid;
@@ -172,7 +185,9 @@ HANDLE kexHelperCreate(LPTHREAD_START_ROUTINE proc, void* param)
 	{
 		if (h->owner)
 			CloseHandle(h->owner);
-		h->owner = NULL;
+		if (h->second)
+			CloseHandle(h->second);
+		h->owner = h->second = NULL;
 		InterlockedExchange((LONG*) &h->used, 0);
 	}
 	return t;
@@ -183,8 +198,7 @@ HANDLE kexHelperCreate(LPTHREAD_START_ROUTINE proc, void* param)
 DWORD kexHelperWait(HANDLE wake, DWORD ms)
 {
 	DWORD tid = GetCurrentThreadId(), start = GetTickCount(), r;
-	HELPER** l = helper_list();
-	HELPER* h = l ? *l : NULL;
+	HELPER* h = *helper_list();
 	while (h && !(h->live && h->tid == tid))
 		h = h->next;
 	if (!h)
@@ -197,10 +211,19 @@ DWORD kexHelperWait(HANDLE wake, DWORD ms)
 	for (;;)
 	{
 		DWORD gone = GetTickCount() - start, left = ms == INFINITE ? INFINITE : gone >= ms ? 0 : ms - gone;
-		HANDLE w[2];
-		int n = 0;
+		HANDLE w[3];
+		int n = 0, second = -1;
+		if (!h->owner && !alone())
+			next_owner(h);
 		if (h->owner)
+		{
 			w[n++] = h->owner;
+			if (h->second)
+			{
+				second = n;
+				w[n++] = h->second;
+			}
+		}
 		else if (alone())
 		{
 			InterlockedExchange((LONG*) &h->live, 0);
@@ -222,14 +245,37 @@ DWORD kexHelperWait(HANDLE wake, DWORD ms)
 			GetExitCodeThread(h->owner, &h->code);
 			CloseHandle(h->owner);
 			h->owner = NULL;
-			Sleep(20);           /* its thread record goes a moment after its handle is signalled */
-			h->owner = own_thread();
+			next_owner(h);
+			if (!h->owner)
+			{
+				/* a thread's record goes a moment after its handle is signalled */
+				Sleep(20);
+				next_owner(h);
+			}
+			continue;
+		}
+		if (second > 0 && r == WAIT_OBJECT_0 + second)
+		{
+			/* it ended before owner: another one, its exit code does not count */
+			DWORD code = h->code;
+			CloseHandle(h->second);
+			h->second = own_thread(h, &h->second_tid);
+			h->code = code;
 			continue;
 		}
 		if (wake && r == WAIT_OBJECT_0 + n - 1)
 			return WAIT_OBJECT_0;
 		if (r != WAIT_TIMEOUT)
-			return r;
+		{
+			/* a handle is no longer valid (closed by the program): never without a pause */
+			Sleep(left < 500 ? left : 500);
+			if (h->second && WaitForSingleObject(h->second, 0) == WAIT_FAILED)
+				h->second = NULL;
+			else if (h->owner && WaitForSingleObject(h->owner, 0) == WAIT_FAILED)
+				h->owner = NULL;
+			else if (!h->owner || wake)
+				return r;
+		}
 		if (ms != INFINITE && GetTickCount() - start >= ms)
 			return WAIT_TIMEOUT;
 	}

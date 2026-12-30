@@ -31,6 +31,7 @@ public:
 	void* get(int index);
 	bool set(int index, void* value);
 	static int allocate();
+	void* helpers;          /* KernelEx's own threads in the process (helper95.cpp) */
 
 private:
 	static long count;

@@ -1206,10 +1206,12 @@ static FNFDINOTIFY(cab_notify)
 			j->done = TRUE;
 		return TRUE;
 	case fdintNEXT_CABINET:
+	{
+		char newpath[MAX_PATH];
+		newpath[0] = 0;
 		if (j->cb)
 		{
 			CABINET_INFO_A ci;
-			char newpath[MAX_PATH];
 			UINT r;
 			ci.CabinetPath = pfdin->psz3;
 			ci.CabinetFile = pfdin->psz1;
@@ -1230,7 +1232,14 @@ static FNFDINOTIFY(cab_notify)
 					lstrcatA(pfdin->psz3, "\\");
 			}
 		}
+		/* asked again because the next cabinet is not there or is another one: FDI asks until the answer is -1 */
+		if (!newpath[0] && pfdin->fdie != FDIERROR_NONE)
+		{
+			j->err = ERROR_FILE_NOT_FOUND;
+			return -1;
+		}
 		return 0;
+	}
 	default:
 		return 0;
 	}

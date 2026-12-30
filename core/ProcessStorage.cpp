@@ -31,6 +31,7 @@ long ProcessStorage::count;
 
 ProcessStorage::ProcessStorage()
 {
+	helpers = NULL;
 	for (int i = 0 ; i < PS_MAX_INDEX ; i++)
 		data[i] = NULL;
 }

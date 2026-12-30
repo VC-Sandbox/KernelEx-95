@@ -19,6 +19,10 @@ static HANDLE late_ev;
 static DWORD WINAPI late(LPVOID p) { Sleep(2500); return (DWORD) p; }
 static DWORD WINAPI waiter(LPVOID p) { return WaitForSingleObject(late_ev, 4000) == WAIT_OBJECT_0 ? 21 : 22; }
 
+static void timer(LONG ms, LONG period);
+static DWORD WINAPI quick(LPVOID p) { Sleep(500); return 0; }
+static DWORD WINAPI owner(LPVOID p) { timer(600000, 0); return 0; }
+
 static void timer(LONG ms, LONG period)
 {
 	HANDLE (WINAPI *c)(void *, BOOL, LPCSTR) = (void *) GetProcAddress(GetModuleHandleA("KERNEL32.DLL"), "CreateWaitableTimerA");
@@ -42,7 +46,8 @@ static void state(void)
 
 static const char *const cases[] = { "0 nothing", "1 timer not due", "2 periodic timer", "3 registry watch", "4 execution state",
 	"5 all of them", "6 timer, own thread ends 2.5 s later with 9", "7 timer wakes the own thread after 1 s (21)",
-	"8 timer, ExitThread(6)", "9 timer, ExitProcess(4)" };
+	"8 timer, ExitThread(6)", "9 timer, ExitProcess(4)",
+	"A timer in another thread (0), main waits for it", "B timer in main, a thread (0) ends long before main (5)" };
 
 DWORD __stdcall entry(void)
 {
@@ -61,6 +66,8 @@ DWORD __stdcall entry(void)
 		case '7': timer(1000, 0); CreateThread(NULL, 0, waiter, NULL, 0, &tid); break;
 		case '8': timer(600000, 0); ExitThread(6);
 		case '9': timer(600000, 0); ExitProcess(4);
+		case 'A': WaitForSingleObject(CreateThread(NULL, 0, owner, NULL, 0, &tid), INFINITE); break;
+		case 'B': CloseHandle(CreateThread(NULL, 0, quick, NULL, 0, &tid)); timer(600000, 0); Sleep(1500); break;
 		}
 		return 5;
 	}
