@@ -86,7 +86,7 @@
   ;file as it was), over http because Windows 95 has no current https. MSLU_SHA1 = SHA-1 of that file (the one Legacy
   ;Update's page lists, 6bbbe7e68b3630c5e6c73bdf6b9d7806ef079104) as five little-endian DWORDs, checked before it runs
   !ifndef URL_PRODUCT
-    !define URL_PRODUCT "http://web.archive.org/web/20200803205236id_/https://download.microsoft.com/download/b/7/5/b75eace3-00e2-4aa0-9a6f-0b6882c71642/unicows.exe"
+    !define URL_PRODUCT "http://web.archive.org/web/20050930101647id_/https://download.microsoft.com/download/b/7/5/b75eace3-00e2-4aa0-9a6f-0b6882c71642/unicows.exe"
   !endif
   !ifndef MSLU_SHA1
     !define MSLU_SHA1 "e6e7bb6bc530368bdf3bc7e606789d6b049107ef"
@@ -97,7 +97,7 @@
   LangString DESC_LONGPRODUCT ${LANG_ENGLISH} "Microsoft Layer for Unicode on Windows 95, 98, and Me Systems, 1.1.3790.0"
   LangString DESC_PRODUCT_DECISION ${LANG_ENGLISH} "KernelEx needs a Microsoft file that is missing here:$\n\
     UNICOWS.DLL 1.1.3790.0 ($(DESC_SHORTPRODUCT)).$\n$\n\
-    Setup can download it from the Internet Archive (about 210 KB,$\n\
+    Setup can download it from the Internet Archive (about 260 KB,$\n\
     needs a network connection).$\n$\nDownload it now?"
   LangString DESC_PRODUCT_MANUAL ${LANG_ENGLISH} "Setup has stopped and changed nothing. To get UNICOWS.DLL yourself:$\n$\n\
     1. On a computer with a current browser, open$\n     ${URL_MANUAL}$\n     \
