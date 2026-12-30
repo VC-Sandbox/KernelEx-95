@@ -2700,7 +2700,7 @@ leaves nothing behind). On Windows 95 it adds:
   package: TAPI32/RASAPI32 4.10 (98 SE's own versions; 95 has 4.00), WMI (`WBEM\wbemcore.dll`); the Windows 95 year
   2000 update is not detected (no file marker known yet), and the package names of the euro update and of Tahoma
   are to be confirmed;
-- `K95UPD.EXE` (`util/update95`, a program of its own, not part of setup) installs these updates: a checklist with the
+- `K95UPD.EXE` (`util/update95`, a program of its own on the same CD image as setup) installs these updates: a checklist with the
   checks of setup's page; the chosen ones are downloaded from the Internet Archive's copies of Microsoft's own addresses,
   checked (size and SHA-1, `filelist.py`), and installed in order with Microsoft's silent switches; it restarts Windows
   where a setup needs it and goes on by itself (HKLM `Run`, removed at the end). Nothing is installed before everything
