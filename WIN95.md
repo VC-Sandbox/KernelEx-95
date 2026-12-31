@@ -2523,6 +2523,12 @@ The file does not change. Other files, and a copy of KERNEL32.DLL in another fol
 same system keeps its number (98 SE's hotfix 4.10.2225 in Windows 98 mode). SETUPAPI gets the real version, because it decides
 with it whether an installed file is replaced. Test: `verify/k98fver.c`, run in every mode on Windows 95 and 98 SE.
 
+Windows Media Player 9's own package (9.0.0.2980), set to Windows 98 SE mode, now installs on Windows 95 OSR 2 with Microsoft's
+updates: all nine parts report success in WMSETUP.LOG (QEMU with an emulated processor). It was also installed in VMware, there
+unpacked and with pre-release 10. In QEMU/KVM on an AMD Zen 2 processor its setup crashes in most runs (6 of 6 with this version, 1
+of 2 with pre-release 10 and a package without the rule, one crash at the same address), at changing places and on
+instructions such as `push ebx`, although ZENFIX9X was installed. The same disk on the emulated processor does not crash.
+
 ## Internet Explorer 6 on Windows 95
 
 IE 6 SP1's setup refuses Windows 95 unless it runs in KernelEx's Windows 98 mode. Its WININET.DLL and BROWSEUI.DLL
