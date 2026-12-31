@@ -1,11 +1,11 @@
 /*
  *  k98gdi - GDI32 answers of the "gdi" parity items (GPL v2). Run the same EXE on Windows 98 SE and on Windows 95
- *  with KernelEx-95 and diff the logs; no handle or address is printed.
+ *  with KernelEx 95 and diff the logs; no handle or address is printed.
  *    [magic]    SetMagicColors with several DCs, colours and indexes, twice (98's and 95's answer is what 16-bit
  *               GDI.EXE's SETMAGICCOLORS leaves in AX - is 98's a fixed number at all?)
  *    [ccpal]    ColorCorrectPalette with ICM switched on (SetICMMode ICM_ON): the profile, the answer and the
- *               palette entries afterwards (98 corrects through its ICM 2 transform; KernelEx-95 leaves them)
- *    [stubs]    GDI32 exports KernelEx-95 adds as 98's own stubs (GetLayout, SetLayout, EnableEUDC): answer and
+ *               palette entries afterwards (98 corrects through its ICM 2 transform; KernelEx 95 leaves them)
+ *    [stubs]    GDI32 exports KernelEx 95 adds as 98's own stubs (GetLayout, SetLayout, EnableEUDC): answer and
  *               last error
  *    [dclayout] the DC fields Gdi32/TextOut.c reads and writes inside 16-bit GDI's DC (map mode +94h, window
  *               extent +84h, viewport extent +8Ch): SetWorldTransform (KernelEx's NT-mode emulation, when the

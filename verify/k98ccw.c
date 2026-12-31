@@ -5,7 +5,7 @@
  *  Measured on 98 SE (COMCTL32 5.80): every W message works.
  *  Windows 95's COMCTL32 4.70 answers none of them (0, nothing inserted) for the list view, tree view, header, tab
  *  control, status bar, toolbar and tooltip; Unicode programs that drive these controls need Microsoft's COMCTL32
- *  update or Internet Explorer 5 on 95. KernelEx-95 does not translate them.
+ *  update or Internet Explorer 5 on 95. KernelEx 95 does not translate them.
  *  Build: i686-w64-mingw32-gcc -O2 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98ccw.exe k98ccw.c
  *         -lcomctl32
  */

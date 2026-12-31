@@ -1,6 +1,6 @@
 # Building
 
-KernelEx-95 is built on Linux (tested on Debian 13, 64-bit). Nothing from Microsoft is needed.
+KernelEx 95 is built on Linux (tested on Debian 13, 64-bit). Nothing from Microsoft is needed.
 
 ## Tools
 

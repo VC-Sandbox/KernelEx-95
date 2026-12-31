@@ -2,7 +2,7 @@
  *  k98stub - functions Windows 95 has only as "not implemented" stubs (or lacks) and Windows 98 SE has working
  *  (GPL v2). Logs every answer (return value, last error, out parameters) so a Windows 98 SE log and a Windows 95 +
  *  KernelEx log can be compared line by line. All functions are looked up with GetProcAddress (a name that is
- *  missing prints "missing"). KernelEx-95's side: apilibs/kexbases/k95/k95_stubs98.c, k95_shell32.c, k95_menubar.c, k95_alignrects.c.
+ *  missing prints "missing"). KernelEx 95's side: apilibs/kexbases/k95/k95_stubs98.c, k95_shell32.c, k95_menubar.c, k95_alignrects.c.
  *    KERNEL32 VirtualUnlock (and VirtualLock), DefineDosDeviceA (a SUBST drive on the last free letter, removed
  *      again), SetMessageWaitingIndicator
  *    GDI32 SetMagicColors, ColorCorrectPalette; USER32 DrawMenuBarTemp (heights and a checksum of the pixels),
@@ -31,7 +31,7 @@ static int redefine_c;	/* "drivec": also define and remove C: (unknown on 98; th
 static FARPROC fn(const char* dll, const char* name)
 {
 	FARPROC f;
-#ifdef K98STUB_IMPL       /* tools/k95stubtest.c: KernelEx-95's functions on the build machine (wine) */
+#ifdef K98STUB_IMPL       /* tools/k95stubtest.c: KernelEx 95's functions on the build machine (wine) */
 	f = K98STUB_IMPL(dll, name);
 #else
 	HMODULE h = GetModuleHandleA(dll);
@@ -634,7 +634,7 @@ static void t_common(int internal)
 			fprintf(g, "LoadAlterBitmap(%d, blue -> red) -> %s (%lu)", ids[i], b ? "bitmap" : "NULL", LE());
 			if (b && GetObjectA(b, sizeof(bm), &bm))
 			{
-				/* the corners after the replacement: the colour layout (98's pictures and KernelEx-95's own differ,
+				/* the corners after the replacement: the colour layout (98's pictures and KernelEx 95's own differ,
 				 * their background colours and sizes must not) */
 				HDC dc = CreateCompatibleDC(NULL);
 				HGDIOBJ old = SelectObject(dc, b);

@@ -1,10 +1,10 @@
 /*
- *  k95brushtest - build-machine test of KernelEx-95's pattern brushes (apilibs/kexbases/k95/k95_brush.c) (GPL v2).
- *  The probe verify/k98brush.c is built around KernelEx-95's functions and run under wine, with wine's brush
+ *  k95brushtest - build-machine test of KernelEx 95's pattern brushes (apilibs/kexbases/k95/k95_brush.c) (GPL v2).
+ *  The probe verify/k98brush.c is built around KernelEx 95's functions and run under wine, with wine's brush
  *  constructors made to answer as Windows 95's 16-bit GDI does (measured, verify/k98brush.c): NULL for every DIB
  *  section; for a DDB or packed DIB larger than 8x8 a brush of its top-left 8x8 pixels only; NULL for a packed DIB
  *  of more than 64 KB of pixels (95 refused 753x489 at 32 bits and took 128x96). Wine then draws these brushes as 95
- *  does (an 8x8 tile), so every pixel line that shows the whole pattern was drawn by KernelEx-95's code (FillRect,
+ *  does (an 8x8 tile), so every pixel line that shows the whole pattern was drawn by KernelEx 95's code (FillRect,
  *  PatBlt, DefWindowProc; 98 SE draws the 8x8 tile in every other call too). Compare the log with 98 SE's; the
  *  plain probe under wine differs from 98 (wine draws whole patterns everywhere and tiles a 3x5 pattern).
  *    L=/path/to/llvm-mingw/bin
@@ -13,7 +13,7 @@
  *    i686-w64-mingw32-gcc -O1 -o k98brush.exe verify/k98brush.c -lgdi32 && wine k98brush.exe k98brush.log
  *  GDI object serial numbers (16-bit GDI's) are the handle here; no Win16Lock. Expected differences from the plain
  *  run: GetObject's lbHatch of brushes the simulated 95 made from an 8x8 copy ("other": real 95 makes them from the
- *  program's own bitmap or DIB). The static control's WM_CTLCOLORSTATIC brush goes through KernelEx-95's parent
+ *  program's own bitmap or DIB). The static control's WM_CTLCOLORSTATIC brush goes through KernelEx 95's parent
  *  subclass (CreateWindowExA calls k95_static_created as k95_user32.c does): wine's static control then fills with
  *  the NULL brush and the whole pattern is KernelEx's. Metafile records show the simulated 8x8 brush (real 95
  *  records the whole packed DIB of a brush it accepted).

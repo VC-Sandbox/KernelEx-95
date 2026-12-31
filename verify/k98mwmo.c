@@ -1,5 +1,5 @@
 /*
- *  k98mwmo - MsgWaitForMultipleObjectsEx flags (GPL v2). MSGWAIT: KernelEx-95's MsgWaitForMultipleObjectsEx ignored
+ *  k98mwmo - MsgWaitForMultipleObjectsEx flags (GPL v2). MSGWAIT: KernelEx 95's MsgWaitForMultipleObjectsEx ignored
  *  MWMO_ALERTABLE (APCs, waitable-timer completion routines and ReadFileEx completions never ran inside a message
  *  loop) and MWMO_INPUTAVAILABLE. Run on 98 SE and on 95 with KernelEx and diff the logs (times are printed in
  *  buckets, so slices do not show).

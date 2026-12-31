@@ -1,6 +1,6 @@
 /*
- *  k95rntest - build-machine test of KernelEx-95's RegNotifyChangeKeyValue (apilibs/kexbases/k95/k95_regnotify.c)
- *  (GPL v2). The probe verify/k98rnot.c is built around KernelEx-95's function instead of ADVAPI32's and run under
+ *  k95rntest - build-machine test of KernelEx 95's RegNotifyChangeKeyValue (apilibs/kexbases/k95/k95_regnotify.c)
+ *  (GPL v2). The probe verify/k98rnot.c is built around KernelEx 95's function instead of ADVAPI32's and run under
  *  wine: its log then shows what the watcher answers, case by case, for comparison with the same probe on
  *  Windows 98 SE (Microsoft's code) and wine's own RegNotifyChangeKeyValue (NT behaviour).
  *    L=/path/to/llvm-mingw/bin

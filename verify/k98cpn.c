@@ -1,6 +1,6 @@
 /*
  *  k98cpn - the code page names of GetCPInfoExA (GPL v2). Windows 98 SE names each code page from its own resources
- *  ("1252  (ANSI - Latin I)"); KernelEx-95 has a table of these names (common/k95imp.c, k95_cp_names). Prints the code
+ *  ("1252  (ANSI - Latin I)"); KernelEx 95 has a table of these names (common/k95imp.c, k95_cp_names). Prints the code
  *  pages EnumSystemCodePagesA lists (installed and supported), then for every code page 0-65535 that GetCPInfoExA
  *  accepts: the result, the name in quotes, its length, the bytes of the name in hex and how many bytes after the
  *  terminator were written (the buffer is filled with CCh first). Then the rejected calls of a few cases, and the

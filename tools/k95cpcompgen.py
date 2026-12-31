@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 k95cpcompgen.py - generates apilibs/kexbases/k95/k95cpcomp.h, the composition data for MB_COMPOSITE and
-WC_COMPOSITECHECK in KernelEx-95's own single-byte code pages (apilibs/kexbases/k95/k95cp.c).
+WC_COMPOSITECHECK in KernelEx 95's own single-byte code pages (apilibs/kexbases/k95/k95cp.c).
 
 Windows 98 SE decomposes a precomposed character with MB_COMPOSITE (code page 1252: 8Eh -> U+005A U+030C, 775:
 80h -> U+0043 U+0301) and composes a base character and a following combining mark with WC_COMPOSITECHECK before

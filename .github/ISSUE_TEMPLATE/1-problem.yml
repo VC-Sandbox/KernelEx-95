@@ -11,7 +11,7 @@ body:
     id: program
     attributes:
       label: Program and version
-      description: And where it can be downloaded. If it is about installing KernelEx itself, write "installation".
+      description: And where it can be downloaded. If it is about installing KernelEx 95 itself, write "installation".
     validations: {required: true}
   - type: textarea
     id: what
@@ -28,7 +28,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: KernelEx-95 version
+      label: KernelEx 95 version
       description: The release you downloaded. Windows itself only shows 4.5.2.
       placeholder: pre-release 10
     validations: {required: true}
@@ -40,8 +40,8 @@ body:
   - type: dropdown
     id: without_kernelex
     attributes:
-      label: Does it also happen with KernelEx switched off for the program?
-      options: ["I did not try", "Yes", "No", "The program does not start without KernelEx"]
+      label: Does it also happen with KernelEx 95 switched off for the program?
+      options: ["I did not try", "Yes", "No", "The program does not start without KernelEx 95"]
   - type: input
     id: machine
     attributes:

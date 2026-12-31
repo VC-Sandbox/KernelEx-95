@@ -44,12 +44,12 @@ BEGIN
         BLOCK "000004b0"
         BEGIN
             VALUE "CompanyName", "Xeno86\0"
-            VALUE "FileDescription", "KernelEx Core\0"
+            VALUE "FileDescription", "KernelEx 95 Core\0"
             VALUE "FileVersion", _RCVERSION_ "\0"
             VALUE "InternalName", "KernelEx\0"
             VALUE "LegalCopyright", "Copyright © 2009-2010, Xeno86\0"
             VALUE "OriginalFilename", "KernelEx.dll\0"
-            VALUE "ProductName", "KernelEx\0"
+            VALUE "ProductName", "KernelEx 95\0"
             VALUE "ProductVersion", VERSION_STR "\0"
         END
     END
@@ -69,10 +69,10 @@ END
 
 STRINGTABLE DISCARDABLE 
 BEGIN
-    IDS_NODRIVER            "KernelEx was unable to find its kernel driver counterpart.\nPlease reinstall KernelEx."
-    IDS_STUBMISMATCH        "Stub version mismatch (expected: %d, got: %d).\nPlease reinstall KernelEx."
+    IDS_NODRIVER            "KernelEx 95 was unable to find its kernel driver counterpart.\nPlease reinstall KernelEx 95."
+    IDS_STUBMISMATCH        "Stub version mismatch (expected: %d, got: %d).\nPlease reinstall KernelEx 95."
     IDS_OLDVER              "Another KernelEx version has been detected: %s.\nPlease uninstall  all other versions and reinstall latest version."
-    IDS_DRIVERINITFAIL      "KernelEx Virtual Device has failed to initialize."
+    IDS_DRIVERINITFAIL      "The KernelEx 95 Virtual Device has failed to initialize."
 END
 
 #endif    // Neutral resources

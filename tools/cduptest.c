@@ -3,7 +3,7 @@
  *  recording and replaying each hash), run under Wine: verify/k98cdup.c is compiled against the k95 hash functions
  *  (CryptDuplicateHash found by GetProcAddress is the k95 one). Its hash lines must equal the plain k98cdup.exe's
  *  log under Wine (Wine's own CryptDuplicateHash). The key functions are the k95 ones too: CryptDuplicateKey's
- *  lines show KernelEx-95's answers (Wine's own duplicates every key, so those lines differ by design: compare the
+ *  lines show KernelEx 95's answers (Wine's own duplicates every key, so those lines differ by design: compare the
  *  argument-error lines with 98 SE's log instead).
  *    i686-w64-mingw32-g++ -O1 -fpermissive -w -static -o cduptest.exe tools/cduptest.c -ladvapi32
  *    i686-w64-mingw32-gcc -O1 -o k98cdup.exe verify/k98cdup.c -ladvapi32

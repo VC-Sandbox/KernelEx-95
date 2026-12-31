@@ -478,7 +478,7 @@ void KexShlExt::OnInitDialog(HWND hwnd, ModuleSetting* ms)
 		//set KernelEx version
 		unsigned long ver = KexLinkage::instance.m_kexGetKEXVersion();
 		char ver_s[32];
-		snprintf(ver_s, sizeof(ver_s), "KernelEx Core v%d.%d.%d %s", ver>>24,
+		snprintf(ver_s, sizeof(ver_s), "KernelEx 95 v%d.%d.%d %s", ver>>24,
 				(ver>>16) & 0xff, ver & 0xffff, caps & KCC_DEBUG ? "DEBUG" : "");
 		SendMessage(GetDlgItem(hwnd, IDC_KEXVER), WM_SETTEXT, 0, (LPARAM) ver_s);
 	}

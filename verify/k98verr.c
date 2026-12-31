@@ -1,6 +1,6 @@
 /*
  *  k98verr - the Windows version values of HKLM\Software\Microsoft\Windows\CurrentVersion as a program reads them
- *  (GPL v2). VERREG: on Windows 98 SE every program reads 98's values; KernelEx-95 gives programs in a Windows 98 (or
+ *  (GPL v2). VERREG: on Windows 98 SE every program reads 98's values; KernelEx 95 gives programs in a Windows 98 (or
  *  later) mode 98 SE's values for VersionNumber, Version, SubVersionNumber and ProductName, and leaves the default
  *  and Windows 95 modes (and programs KernelEx does not run) 95's.
  *  Run it once per KernelEx mode (default, Windows 98 SE, Windows 2000) on 98 SE and on 95 and diff the logs:

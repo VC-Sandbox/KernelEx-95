@@ -59,7 +59,7 @@ __declspec(dllexport) WORD WINAPI DS_Entry(TW_IDENTITY* origin, DWORD dg, WORD d
 				id->ProtocolMajor = 1;
 				id->ProtocolMinor = 9;
 				id->SupportedGroups = 1 | 2;
-				strcpy(id->Manufacturer, "KernelEx-95 probe");
+				strcpy(id->Manufacturer, "KernelEx 95 probe");
 				strcpy(id->ProductFamily, "k98twn");
 				strcpy(id->ProductName, "K98 Test Source");
 			}

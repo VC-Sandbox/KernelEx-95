@@ -28,8 +28,8 @@
 ;General
 
   ;Name and file
-  Name "KernelEx"
-  Caption "KernelEx ${VERSION} Setup"
+  Name "KernelEx 95"
+  Caption "KernelEx 95 ${VERSION} Setup"
   OutFile "KernelEx-dev.exe"
 
   ;Default installation folder
@@ -95,7 +95,7 @@
 
   LangString DESC_SHORTPRODUCT ${LANG_ENGLISH} "Microsoft Layer for Unicode"
   LangString DESC_LONGPRODUCT ${LANG_ENGLISH} "Microsoft Layer for Unicode on Windows 95, 98, and Me Systems, 1.1.3790.0"
-  LangString DESC_PRODUCT_DECISION ${LANG_ENGLISH} "KernelEx needs a Microsoft file that is missing here:$\n\
+  LangString DESC_PRODUCT_DECISION ${LANG_ENGLISH} "KernelEx 95 needs a Microsoft file that is missing here:$\n\
     UNICOWS.DLL 1.1.3790.0 ($(DESC_SHORTPRODUCT)).$\n$\n\
     Setup can download it from the Internet Archive (about 260 KB,$\n\
     needs a network connection).$\n$\nDownload it now?"
@@ -120,19 +120,19 @@ Function PageDefConfig
   nsDialogs::Create /NOUNLOAD 1018
   Pop $0
 
-  !insertmacro MUI_HEADER_TEXT "Default configuration" "Choose default configuration of KernelEx."
-  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 40 "You can choose default KernelEx configuration here. This configuration will be used for all applications for which no other configuration is specified."
+  !insertmacro MUI_HEADER_TEXT "Default configuration" "Choose default configuration of KernelEx 95."
+  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 40 "You can choose default KernelEx 95 configuration here. This configuration will be used for all applications for which no other configuration is specified."
   Pop $R0
   
-  nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTORADIOBUTTON}|${BS_VCENTER}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_GROUP}|${WS_TABSTOP} 0 10 75 100% 30 "Enable KernelEx extensions for all applications (recommended)"
+  nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTORADIOBUTTON}|${BS_VCENTER}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_GROUP}|${WS_TABSTOP} 0 10 75 100% 30 "Enable KernelEx 95 extensions for all applications (recommended)"
   Pop $ENABLEBUTTON
   ${NSD_OnClick} $ENABLEBUTTON ToggleWarning
   
-  nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTORADIOBUTTON}|${BS_TOP}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 10 105 100% 30 "Disable KernelEx extensions"
+  nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTORADIOBUTTON}|${BS_TOP}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 10 105 100% 30 "Disable KernelEx 95 extensions"
   Pop $R0
   ${NSD_OnClick} $R0 ToggleWarning
   
-  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 175 100% 40 "If you choose to disable KernelEx extensions, programs you run won't get extended API functions by default. You will have to enable KernelEx extensions individually for applications which require newer Windows versions. This choice is better if you're paranoid."
+  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 175 100% 40 "If you choose to disable KernelEx 95 extensions, programs you run won't get extended API functions by default. You will have to enable KernelEx 95 extensions individually for applications which require newer Windows versions. This choice is better if you're paranoid."
   Pop $WARNING_TEXT
 
   SendMessage $ENABLEBUTTON ${BM_SETCHECK} 1 0
@@ -140,7 +140,7 @@ Function PageDefConfig
   ;Windows 95 only: SSE95.VXD gives the programs KernelEx runs SSE; the box (off unless chosen, kept on an upgrade) gives
   ;it to every program. The install section has written both values already (a silent setup has no pages).
   ${If} ${IsWin95}
-    nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTOCHECKBOX}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_GROUP}|${WS_TABSTOP} 0 10 140 100% 30 "Windows 95: let programs without KernelEx use SSE too (no effect on processors without SSE)"
+    nsDialogs::CreateItem /NOUNLOAD BUTTON ${BS_AUTOCHECKBOX}|${BS_MULTILINE}|${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_GROUP}|${WS_TABSTOP} 0 10 140 100% 30 "Windows 95: let programs without KernelEx 95 use SSE too (no effect on processors without SSE)"
     Pop $SSEBUTTON
     ReadRegDWORD $R0 HKLM "System\CurrentControlSet\Services\VxD\SSE95" "AllPrograms"
     ${If} $R0 == 1
@@ -180,7 +180,7 @@ Function ToggleWarning
 FunctionEnd
 
 ;--------------------------------
-;Windows 95 only: which of Microsoft's free updates for Windows 95 are missing. KernelEx-95 makes Windows 95 do
+;Windows 95 only: which of Microsoft's free updates for Windows 95 are missing. KernelEx 95 makes Windows 95 do
 ;what Windows 98 SE does, but parts of that are Microsoft components KernelEx must not include: these come from
 ;Microsoft's own updates for Windows 95 (the "Route A" set, see WIN95.md). The check never blocks and downloads
 ;nothing; it lists every update in install order with a mark - [X] installed (with the version found) or [ ] missing -
@@ -340,9 +340,9 @@ Function K95LogUpdates
   ${If} ${Errors}
     StrCpy $R0 ""
   ${Else}
-    FileWrite $R0 "KernelEx ${VERSION} on Windows 95: Microsoft's free updates for Windows 95 for what Windows 98 SE can do$\r$\n"
+    FileWrite $R0 "KernelEx 95 ${VERSION}: Microsoft's free updates for Windows 95 for what Windows 98 SE can do$\r$\n"
     FileWrite $R0 "[X] = installed, [  ] = missing ($UPD95_COUNT missing). Install the missing ones in this order;$\r$\n"
-    FileWrite $R0 "KernelEx works without them, programs that need them do not.$\r$\n$\r$\n"
+    FileWrite $R0 "KernelEx 95 works without them, programs that need them do not.$\r$\n$\r$\n"
   ${EndIf}
   DetailPrint "Microsoft updates for Windows 95 missing: $UPD95_COUNT (checklist: $INSTDIR\UPDATES95.TXT)"
   ;each line into the file and the details log (silent setup too)
@@ -379,7 +379,7 @@ Function PageUpdates95
   nsDialogs::Create /NOUNLOAD 1018
   Pop $0
   !insertmacro MUI_HEADER_TEXT "Microsoft updates for Windows 95" "[X] installed, [  ] missing: $UPD95_COUNT missing on this computer."
-  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 52 "Parts of what Windows 98 SE has come from Microsoft's free updates for Windows 95, which KernelEx does not include. [X] = installed (version found), [  ] = missing: install the missing ones in this order. This list is also saved as UPDATES95.TXT in the KernelEx folder."
+  nsDialogs::CreateItem /NOUNLOAD STATIC ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS} 0 0 0 100% 52 "Parts of what Windows 98 SE has come from Microsoft's free updates for Windows 95, which KernelEx 95 does not include. [X] = installed (version found), [  ] = missing: install the missing ones in this order. This list is also saved as UPDATES95.TXT in the KernelEx folder."
   Pop $R0
   nsDialogs::CreateItem /NOUNLOAD EDIT ${WS_VISIBLE}|${WS_CHILD}|${WS_CLIPSIBLINGS}|${WS_VSCROLL}|${ES_MULTILINE}|${ES_AUTOVSCROLL} ${WS_EX_CLIENTEDGE} 0 56 100% -56 ""
   Pop $R0
@@ -781,7 +781,7 @@ Section "Install"
   WriteRegDWORD HKLM "System\CurrentControlSet\Control\MPRServices\KernelEx" "StackSize" 0x1000
   
   ;Store uninstaller key
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\KernelEx" "DisplayName" "KernelEx ${VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\KernelEx" "DisplayName" "KernelEx 95 ${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\KernelEx" "UninstallString" '"$INSTDIR\uninstall.exe"'
   
   ;Write verifier
@@ -799,8 +799,11 @@ Section "Install"
     CreateDirectory "$SMPROGRAMS\$StartMenuFolder"
     CreateShortCut "$SMPROGRAMS\$StartMenuFolder\Release Notes.lnk" "$INSTDIR\Release Notes.txt"
     CreateShortCut "$SMPROGRAMS\$StartMenuFolder\Verify Installation.lnk" "$INSTDIR\verify.exe"
-    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\KernelEx Home Page.lnk" "http://kernelex.sourceforge.net/"
-    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\KernelEx Wiki.lnk" "http://kernelex.sourceforge.net/wiki/"
+    ;the names used before the name was KernelEx 95
+    Delete "$SMPROGRAMS\$StartMenuFolder\KernelEx Home Page.lnk"
+    Delete "$SMPROGRAMS\$StartMenuFolder\KernelEx Wiki.lnk"
+    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\KernelEx 95 Home Page.lnk" "https://github.com/VC-Sandbox/KernelEx-95"
+    CreateShortCut "$SMPROGRAMS\$StartMenuFolder\Original KernelEx Wiki.lnk" "http://kernelex.sourceforge.net/wiki/"
     CreateShortCut "$SMPROGRAMS\$StartMenuFolder\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   !insertmacro MUI_STARTMENU_WRITE_END
 

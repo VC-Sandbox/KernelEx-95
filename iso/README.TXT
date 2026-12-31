@@ -1,11 +1,11 @@
-KernelEx-95 - Windows 98 programs (and more) on Windows 95
+KernelEx 95 - Windows 98 programs (and more) on Windows 95
 ==========================================================
 
-This CD holds the KernelEx-95 setup and a program that gets
+This CD holds the KernelEx 95 setup and a program that gets
 Microsoft's updates for Windows 95. It contains no Microsoft files.
 
   K95UPD.EXE     downloads and installs updates for Windows 95
-  K95SETUP.EXE   the KernelEx-95 setup program
+  K95SETUP.EXE   the KernelEx 95 setup program
   LICENSE.TXT    the GNU General Public License, version 2
   README.TXT     this file
 
@@ -29,7 +29,7 @@ To install
 4. Restart Windows when setup asks for it.
 
 To choose the Windows version a program sees, right-click the program,
-open Properties and use the KernelEx tab.
+open Properties and use the KernelEx 95 tab.
 
 This is a pre-release. Make a backup, or a snapshot of a virtual
 machine, before you install it.

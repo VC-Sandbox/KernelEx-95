@@ -14,7 +14,7 @@ BLOCK "StringFileInfo"
 		VALUE "InternalName", "gdiext"
 		VALUE "LegalCopyright", "Tihiy"
 		VALUE "OriginalFilename", "gdiext"
-		VALUE "ProductName", "KernelEx supplementary libraries"
+		VALUE "ProductName", "KernelEx 95 supplementary libraries"
 		VALUE "ProductVersion", "5.00.2218.1"
 	}
 }

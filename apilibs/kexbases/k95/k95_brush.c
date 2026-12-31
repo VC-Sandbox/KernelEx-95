@@ -700,7 +700,7 @@ static BITMAPINFO* packed32_corner(const BITMAPINFO* pk, int pw, int ph, int w, 
 
 /* the header fields 98 SE writes into the WMF dibpattern record (style 5) of a full-size DIB section brush (k98brush
  * [wmfhdr], s98h: biSizeImage the size of the bits - 16384 for 64x64/32, 12288 for 64x64/24, 4096 for 64x64/8,
- * 64516 for 127x127/32 - and biClrUsed 256 for the 8-bit one, where KernelEx-95's packed copy had 0 and 0; the
+ * 64516 for 127x127/32 - and biClrUsed 256 for the 8-bit one, where KernelEx 95's packed copy had 0 and 0; the
  * probe's DIB sections were made with both 0). 95 writes the record from the real brush's packed DIB as it is, so the
  * copy carries them; the colour table keeps its 1 << bpp entries (0 meant the same). Packed DIB and DDB brushes keep
  * what they have (98: 0 there too, [wmfhdr] packed8, packed32 64, ddb64, ddb8x8) */

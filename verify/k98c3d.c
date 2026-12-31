@@ -1,6 +1,6 @@
 /*
  *  k98c3d - CTL3D32.DLL (GPL v2). Windows 98 SE installs CTL3D32 2.31 in SYSTEM; Windows 95 (also with updates) has
- *  only the 16-bit CTL3DV2, and KernelEx-95 serves its own for the programs it runs (aux95/ctl3d32, inventory item
+ *  only the 16-bit CTL3DV2, and KernelEx 95 serves its own for the programs it runs (aux95/ctl3d32, inventory item
  *  CTL3D32). Calls every export with real windows (a dialog with an edit, a button, a list box, a combo box and a
  *  static) and logs return values, whether window procedures were replaced, the brush and colours of
  *  Ctl3dCtlColorEx and the last error, so a 98 SE log and a 95 + KernelEx log can be compared line by line.

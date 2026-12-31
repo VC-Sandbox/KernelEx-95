@@ -1,6 +1,6 @@
 /*
  *  k98dirn - folders listed as DIRNUL= in WININIT.INI, removed at the next start (GPL v2). Inventory item DIRNUL.
- *  Windows 98's WININIT removes them; Windows 95's leaves them. KernelEx-95 removes the ones its programs wrote at
+ *  Windows 98's WININIT removes them; Windows 95's leaves them. KernelEx 95 removes the ones its programs wrote at
  *  the next start (apilibs/kexbases/k95/k95_dirnul.c records them when the program ends, core/dirnul95.cpp removes
  *  them in MPREXE). This probe is such a program:
  *    k98dirn setup     makes C:\K98DIRN\... and writes the [rename] lines below into a new WININIT.INI
@@ -123,7 +123,7 @@ static void report(void)
 		GetFileAttributesA(ROOT "\\H\\h.txt") == (DWORD) -1 ? "gone" : "exists",
 		GetFileAttributesA(ROOT "\\S\\s.txt") == (DWORD) -1 ? "gone" : "exists",
 		GetFileAttributesA(ROOT "\\T\\A\\B\\t.txt") == (DWORD) -1 ? "gone" : "exists");
-	/* informational: KernelEx-95's records (none on 98, none once processed) */
+	/* informational: KernelEx 95's records (none on 98, none once processed) */
 	if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\KernelEx\\Dirnul95", 0, KEY_READ, &k))
 	{
 		DWORD n = 0;

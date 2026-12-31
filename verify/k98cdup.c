@@ -1,5 +1,5 @@
 /*
- *  k98cdup - CryptDuplicateHash / CryptDuplicateKey (GPL v2). CRYPTDUP: KernelEx-95 failed both with
+ *  k98cdup - CryptDuplicateHash / CryptDuplicateKey (GPL v2). CRYPTDUP: KernelEx 95 failed both with
  *  ERROR_CALL_NOT_IMPLEMENTED; 98 SE's ADVAPI32 asks the provider (CPDuplicateHash/Key). Run on 98 SE and on 95
  *  (with Internet Explorer 5's providers) and diff the logs.
  *  For the base (PROV_RSA_FULL) and, when present, the enhanced provider: MD5 and SHA-1 duplicated after part of the
@@ -263,7 +263,7 @@ static void keys(HCRYPTPROV p, const char* pname)
 }
 
 /* parity round 4: keys that were not derived or imported - CryptGenKey (random RC4 and RC2 session keys) and
- * CryptGetUserKey (the container's key exchange pair). How 98 SE answers decides whether KernelEx-95 must
+ * CryptGetUserKey (the container's key exchange pair). How 98 SE answers decides whether KernelEx 95 must
  * duplicate them (95: ERROR_CALL_NOT_IMPLEMENTED, no record to rebuild them from) */
 static void dupcheck(HCRYPTKEY k, const char* pname, const char* kname)
 {
@@ -437,7 +437,7 @@ static void prov(const char* name, const char* tag)
 	userkey(name, tag);
 }
 
-/* parity round 8: what a caller sees of CryptGenKey session keys and of their copies (KernelEx-95 now makes them from
+/* parity round 8: what a caller sees of CryptGenKey session keys and of their copies (KernelEx 95 now makes them from
  * material of its own): every KP_ parameter (the salt as its length and whether it is all zero, the copy's salt
  * compared with the original's), for several algorithms and flags; in a container with a key exchange pair also
  * whether the key can be exported as a SIMPLEBLOB (CRYPT_EXPORTABLE kept as asked) */
@@ -593,7 +593,7 @@ static void provinfo(const char* name, const char* tag)
 }
 
 /* parity round 9: which forms of outside key material each provider takes in a CRYPT_VERIFYCONTEXT handle (the
- * handle 98 SE's [genkey]/[genprop] keys live in). KernelEx-95 makes CryptGenKey session keys from material of its
+ * handle 98 SE's [genkey]/[genprop] keys live in). KernelEx 95 makes CryptGenKey session keys from material of its
  * own so that they can be copied; for keys longer than SHA-1's 160 bits (3DES) that needs a way to put more than one
  * hash value into a key. Under Wine 95's RSAENH 5.0.1877.8 refuses every import form below with NTE_PERM and derives
  * 3DES from SHA-1 by Microsoft's documented extension (only the hash's 160 bits) - these lines measure the real
@@ -871,7 +871,7 @@ static void keyin(const char* name, const char* tag)
 }
 
 /* parity round 10: CryptGenKey session keys longer than 160 bits (3DES-192) and 3DES-112 in a CRYPT_VERIFYCONTEXT
- * handle: duplicated, whether the copy decrypts what the original encrypts, argument errors (dupcheck). KernelEx-95
+ * handle: duplicated, whether the copy decrypts what the original encrypts, argument errors (dupcheck). KernelEx 95
  * makes them from its own 160-bit seed through CryptDeriveKey's documented SHA-1 extension */
 static void gen3des(const char* name, const char* tag)
 {

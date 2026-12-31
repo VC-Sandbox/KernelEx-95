@@ -1,5 +1,5 @@
 /*
- *  dtexttest - Wine harness for KernelEx-95's DrawText layout (GPL v2): verify/k98dtxt.c built with DrawTextA/W and
+ *  dtexttest - Wine harness for KernelEx 95's DrawText layout (GPL v2): verify/k98dtxt.c built with DrawTextA/W and
  *  DrawTextExA/W replaced by the layout of apilibs/kexbases/k95/k95_dtengine.h (plain GDI text functions behind it,
  *  no euro conversion - that is KernelEx's GDI part, k95_eurotext.c). Run it and the plain k98dtxt.exe under Wine
  *  and compare the two logs: the differences are where KernelEx's layout departs from Wine's user32.

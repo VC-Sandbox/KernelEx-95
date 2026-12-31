@@ -1,6 +1,6 @@
 /*
  *  k98ks - KSUSER.DLL (GPL v2), the user-mode kernel streaming functions. Windows 98 SE has KSUSER.DLL; Windows 95
- *  has none, and KernelEx-95 serves its own to the programs it runs (aux95/ksuser, inventory item KSUSER). The probe
+ *  has none, and KernelEx 95 serves its own to the programs it runs (aux95/ksuser, inventory item KSUSER). The probe
  *  imports KSUSER statically, as VFWWDM32, ENHXOVR and KSPROXY.AX do (on a system without it, it does not start),
  *  and calls each function with valid structures on NULL, INVALID_HANDLE_VALUE, a file handle and an event handle,
  *  logging the return value, whether the output handle was written and the last error. Neither 98 SE in the test
@@ -30,7 +30,7 @@ DWORD WINAPI KsCreateTopologyNode(HANDLE, KSNODE_CREATE*, ACCESS_MASK, HANDLE*);
 static FILE* g;
 
 /* which KSUSER.DLL answers: the system folder's (98 SE's own, or one DirectX installed on 95) or another one (on 95
-   KernelEx-95's from its own folder), and its file version (VERSION.DLL loaded at run time: the build line stays) */
+   KernelEx 95's from its own folder), and its file version (VERSION.DLL loaded at run time: the build line stays) */
 static void which_dll(void)
 {
 	char path[MAX_PATH], sys[MAX_PATH], *s;

@@ -1,6 +1,6 @@
 /*
  *  k98rbb - rebar bands of Internet Explorer 4's size (GPL v2). Windows 98 SE has COMCTL32 5.80, Windows 95 OSR2
- *  4.70, which knows REBARBANDINFO only up to wID (38h) and lacks RB_GETBANDINFOA/W; KernelEx-95 converts for the
+ *  4.70, which knows REBARBANDINFO only up to wID (38h) and lacks RB_GETBANDINFOA/W; KernelEx 95 converts for the
  *  programs it runs (apilibs/kexbases/k95/k95_rebar.c, inventory item REBAR: MFC 7.1 / FileZilla 2.2.22).
  *  Inserts, sets, reads and deletes bands with cbSize 30h, 38h, 3Ch, 50h and 64h, A and W, and logs every answer
  *  and field, so a 98 SE log and a 95 + KernelEx log can be compared line by line. Fields the call must not touch

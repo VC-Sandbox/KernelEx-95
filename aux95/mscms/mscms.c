@@ -4,7 +4,7 @@
  *  MSCMS.DLL for Windows 95: Image Color Management 2.0 (inventory item ICM2). Windows 98 SE has ICM 2.0
  *  (MSCMS.DLL 5.00.1977.1 with 58 exports, ICM32.DLL 2.0 as its colour matching module); Microsoft never shipped
  *  ICM 2.0 for Windows 95 (95 has ICM 1.0 only: ICM32.DLL 4.00.408, used by GDI), so programs importing MSCMS.DLL
- *  did not start (the Flash Player 11.2 setup). KernelEx-95 serves this DLL to the programs it runs (KnownDLLs95).
+ *  did not start (the Flash Player 11.2 setup). KernelEx 95 serves this DLL to the programs it runs (KnownDLLs95).
  *
  *  Written from the public ICC specification (ICC.1:1998-09, profile format 2.x) and Microsoft's public ICM 2.0
  *  documentation; every answer where those leave room was measured by calling Windows 98 SE's MSCMS.DLL as a

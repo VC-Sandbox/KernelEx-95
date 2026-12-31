@@ -18,7 +18,7 @@ What the words mean:
   own, such as a codec pack
 - **error or crash**: an error message or a crash
 
-"Default" means that no mode was set by hand. KernelEx's own list still chooses modes for some programs.
+"Default" means that no mode was set by hand. KernelEx 95's own list still chooses modes for some programs.
 
 | Program | Mode | Windows 95 | Windows 98 SE |
 |---|---|---|---|
@@ -172,10 +172,8 @@ Both refuse Windows 95 by themselves. With Windows 98 SE mode for their setup pr
 ## Known limits
 
 - One registry value can hold 16300 bytes on Windows 95 (16384 on Windows 98).
-- Setups that check the version of the file `KERNEL32.DLL` still see Windows 95, also with a mode set. Windows Media Player 9
-  is one; unpacking it with 7-Zip gets around that. Whether that player then works well was not tested.
-- With SoftGPU installed, PC Wizard 2010 can crash in SoftGPU's `MESA3D.DLL`, also without KernelEx.
-- Windows 95 itself hangs in about one of 200 shutdowns, also without KernelEx.
+- With SoftGPU installed, PC Wizard 2010 can crash in SoftGPU's `MESA3D.DLL`, also without KernelEx 95.
+- Windows 95 itself hangs in about one of 200 shutdowns, also without KernelEx 95.
 - Not possible: Windows 98's WDM drivers (most USB devices), several monitors.
 
 The complete list of differences from Windows 98 SE is in

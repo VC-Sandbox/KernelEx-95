@@ -4,7 +4,7 @@
  *  with harmless/bogus arguments in a child process of its own (a fault ends only that case); the log shows whether
  *  it exists, its return value, the last error (set to 12345678h before the call) and output arguments.
  *    k98k32i          (log k98k32i.log beside the EXE)
- *  98 SE gives the reference; KernelEx-95's answers are reasoned (apilibs/kexbases/k95/k95_k32int.c, k95_ntdll.c).
+ *  98 SE gives the reference; KernelEx 95's answers are reasoned (apilibs/kexbases/k95/k95_k32int.c, k95_ntdll.c).
  *  Build: i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98k32i.exe k98k32i.c
  */
 #include <windows.h>

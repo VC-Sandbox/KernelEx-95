@@ -3,7 +3,7 @@
  *  brush draws. Windows 98 SE makes pattern brushes from DIB sections and from bitmaps of any size and fills with the
  *  whole bitmap as the tile in FillRect and PatBlt (other calls: its top-left 8x8 pixels); Windows 95's 16-bit GDI
  *  refuses DIB sections and tiles only the top-left 8x8 pixels
- *  (KernelEx-95: apilibs/kexbases/k95/k95_brush.c). Run it on both and diff the logs: no handle or address is
+ *  (KernelEx 95: apilibs/kexbases/k95/k95_brush.c). Run it on both and diff the logs: no handle or address is
  *  printed, only results and pixel counts.
  *
  *  Pixel lines: "tile" counts the pixels that are what the whole pattern (tiled from the brush origin, with the ROP)
@@ -46,7 +46,7 @@
  *  Usage: k98brush [log [printer]]       (default C:\K98BRUSH.LOG; [printer] only with a printer name)
  *  Build (no SSE, Windows 4.0):
  *    i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98brush.exe k98brush.c -lgdi32
- *  tools/k95brushtest.c builds it around KernelEx-95's functions for a run under wine.
+ *  tools/k95brushtest.c builds it around KernelEx 95's functions for a run under wine.
  */
 #ifndef WINVER
 #define WINVER 0x0400
@@ -1424,7 +1424,7 @@ static void sec_diag(void)
 /********************************* round 9 additions (logged after [invalid3]) *********************************/
 
 /* [small2] the sizes between "a side below 8" (white on 98) and 8x8 (tiled) that were not measured: is the rule
- * really "either side < 8"? (KernelEx-95 leaves such patterns to 95's own brush) */
+ * really "either side < 8"? (KernelEx 95 leaves such patterns to 95's own brush) */
 static void sec_small2(void)
 {
 	static const int sz[][2] = { { 8, 7 }, { 7, 8 }, { 7, 9 }, { 9, 7 }, { 9, 9 }, { 7, 7 } };
@@ -1503,7 +1503,7 @@ static void make_brush_dibits(pbrush* b, int bpp)
  * / 8a0f9676 with the brush of an 8x8 32-bit DDB, 95's own brush other colours, and 98's packed / DIB-section
  * brushes of the same pixels other sums again. Which construction gives 98's DDB colours on 95? The same 8x8 DDB as
  * packed DIBs at what GetDIBits answers for 32, 24, 16, 8, 4 and 1 bits, and as a 16-bit (5-5-5) packed DIB of the
- * pattern. A line whose sum equals 98's "dib8 ddb32 8x8" sum names the construction KernelEx-95 could use. */
+ * pattern. A line whose sum equals 98's "dib8 ddb32 8x8" sum names the construction KernelEx 95 could use. */
 static void sec_dib8ddb(void)
 {
 	static const int bpps[] = { 32, 24, 16, 8, 4, 1 };
@@ -1726,8 +1726,8 @@ static void sec_meta(void)
 /* [pklimit] 32-bit packed DIB pattern brushes of growing size (CreateDIBPatternBrushPt), a FillRect recorded into an
  * enhanced and a Windows metafile: whether a brush is made, the size of the bitmap the brush record holds and what
  * playing back draws. 98 SE records the whole pattern ([emf]); 95 records its brush's bitmap, the whole packed DIB
- * for the 128x96 one of [emf] and the 8x8 corner KernelEx-95 makes where 95 refuses the packed DIB (753x489): where
- * between them 95's limit lies decides whether KernelEx-95 could give metafiles the whole pattern through 95's own
+ * for the 128x96 one of [emf] and the 8x8 corner KernelEx 95 makes where 95 refuses the packed DIB (753x489): where
+ * between them 95's limit lies decides whether KernelEx 95 could give metafiles the whole pattern through 95's own
  * brush of a full-size packed copy. */
 static void sec_pklimit(void)
 {
@@ -1814,7 +1814,7 @@ static void sec_pklimit(void)
 
 /* [mfbrush] (added later) the brush records of more large brushes - DIB sections of 32, 24 and 8 bits, DDBs of
  * the screen's depth, around 95's packed DIB limit (a 127x127 32-bit packed DIB is the largest 95 took in
- * [pklimit]) - a FillRect recorded into an EMF and a WMF, and two shapes on the 8-bit DIB target: KernelEx-95 makes
+ * [pklimit]) - a FillRect recorded into an EMF and a WMF, and two shapes on the 8-bit DIB target: KernelEx 95 makes
  * the real brush of a 32-bit DIB section and of a colour DDB a full-size 32-bit packed DIB where 95 takes one, so 95
  * records the whole pattern as 98 does ([emf] dibsec753 / ddb64); do 98's records of 24- and 8-bit DIB sections
  * keep their depth, and do 98's 8-bit target colours of large DDB brushes ("dib8 ddb64") follow the DDB or the DIB? */

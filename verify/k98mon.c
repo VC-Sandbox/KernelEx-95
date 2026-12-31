@@ -1,6 +1,6 @@
 /*
  *  k98mon - monitor and display API, GetSystemMetrics 0..90, GetSysColor 0..30 and the wheel settings, as Windows
- *  98 SE answers them (GPL v2). Windows 95 has one display and no multi-monitor API; KernelEx-95 answers for
+ *  98 SE answers them (GPL v2). Windows 95 has one display and no multi-monitor API; KernelEx 95 answers for
  *  programs (common/k95imp.c, apilibs/kexbases/k95/k95_user32.c). Run on 98 SE and on 95 + KernelEx with the same
  *  display driver, resolution and mouse, and diff the logs. Prints:
  *    GetSystemMetrics 0..90 and GetSysColor 0..30 (one line each);

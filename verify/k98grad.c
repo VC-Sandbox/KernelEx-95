@@ -1,7 +1,7 @@
 /*
  *  k98grad - Windows 98's gradient title bars, pixel by pixel (GPL v2). Inventory item GRADCAP.
  *  Windows 98 paints the caption of a window from COLOR_(IN)ACTIVECAPTION to COLOR_GRADIENT(IN)ACTIVECAPTION when
- *  SPI_GETGRADIENTCAPTIONS is on; Windows 95 paints it solid. KernelEx-95 paints the gradient over 95's caption for
+ *  SPI_GETGRADIENTCAPTIONS is on; Windows 95 paints it solid. KernelEx 95 paints the gradient over 95's caption for
  *  the windows of programs it runs (apilibs/kexbases/k95/k95_gradcap.c) with a formula fitted to k98capt's three
  *  pixels; this probe records the whole caption so the formula can be made exact. Run on 98 SE (KernelEx off: the
  *  reference) and on 95 with KernelEx, and diff.

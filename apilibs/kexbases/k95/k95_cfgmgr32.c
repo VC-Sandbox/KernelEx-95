@@ -1,7 +1,7 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  CFGMGR32 functions for Windows 95 (see k95.h). Windows 95 has no CFGMGR32.DLL; KernelEx-95 serves its own
+ *  CFGMGR32 functions for Windows 95 (see k95.h). Windows 95 has no CFGMGR32.DLL; KernelEx 95 serves its own
  *  (aux95/cfgmgr32) while none is installed. A Microsoft update installs CFGMGR32 4.10.1422 on some 95 machines
  *  (the parity test machine has it): its plain A functions are real (CONFIGMG), but every _Ex and W form is a stub
  *  that returns 2Ch, and CM_Reset_Children_Marks and CM_Get_Child leave the last error alone where Windows 98 SE's

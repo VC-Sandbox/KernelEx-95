@@ -5,7 +5,7 @@
  *  such streams in their forms.
  *  Measured on 98 SE (COMCTL32 5.80): 0x0100, 0x0800, 0x1000 read (0x1000 without a mask moves the stream 2 bytes
  *  further), 0x0200, 0x0400, 0x4000, 0x8000 refused, 0x2000 read only for lists with a mask.
- *  Windows 95's COMCTL32 4.70 refuses 0x1000 and 0x2000; with KernelEx-95 it reads both as 98 does.
+ *  Windows 95's COMCTL32 4.70 refuses 0x1000 and 0x2000; with KernelEx 95 it reads both as 98 does.
  *  After the single bits: combinations (0x3000, 0x2800, 0x2100, 0x1800) with the stream position also after a
  *  refusal (not measured on 98 yet).
  *  Build: i686-w64-mingw32-gcc -O2 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98il.exe k98il.c

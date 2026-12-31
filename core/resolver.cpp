@@ -77,7 +77,7 @@ static bool known95_exists(const char* dir, int len, const char* name)
 }
 
 /* The SETUPAPI 4.00 and CFGMGR32 4.10.1422 Microsoft's updates put on Windows 95 lack Windows 98's device interface
- * functions, so USBView & co. did not load. For programs KernelEx runs such a pair counts as missing (KernelEx-95's
+ * functions, so USBView & co. did not load. For programs KernelEx runs such a pair counts as missing (KernelEx 95's
  * two DLLs belong together, device sets and device numbers are theirs); 95's own programs and components keep it.
  * A SETUPAPI that exports the functions (98's or a later one) wins as any other DLL. kexbases' k95_tables.c decides
  * alike. */
@@ -95,7 +95,7 @@ static bool known95_old_setupapi()
 	strcpy(path + system_path_len, "\\SETUPAPI.DLL");
 	h = CreateFile(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
 	if (h == INVALID_HANDLE_VALUE)
-		return true;                      /* none: the pair is KernelEx-95's */
+		return true;                      /* none: the pair is KernelEx 95's */
 	size = GetFileSize(h, NULL);
 	b = size > sizeof(fn) && size < 0x4000000 ? (char*) VirtualAlloc(NULL, size, MEM_COMMIT, PAGE_READWRITE) : NULL;
 	if (!b || !ReadFile(h, b, size, &got, NULL) || got != size)
@@ -130,7 +130,7 @@ static void init_known95()
 		if (type != REG_SZ || system_path_len + nn + 6 >= MAX_PATH)
 			continue;
 		if (old_setupapi && (!lstrcmpi(name, "SETUPAPI") || !lstrcmpi(name, "CFGMGR32")))
-			;                             /* KernelEx-95's pair, see above */
+			;                             /* KernelEx 95's pair, see above */
 		else if (known95_exists(system_path, system_path_len, name)
 				|| (known95_in_windir(name) && known95_exists(windows_path, windows_path_len, name)))
 			continue;                     /* the system has its own */

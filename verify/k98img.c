@@ -4,7 +4,7 @@
  *  KernelEx it loads only if KernelEx serves its own MSIMG32 (HKLM\Software\KernelEx\KnownDLLs). Run it
  *    - on Windows 98 SE with KernelEx disabled for the EXE (98's own MSIMG32 from SYSTEM: the reference),
  *    - on Windows 98 SE with KernelEx enabled (KernelEx's MSIMG32: 4.5.2's code),
- *    - on Windows 95 with KernelEx-95, enabled and disabled for the EXE,
+ *    - on Windows 95 with KernelEx 95, enabled and disabled for the EXE,
  *  and diff the logs. [load] names the folder the DLL came from (system / other) and the exports; [alpha],
  *  [transparent] and [gradient] draw into 32-, 24-, 16- (5-5-5) and 8-bit (6x6x6 cube + greys) DIB sections and log
  *  each call's answer, its last error (set to 57005 before the call) and a checksum of the target's bits.
@@ -744,7 +744,7 @@ static void r6_case(unsigned t, unsigned c)
  *  "mono rows at 0,0": the same blend to 0,0, destination rows 0-2 and 23-24, x 0-34;
  *  "tri alpha" (32-bit is the one that tells): the alpha byte of every pixel set to 0x77 first, then [r6pix] "gtri
  *    rows"' triangle with vertex alphas ff00, 8000, 0000; the raw pixels at four points inside it and one outside -
- *    does 98 write the alpha byte of a triangle, and mixed like the colours (KernelEx-95 round 7 does)? */
+ *    does 98 write the alpha byte of a triangle, and mixed like the colours (KernelEx 95 round 7 does)? */
 static const char* const g_r7_cases[] = { "dith y0", "dith y1", "dith y2", "dith y3", "dith y4", "dith y5", "dith y6",
 	"dith y7", "dith y8", "dith y9", "dith y10", "dith y11", "dith y12", "dith y13", "dith y14", "dith y15",
 	"dith shifted", "dith low ff", "mono rows", "mono rows at 0,0", "tri alpha" };

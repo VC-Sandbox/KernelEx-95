@@ -27,7 +27,7 @@ installed DLL's export still is one: Internet Explorer 4's shell update brings r
 only 98 has it. kexbases keeps a fill-in only while the DLL installed on
 the machine lacks that export (fill_apitable): Internet Explorer and Microsoft's 95 updates bring newer SHLWAPI,
 WININET, COMCTL32, SETUPAPI, ... whose real functions must win, as they do on Windows 98. OPTIONAL DLLs are ones
-Windows 95 itself does not have (KernelEx-95 serves its own from aux95 while none is installed)."""
+Windows 95 itself does not have (KernelEx 95 serves its own from aux95 while none is installed)."""
 import sys, os, re, struct, subprocess
 
 LLVM = os.environ.get('LLVM', '/opt/llvm-mingw')
@@ -96,7 +96,7 @@ OPTIONAL_OWN = {'CFGMGR32': ('u', {'CM_Reset_Children_Marks': 'o', 'CM_Get_Child
                 'IPHLPAPI': ('u', {'GetBestInterface': 'o', 'GetRTTAndHopCount': 'o'})}
 
 # K95IMPO functions of common/k95imp.c: Microsoft's Active Accessibility 1.2.3 adds them to 95's USER32 but they work
-# differently from 98's, so KernelEx-95's own always stay ('o')
+# differently from 98's, so KernelEx 95's own always stay ('o')
 FORCED = set()
 
 def kind(e95, nm, dll=None):

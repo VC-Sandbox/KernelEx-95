@@ -1,6 +1,6 @@
 /*
  *  KernelEx
- *  Copyright (C) 2026, KernelEx-95 contributors
+ *  Copyright (C) 2026, KernelEx 95 contributors
  *
  *  This file is part of KernelEx source code.
  *

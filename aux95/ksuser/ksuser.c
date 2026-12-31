@@ -4,7 +4,7 @@
  *  KSUSER.DLL for Windows 95: the user-mode entry points of WDM kernel streaming (KsCreatePin, KsCreateAllocator,
  *  KsCreateClock, KsCreateTopologyNode). Windows 98 SE has it (4.10.1998); VFWWDM32.DLL, ENHXOVR.DLL, the WebTV VBI
  *  decoder and DirectX 8/9's KSPROXY.AX import it. Windows 95, even with updates, has no KSUSER.DLL (and no WDM),
- *  so every module importing it failed to load there (inventory item KSUSER). KernelEx-95 serves this DLL to the
+ *  so every module importing it failed to load there (inventory item KSUSER). KernelEx 95 serves this DLL to the
  *  programs it runs while the system has none (KnownDLLs95).
  *
  *  On 98 each function asks NTKERN to open the pin/allocator/clock/node as a file relative to the parent handle

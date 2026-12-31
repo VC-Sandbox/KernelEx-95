@@ -1,8 +1,8 @@
 /*
  *  k98icm - Image Color Management 2.0, MSCMS.DLL (GPL v2). Windows 98 SE has ICM 2.0 (MSCMS.DLL 5.00.1977.1 with
  *  58 exports, ICM32.DLL 2.0 as its colour matching module); Windows 95 has only ICM 1.0 (ICM32.DLL 4.00.408 for
- *  GDI) and no MSCMS.DLL, and KernelEx-95 serves its own to the programs it runs (aux95/mscms, inventory item ICM2).
- *  Calls every MSCMS function and logs its answers, so a log of 98 SE's MSCMS and one of KernelEx-95's can be
+ *  GDI) and no MSCMS.DLL, and KernelEx 95 serves its own to the programs it runs (aux95/mscms, inventory item ICM2).
+ *  Calls every MSCMS function and logs its answers, so a log of 98 SE's MSCMS and one of KernelEx 95's can be
  *  compared line by line:
  *    [dir]     GetColorDirectoryA/W (buffer sizes, a machine name)
  *    [std]     Get/SetStandardColorSpaceProfileA/W (restored afterwards)

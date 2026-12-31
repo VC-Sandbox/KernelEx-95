@@ -1,6 +1,6 @@
 /*
  *  k98tend - does a program end when its start routine returns although it used a waitable timer, a registry watch or
- *  SetThreadExecutionState (KernelEx-95 runs those on threads of its own)? The start routine returns, nobody calls
+ *  SetThreadExecutionState (KernelEx 95 runs those on threads of its own)? The start routine returns, nobody calls
  *  ExitProcess. Every case runs as a child; printed: ended in time or not, exit code. Output k98tend.log beside the EXE.
  *
  *  This program is free software; you can redistribute it and/or modify it under the terms of the GNU General Public

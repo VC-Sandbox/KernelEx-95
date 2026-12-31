@@ -1,6 +1,6 @@
 /*
  *  k98rnot - RegNotifyChangeKeyValue as Windows 98 SE answers it (GPL v2).
- *  Windows 95's ADVAPI32 exports it as a stub (ERROR_CALL_NOT_IMPLEMENTED); KernelEx-95 adds a watcher
+ *  Windows 95's ADVAPI32 exports it as a stub (ERROR_CALL_NOT_IMPLEMENTED); KernelEx 95 adds a watcher
  *  (apilibs/kexbases/k95/k95_regnotify.c). Logs the answer to bad parameters, then for each filter
  *  (NAME, LAST_SET, both) with and without bWatchSubtree and each kind of change (subkey added/deleted, value
  *  added/changed/rewritten with the same data/deleted, a change one and two levels down, no change, the watched key
@@ -118,7 +118,7 @@ int main(void)
 	if (!g) return 1;
 	setvbuf(g, 0, _IONBF, 0);
 	fprintf(g, "k98rnot version %08lx\n", GetVersion());
-#ifdef K98RNOT_IMPL       /* tools/k95rntest.c: KernelEx-95's code on the build machine (wine) */
+#ifdef K98RNOT_IMPL       /* tools/k95rntest.c: KernelEx 95's code on the build machine (wine) */
 	rnckv = K98RNOT_IMPL;
 #else
 	rnckv = (RNCKV) GetProcAddress(GetModuleHandleA("ADVAPI32.DLL"), "RegNotifyChangeKeyValue");

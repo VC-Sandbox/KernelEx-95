@@ -12,12 +12,12 @@ Thank you for helping. You do not need to be a programmer.
 ### A good problem report
 
 - the program's name and version, and where it can be downloaded
-- Windows version (95 B/C, 98, 98 SE, ME), the KernelEx-95 release you downloaded (Windows only shows
+- Windows version (95 B/C, 98, 98 SE, ME), the KernelEx 95 release you downloaded (Windows only shows
   4.5.2), compatibility mode
-- `UPDATES95.TXT` from the KernelEx folder, on Windows 95
+- `UPDATES95.TXT` from `C:\WINDOWS\KernelEx`, on Windows 95
 - what you did, what happened, and the exact text of the message. For a crash click **Details** and copy the text, or attach a
   screenshot
-- whether it also happens with KernelEx switched off for the program
+- whether it also happens with KernelEx 95 switched off for the program
 - the processor, and which virtual machine if you use one
 
 Please do not post product keys, and do not attach Microsoft files or other software you may not pass on.
@@ -32,7 +32,7 @@ Start with [docs/BUILDING.md](docs/BUILDING.md), [docs/ARCHITECTURE.md](docs/ARC
 1. **Find the cause first.** Show it with a test or a debugger before you change code. A change that only hides the symptom
    usually breaks another program.
 2. **Windows 98 SE is the measure.** Measure what it does and do the same, including the last error. Do not copy its crashes.
-3. **Native Windows 95 and DOS programs stay as they are.** Changes reach only programs that KernelEx runs.
+3. **Native Windows 95 and DOS programs stay as they are.** Changes reach only programs that KernelEx 95 runs.
 4. **Windows 98 and ME keep working** like KernelEx 4.5.2.
 5. **No Microsoft code.** No DLLs or other Microsoft files, no decompiled code, no leaked source. Find out how a function behaves
    by calling it and from public documentation. Where that was not enough, facts such as an offset or whether a function is only a
@@ -54,7 +54,7 @@ license must allow that; add it to [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).
 
 ## Which project?
 
-- **KernelEx-95** (here): KernelEx 4.5.2's level, with Windows 95 support.
+- **KernelEx 95** (here): KernelEx 4.5.2's level, with Windows 95 support.
 - **[KernelEx-NG](https://github.com/VC-Sandbox/KernelEx-NG)**: functions from Windows 2000, XP and later. It is made for
   Windows 98 and does not run on Windows 95 yet.
 - **[ZENFIX9X](https://github.com/VC-Sandbox/zenfix9x)**: random crashes of Windows 95/98 in virtual machines on AMD Zen processors.

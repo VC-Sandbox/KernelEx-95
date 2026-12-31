@@ -1,3 +1,49 @@
+KernelEx 95
+based on KernelEx 4.5.2; the first pre-release was published on 2026-12-19
+
+This part lists what KernelEx 95 adds to and changes in KernelEx 4.5.2. The older entries below are those of the original
+KernelEx by Xeno86. "since preN" = first in that pre-release; "next" = not released yet.
+
+New: Windows 95
+- runs on Windows 95 OSR 2 and later (95 B and C); KernelEx 4.5.2 needs Windows 98 or ME
+- the functions Windows 98 added to KERNEL32, USER32, GDI32, ADVAPI32, SHELL32, COMCTL32, IMM32 and SHLWAPI, compared with Windows 98 SE's answers
+- its own SHFOLDER, SENSAPI, POWRPROF, HID, OLEACC, CFGMGR32, SETUPAPI, IPHLPAPI, CABINET, USP10, STI and STREAMCI, used only while Windows has no DLL of that name (an old SETUPAPI 4.00 counts as missing since pre4); MSCMS, CTL3D32, TWAIN_32 and KSUSER since pre3
+- pattern brushes larger than 8x8 and waitable timers (since pre1), pattern brushes in metafiles (since pre3)
+- text drawing, gradient fills, alpha blending, transparent copies and the euro sign as on Windows 98 (since pre3)
+- locale data and formats as on Windows 98 (since pre3)
+- RunOnce entries with long names, folders marked for deletion at the next restart, duplicating of encryption keys (since pre3)
+- gradient title bars, off unless switched on in the registry (since pre3)
+- fibers; window events with Microsoft's Active Accessibility installed (since pre4)
+- exact results of InterlockedIncrement/Decrement, registry key names that end with a backslash, KernelEx's functions in programs that run under a debugger (since pre6)
+- SSE for the programs KernelEx 95 runs, on processors that have it (an option since pre1, automatic since pre7)
+- the hand cursor and the panning cursors (since pre7)
+- registry keys with more than 60 KB of values; what does not fit is kept in a subkey "K95~more" (since pre8)
+- setups that copy files out of a cabinet named in their INF file (since pre10)
+- programs without KernelEx 95 keep Windows 95's own behaviour
+
+New: setup and tools
+- K95UPD.EXE shows which of Microsoft's updates for Windows 95 are missing, downloads and installs them (since pre9; Active Accessibility since pre10)
+- setup shows a checklist of these updates (since pre3)
+- setup gets UNICOWS.DLL again: from its own folder, or from the Internet Archive with a check of the file (since pre9)
+- CD image with setup (since pre6) and K95UPD.EXE (since pre9)
+
+New: Windows 95, 98 and ME
+- compatibility modes: programs that read the version of the file KERNEL32.DLL instead of asking Windows get the version of the chosen mode, for example the setup of Windows Media Player 9 (next)
+- Office 2003: PowerPoint saves and shows the whole slide, Outlook starts, InfoPath works with Internet Explorer 6, CTFMON.EXE no longer crashes (since pre7)
+- StgCreateStorageEx, StgOpenStorageEx, CoAllowSetForegroundWindow, the event tracing functions, NetUserChangePassword (answers "not supported"), Unicode INF functions, INI files in Unicode, pictures from modules loaded as data (since pre7)
+
+Changed
+- the program is called KernelEx 95 on the screen (next). File names, folders and registry keys keep the name KernelEx, so that it replaces older versions and keeps your settings
+- built from source with clang and Open Watcom for 486 and later processors; KernelEx 4.5.2 was built with Visual C++ 6
+- Start Menu: the home page link opens KernelEx 95's page; the original KernelEx's wiki is still linked (next)
+
+Fixed in KernelEx 95 itself
+- SSE95.VXD could crash or restart the computer while switching threads (pre2)
+- Explorer stopped at every start once Office XP was installed (pre5)
+- Windows 95 stopped at "System Services" when Internet Explorer 5.5 was installed after KernelEx 95 (pre10)
+
+---------------------------------------
+
 KernelEx v4.5.2 by Xeno86
 2011-11-14
 

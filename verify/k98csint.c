@@ -1,7 +1,7 @@
 /*
  *  k98csint - CSIDL_INTERNET (the Internet Explorer namespace) as Windows 98 SE answers it (GPL v2).
  *  verify/k98fold.c showed that 98 SE gives S_OK and a PIDL without a path; Windows 95's SHELL32 4.00 gives
- *  E_INVALIDARG. KernelEx-95 builds the PIDL itself (apilibs/kexbasen/shell32/SHGetSpecialFolder.c). This probe prints
+ *  E_INVALIDARG. KernelEx 95 builds the PIDL itself (apilibs/kexbasen/shell32/SHGetSpecialFolder.c). This probe prints
  *  the bytes of the PIDLs (CSIDL_INTERNET, and CSIDL_DRIVES/CSIDL_NETWORK/CSIDL_BITBUCKET for the format of the other
  *  desktop items), what the desktop folder says about the item (display names, attributes, BindToObject), the PIDL
  *  ParseDisplayName makes of "::{871C5380-42A0-1069-A2EA-08002B30309D}", SHGetSpecialFolderPathA, and the registry

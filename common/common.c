@@ -54,7 +54,7 @@ char* file_fixWprefix(char* in)
 
 void fatal_error(const char* msg)
 {
-	MessageBox(NULL, msg, "KernelEx error", MB_OK | MB_ICONERROR);
+	MessageBox(NULL, msg, "KernelEx 95 error", MB_OK | MB_ICONERROR);
 	ExitProcess(1);
 }
 

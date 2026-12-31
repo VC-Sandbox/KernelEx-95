@@ -1,5 +1,5 @@
 /*
- *  k95_fiber.c - KernelEx-95 (GPL v2): fibers for Windows 95 (ConvertThreadToFiber, CreateFiber, SwitchToFiber,
+ *  k95_fiber.c - KernelEx 95 (GPL v2): fibers for Windows 95 (ConvertThreadToFiber, CreateFiber, SwitchToFiber,
  *  DeleteFiber), measured against Windows 98 SE with verify/k98fib.c.
  *
  *  Programs read the current fiber from TIB+10h (GetCurrentFiber, inline). Windows 95's KERNEL32 keeps something else

@@ -5,7 +5,7 @@
  *  WINDOWS with its imaging parts; Windows 95 retail has only the 16-bit TWAIN.DLL, so 32-bit scanning programs
  *  that import TWAIN_32 did not load and 32-bit sources could not be used (inventory item TWAIN32). Windows 95 OSR2
  *  installs its own TWAIN_32.DLL 1.6.0.1 (August 1996), which then wins (it faults on MSG_OPENDSM with NULL data -
- *  measured, verify/k98twn.c; Microsoft's code, not changed). KernelEx-95
+ *  measured, verify/k98twn.c; Microsoft's code, not changed). KernelEx 95
  *  serves this DLL to the programs it runs while neither SYSTEM nor WINDOWS has a TWAIN_32.DLL (a scanner driver
  *  that installs one wins), also for a program that loads it by the full WINDOWS path (core/resolver.cpp).
  *

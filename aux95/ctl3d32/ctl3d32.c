@@ -3,7 +3,7 @@
  *
  *  CTL3D32.DLL for Windows 95. Windows 98 SE installs CTL3D32 2.31 in SYSTEM; Windows 95, also with Microsoft's
  *  updates, has only the 16-bit CTL3DV2.DLL, so an old Win32 program that imports CTL3D32 without shipping it does
- *  not load (inventory item CTL3D32). KernelEx-95 serves this DLL to the programs it runs while the system has no
+ *  not load (inventory item CTL3D32). KernelEx 95 serves this DLL to the programs it runs while the system has no
  *  CTL3D32.DLL (KnownDLLs95); a program's own copy in its folder still wins.
  *
  *  On Windows 4.x the system draws 3D controls itself. What CTL3D32 2.31 does there was measured by calling

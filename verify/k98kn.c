@@ -6,7 +6,7 @@
  *    copy K98KND.DLL as CABINET.DLL, SHFOLDER.DLL, USP10.DLL and OLEACC.DLL into a folder X;
  *    X\k98kn.exe (own folder)   Y\k98kn.exe started with current folder X   Y\k98kn.exe from elsewhere (none)
  *  Measured on 98 SE: own folder and current folder give X\<name>.DLL with Marker; otherwise the system's DLL.
- *  Windows 95 + KernelEx-95 gives the same (the third case: the KernelEx folder's DLL).
+ *  Windows 95 + KernelEx 95 gives the same (the third case: the KernelEx folder's DLL).
  *  Build: i686-w64-mingw32-gcc -O2 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98kn.exe k98kn.c
  */
 #include <windows.h>

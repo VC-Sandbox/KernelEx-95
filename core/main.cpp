@@ -243,7 +243,7 @@ static bool ensure_shared_memory(DWORD addr)
 {
 	if (!IS_SHARED(addr))
 	{
-		MessageBox(NULL, "KernelEx not loaded into shared memory!", 
+		MessageBox(NULL, "KernelEx 95 not loaded into shared memory!", 
 				"Critical Error", MB_ICONERROR | MB_OK);
 		return false;
 	}

@@ -2,7 +2,7 @@
  *  k98capt - Windows 98's system colours 26-28, user interface effect settings and caption drawing (GPL v2).
  *  Inventory item GRADCAP. Windows 98 added COLOR_HOTLIGHT (26), COLOR_GRADIENTACTIVECAPTION (27),
  *  COLOR_GRADIENTINACTIVECAPTION (28), the SPI_GET/SET pairs 0x1000-0x100F and 0x2000-0x2003, and gradient title
- *  bars (DrawCaption DC_GRADIENT). KernelEx-95 answers the colours and settings for its programs
+ *  bars (DrawCaption DC_GRADIENT). KernelEx 95 answers the colours and settings for its programs
  *  (apilibs/kexbases/k95/k95_syscolor.c); 95's own drawing of title bars stays solid. Run on 98 SE and on 95 with
  *  KernelEx and diff:
  *    [reg]      the registry values the answers come from (informational: they differ between machines)

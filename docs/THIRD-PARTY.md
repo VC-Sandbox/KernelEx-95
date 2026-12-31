@@ -1,6 +1,6 @@
 # Code and data from other projects
 
-KernelEx-95 as a whole is under the GNU General Public License version 2 ([License.txt](../License.txt)). It contains these
+KernelEx 95 as a whole is under the GNU General Public License version 2 ([License.txt](../License.txt)). It contains these
 parts of other projects. Each file's own header has the exact notice.
 
 | Part | From | License |

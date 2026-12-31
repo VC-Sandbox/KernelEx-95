@@ -1,3 +1,23 @@
+KernelEx 95
+
+What's new compared with KernelEx 4.5.2:
+----------------------------------
+* Runs on Windows 95 OSR 2 and later, with the functions Windows 98 added
+* New program K95UPD.EXE (on the CD image) downloads and installs Microsoft's updates for Windows 95
+* SSE for programs on Windows 95, on processors that have it
+* Registry keys with more than 60 KB of values on Windows 95
+* Compatibility modes also cover programs that read the version of KERNEL32.DLL
+* Programs without KernelEx 95 keep Windows 95's own behaviour
+
+Apps fixed / now working:
+-------------------------
+* On Windows 95: Internet Explorer 6, DirectX 9, Windows Media Player 7.1, Office XP, Opera 12.02 (Windows 2000 mode) and others
+* On Windows 95, 98 and ME: Office 2003 (PowerPoint, Outlook, InfoPath)
+
+Home page, help and problem reports: https://github.com/VC-Sandbox/KernelEx-95
+
+#################################################
+
 KernelEx v4.5.2 by Xeno86
 2011-11-14
 

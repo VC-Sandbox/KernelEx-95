@@ -1,7 +1,7 @@
 /*
  *  k98dtxt - DrawText and the A text functions around it (GPL v2). Windows 98 SE draws DrawTextA text with its own
  *  code page tables (byte 80h of 1252 = the euro); Windows 95's USER32 exports DrawTextW/DrawTextExW only as "not
- *  implemented" stubs and its GDI converts A text with 95's 1252 (80h = U+0080, the missing-glyph box). KernelEx-95
+ *  implemented" stubs and its GDI converts A text with 95's 1252 (80h = U+0080, the missing-glyph box). KernelEx 95
  *  draws DrawText for the programs it runs with a layout of its own (apilibs/kexbases/k95/k95_drawtext.c); this probe
  *  records what 98 SE answers, so that layout can be held against it line by line.
  *  Prints, into k98dtxt.log beside the EXE (or the file given as the first argument):

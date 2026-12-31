@@ -1,7 +1,7 @@
 /*
  *  k98regd - typed default (unnamed) registry values as Windows 98 SE answers (GPL v2).
  *  Windows 95 keeps only a string as a key's default value and refuses RegSetValueEx with an empty name and another
- *  type (error 87; Real Alternative 2.0.1's setup stops there); 98 stores it. KernelEx-95 emulates it
+ *  type (error 87; Real Alternative 2.0.1's setup stops there); 98 stores it. KernelEx 95 emulates it
  *  (apilibs/kexbases/k95/k95_regdef.c). For the default value written with REG_DWORD, REG_BINARY, REG_EXPAND_SZ,
  *  REG_MULTI_SZ, REG_NONE (with and without data), REG_DWORD_BIG_ENDIAN and an unknown type 1234h, through
  *  RegSetValueExA ("" and NULL) and RegSetValueExW, prints: the result, RegQueryValueExA/W reading it back (type,

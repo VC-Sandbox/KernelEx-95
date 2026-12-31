@@ -1,5 +1,5 @@
 /*
- *  tabtest - Wine harness for KernelEx-95's TabbedTextOut layout (GPL v2): dte_tabbed of
+ *  tabtest - Wine harness for KernelEx 95's TabbedTextOut layout (GPL v2): dte_tabbed of
  *  apilibs/kexbases/k95/k95_dtengine.h against Wine's TabbedTextOutW/GetTabbedTextExtentW over the strings and tab
  *  stops of verify/k98dtxt.c [tab] (W text, euro included; no stops, one stop, three stops, a negative stop, one
  *  negative stop, tab origin 0 and 10) in Arial, Courier New and MS Sans Serif: returned extents and pixels.

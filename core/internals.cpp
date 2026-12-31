@@ -74,7 +74,7 @@ void ShowError(UINT id, ...)
 	else
 		_vsnprintf(out, sizeof(out), format, vargs);
 	va_end(vargs);
-	MessageBox(NULL, out, "KernelEx Core", MB_OK | MB_ICONERROR);
+	MessageBox(NULL, out, "KernelEx 95", MB_OK | MB_ICONERROR);
 }
 
 bool VKernelEx_ioctl(DWORD command, PVOID buffer, DWORD buffer_size)

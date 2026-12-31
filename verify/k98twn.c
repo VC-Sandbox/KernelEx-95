@@ -1,6 +1,6 @@
 /*
  *  k98twn - the 32-bit TWAIN source manager TWAIN_32.DLL (GPL v2). Windows 98 SE installs it (1.6.0.1) in WINDOWS;
- *  Windows 95 has only the 16-bit TWAIN.DLL, and KernelEx-95 serves its own TWAIN_32.DLL to the programs it runs
+ *  Windows 95 has only the 16-bit TWAIN.DLL, and KernelEx 95 serves its own TWAIN_32.DLL to the programs it runs
  *  (aux95/twain_32, inventory item TWAIN32). Calls DSM_Entry through the whole protocol (open, list the sources,
  *  default, open a source, pass triplets to it, close; out of order and with bad arguments) and logs every return
  *  code and condition code. When K98TEST.DS (verify/k98twds.c) is beside the EXE it is first copied into
@@ -160,7 +160,7 @@ int main(int argc, char** argv)
 	GetModuleFileNameA(h, log, MAX_PATH);
 	fprintf(g, "info: %s\n", log);
 	{
-		/* which source manager answers: the system's (version resource) or KernelEx-95's (none); VERSION.DLL is
+		/* which source manager answers: the system's (version resource) or KernelEx 95's (none); VERSION.DLL is
 		 * loaded at run time so the build line stays as it was */
 		typedef DWORD (WINAPI* GFVIS)(LPCSTR, LPDWORD);
 		typedef BOOL (WINAPI* GFVI)(LPCSTR, DWORD, DWORD, LPVOID);
@@ -196,7 +196,7 @@ int main(int argc, char** argv)
 	app.ProtocolMajor = 1;
 	app.ProtocolMinor = 9;
 	app.SupportedGroups = 1 | 2;
-	strcpy(app.Manufacturer, "KernelEx-95 probe");
+	strcpy(app.Manufacturer, "KernelEx 95 probe");
 	strcpy(app.ProductFamily, "k98twn");
 	strcpy(app.ProductName, "k98twn application");
 

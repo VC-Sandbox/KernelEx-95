@@ -1,10 +1,11 @@
-# KernelEx-95
+# KernelEx 95
 
 **Run programs made for Windows 98 (and some newer ones) on Windows 95.**
 
-KernelEx is a compatibility layer for old Windows, made by Xeno86 for Windows 98 and ME. It never ran on Windows 95.
-KernelEx-95 brings it there: it adds the functions Windows 98 has and Windows 95 lacks, so that programs which refuse to
-start on Windows 95 can run. It also still works on Windows 98 and ME, like the original KernelEx 4.5.2.
+The original KernelEx is a compatibility layer made by Xeno86 for Windows 98 and ME. It never ran on Windows 95.
+KernelEx 95 brings it there: it adds the functions Windows 98 has and Windows 95 lacks, so that programs which refuse to
+start on Windows 95 can run. It also works on Windows 98 and ME, in place of the original
+KernelEx 4.5.2. The [changelog](CHANGELOG.txt) lists what it adds.
 
 > **Status: pre-release.** It works well enough to use, but it has been tested in virtual machines only. Make a backup,
 > or a snapshot of your virtual machine, before you install it. Reports from real computers are very welcome.
@@ -26,24 +27,24 @@ start on Windows 95 can run. It also still works on Windows 98 and ME, like the 
    For a real computer, burn it to a CD, or open it on your PC and copy `K95UPD.EXE` and `K95SETUP.EXE` over.
 2. Run **`K95UPD.EXE`**. It shows which of Microsoft's free updates for Windows 95 are missing, downloads them from the
    Internet Archive and installs them, restarting Windows as needed. Many programs need these updates.
-3. Run **`K95SETUP.EXE`** and restart. That is KernelEx itself.
+3. Run **`K95SETUP.EXE`** and restart. That is KernelEx 95 itself.
 
 On Windows 98 or ME you only need step 3. Computers without internet, updating and uninstalling are covered in
 [docs/INSTALL.md](docs/INSTALL.md).
 
-**Virtual machine on an AMD Ryzen?** Windows 95 and 98 can crash at random there, with or without KernelEx, because of a
+**Virtual machine on an AMD Ryzen?** Windows 95 and 98 can crash at random there, with or without KernelEx 95, because of a
 processor problem. See [ZENFIX9X](https://github.com/VC-Sandbox/zenfix9x).
 
 ## Using it
 
-After the restart most programs simply use KernelEx. If one says that it needs another Windows version:
+After the restart most programs simply use KernelEx 95. If one says that it needs another Windows version:
 
-1. Right-click the program's `.exe` file and choose **Properties**, then the **KernelEx** tab.
+1. Right-click the program's `.exe` file and choose **Properties**, then the **KernelEx 95** tab.
 2. Select **Use specific compatibility mode** and choose one from the list, for example **Windows 98 SE**. Newer programs often
    want Windows 2000 or Windows XP.
 3. Click OK and start the program again.
 
-If a program works worse with KernelEx, select **Disable KernelEx extensions** on the same tab.
+If a program works worse with KernelEx 95, select **Disable KernelEx 95 extensions** on the same tab.
 
 ## What works
 
@@ -65,6 +66,7 @@ The whole list is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 - It contains no Microsoft files and changes no Windows system file on the disk, except that it installs Microsoft's
   `UNICOWS.DLL` 1.1.3790.0 when that version is not there. (Microsoft's own updates do replace system files.)
 - Programs that ask Windows for its version still get Windows 95, unless you choose a mode.
+- In names of files, folders and registry keys it is still called `KernelEx`, so that it can replace older versions.
 
 ## For developers
 
@@ -78,9 +80,9 @@ The whole list is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
 ## Credits and license
 
-KernelEx is Copyright (C) Xeno86 and contributors. This repository starts with the unmodified KernelEx 4.5.2 source; its
+The original KernelEx is Copyright (C) Xeno86 and contributors. This repository starts with the unmodified KernelEx 4.5.2 source; its
 history after that is the port to Windows 95. Everything is licensed under the GNU General Public License version 2
 ([License.txt](License.txt)); parts taken from other projects are listed in [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).
 
-KernelEx-95 is not made or supported by Microsoft or by the original KernelEx author. Much of the port was written with
+KernelEx 95 is not made or supported by Microsoft or by the original KernelEx author. Much of the port was written with
 Claude, an AI assistant, and checked by comparing against real Windows 98 SE.

@@ -1,5 +1,5 @@
 /*
- *  k98desk - the exports Windows 98 SE added to DESK.CPL (GPL v2; inventory item DESKCPL, KernelEx-95's side in
+ *  k98desk - the exports Windows 98 SE added to DESK.CPL (GPL v2; inventory item DESKCPL, KernelEx 95's side in
  *  apilibs/kexbases/k95/k95_desk.c). Looks up all 15 of 98 SE's names in DESK.CPL (as RUNDLL32 and programs do,
  *  through GetProcAddress) and calls the ones that need no user: the return value and the last error.
  *  "k98desk install" also calls InstallScreenSaverA with the first *.SCR in SYSTEM (else WINDOWS), as

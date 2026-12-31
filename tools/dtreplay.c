@@ -1,6 +1,6 @@
 /*
  *  dtreplay - offline replay of verify/k98dtxt.c's DrawTextA/DrawTextExA cases through k95_dtengine.h (GPL v2).
- *  KernelEx-95's DrawText layout is built natively on the build host with a stand-in DC: every byte has the width
+ *  KernelEx 95's DrawText layout is built natively on the build host with a stand-in DC: every byte has the width
  *  a k98dtxt log measured for it ([wid] lines, GetTextExtentPoint32A of each byte; the font lines give height,
  *  ascent, external leading and tmAveCharWidth), extents are sums of those widths, and each ExtTextOut and prefix
  *  underline the layout makes is written out as text. For every [dt], [cnt], [ex], [cp], [rows], [rows2] and [msw]

@@ -1,7 +1,7 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  The DrawText layout of KernelEx-95 (k95_drawtext.c): lines, word breaks, tabs, prefixes, ellipses, alignment and
+ *  The DrawText layout of KernelEx 95 (k95_drawtext.c): lines, word breaks, tabs, prefixes, ellipses, alignment and
  *  the returned height/rectangle, written after the model of Wine's user32 DrawTextExW (dlls/user32/text.c, LGPL 2.1
  *  or later, by Alexandre Julliard, Bill Medland and others; the algorithm is followed, the code is KernelEx's own).
  *  It works on a string of 16-bit units and leaves the text itself to the caller's two functions (dt_ctx): measure

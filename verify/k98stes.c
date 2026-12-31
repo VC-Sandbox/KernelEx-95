@@ -1,5 +1,5 @@
 /*
- *  k98stes - SetThreadExecutionState as Windows 98 SE answers it (GPL v2). Windows 95 has none; KernelEx-95 keeps a
+ *  k98stes - SetThreadExecutionState as Windows 98 SE answers it (GPL v2). Windows 95 has none; KernelEx 95 keeps a
  *  state per thread and restarts the screen-saver countdown while a thread holds ES_DISPLAY_REQUIRED (98 SE starts
  *  the saver under ES_SYSTEM_REQUIRED, measured with sys/none) (apilibs/kexbases/k95/k95_kernel32.c). Run on 98 SE
  *  and on 95 + KernelEx and diff.

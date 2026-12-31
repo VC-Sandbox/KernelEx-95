@@ -72,14 +72,14 @@ BEGIN
         BEGIN
             VALUE "Comments", "\0"
             VALUE "CompanyName", "Xeno86\0"
-            VALUE "FileDescription", "KernelEx Properties Tab\0"
+            VALUE "FileDescription", "KernelEx 95 Properties Tab\0"
             VALUE "FileVersion", "1, 0, 0, 7\0"
             VALUE "InternalName", "sheet\0"
             VALUE "LegalCopyright", "Copyright © 2009-2011, Xeno86\0"
             VALUE "LegalTrademarks", "\0"
             VALUE "OriginalFilename", "sheet.dll\0"
             VALUE "PrivateBuild", "\0"
-            VALUE "ProductName", "KernelEx\0"
+            VALUE "ProductName", "KernelEx 95\0"
             VALUE "ProductVersion", "1, 0, 0, 7\0"
             VALUE "SpecialBuild", "\0"
         END
@@ -112,14 +112,14 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
 IDD_PROPPAGE DIALOG DISCARDABLE  0, 0, 232, 191
 STYLE WS_CHILD | WS_DISABLED | WS_CAPTION
-CAPTION "KernelEx"
+CAPTION "KernelEx 95"
 FONT 8, "MS Shell Dlg"
 BEGIN
     GROUPBOX        "Basic options",IDC_GCOMPAT,7,30,218,78
     CONTROL         "Use default compatibility options [%s]",IDC_DEFAULT,
                     "Button",BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP,15,
                     43,208,10
-    CONTROL         "Disable KernelEx extensions",IDC_DISABLE,"Button",
+    CONTROL         "Disable KernelEx 95 extensions",IDC_DISABLE,"Button",
                     BS_AUTORADIOBUTTON | WS_TABSTOP,15,57,208,10
     CONTROL         "Use specific compatibility mode:",IDC_COMPAT,"Button",
                     BS_AUTORADIOBUTTON | WS_TABSTOP,15,71,208,10
@@ -168,14 +168,14 @@ END
 STRINGTABLE DISCARDABLE 
 BEGIN
     TIP_DEFAULT             "Use default settings for this module as specified during installation (brackets). This option allows overriding by main executable or parent process executable settings."
-    TIP_DISABLE             "Select this option to execute module as if KernelEx wasn't installed."
+    TIP_DISABLE             "Select this option to execute module as if KernelEx 95 wasn't installed."
     TIP_COMPAT              "Choose desired compatibility mode as required by the application. This option allows changing operating system identification and emulation of different operating system behavior."
     TIP_SYSTEM              "Select desired compatibility mode from the list."
     TIP_NOINHERIT           "Disables inheritance of these settings. Normally programs started by this application use settings from this tab as their default settings. Use this option to disable such behaviour."
     TIP_OVERRIDE            "Disables usage of per module settings. Use this option to use same settings for all modules in the application."
     TIP_HOOK                "Use this option to enable api hooking debugging feature."
-    IDS_ENABLED             "KernelEx is enabled"
-    IDS_DISABLED            "KernelEx is disabled"
+    IDS_ENABLED             "KernelEx 95 is enabled"
+    IDS_DISABLED            "KernelEx 95 is disabled"
 END
 
 #endif    // English (U.S.) resources

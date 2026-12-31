@@ -1,5 +1,5 @@
 /*
- *  k98auxp - the DLLs Windows 95 lacks, second part (GPL v2): the functions KernelEx-95's aux95 DLLs added in the
+ *  k98auxp - the DLLs Windows 95 lacks, second part (GPL v2): the functions KernelEx 95's aux95 DLLs added in the
  *  parity round, for a line-by-line comparison of Windows 98 SE's own DLLs with KernelEx's on Windows 95:
  *    CFGMGR32 CM_Reset_Children_Marks(_Ex), CM_Remove_Unmarked_Children(_Ex) (argument bytes measured with zero
  *      arguments, then bad flags, a bad devnode and a devnode without children - nothing is removed), the _Ex
@@ -108,7 +108,7 @@ static FARPROC fn(HMODULE m, const char* name)
 }
 
 /* which copy of a DLL answers: the system folder's (98 SE's own, or on 95 one Microsoft's updates installed - then
-   the lines measure Microsoft's DLL, not KernelEx-95's) or another (on 95 KernelEx-95's), and its file version
+   the lines measure Microsoft's DLL, not KernelEx 95's) or another (on 95 KernelEx 95's), and its file version
    (VERSION.DLL loaded at run time, so the build line stays) */
 static void origin(HMODULE m)
 {

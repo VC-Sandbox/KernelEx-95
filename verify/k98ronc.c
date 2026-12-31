@@ -13,7 +13,7 @@
  *  HKLM: names of 10, 20, 29, 30, 31, 32, 33, 34, 35, 36, 38, 39, 40, 48, 64, 128, 200, 255 characters, a 10-character
  *  value after each (so a pass that ends at a long name shows), and "!" + 40 characters (deleted after it runs on 98).
  *  HKCU: 10, 30, 31, 33, 39, 64 characters with the same 10-character followers.
- *  Since the KernelEx-95 fix (WIN95.md, RUNONCE): report also prints, before "done", how many records of long names
+ *  Since the KernelEx 95 fix (WIN95.md, RUNONCE): report also prints, before "done", how many records of long names
  *  KernelEx left in HKLM/HKCU Software\KernelEx\RunOnce95 ("[rec]" lines; 0 on 98 and after a 95 start that renamed
  *  them). On 95 run setup once as a KernelEx program (default: every line should equal 98 SE's) and once with
  *  KernelEx disabled for K98RONC.EXE ("off": the long names must stay as 95 leaves them, [left] lines as before).
@@ -131,7 +131,7 @@ static int ran(const char* rootname, const char* tag)
 	return 0;
 }
 
-/* values in KernelEx-95's record of long RunOnce names (none on 98) */
+/* values in KernelEx 95's record of long RunOnce names (none on 98) */
 static int records(HKEY root)
 {
 	HKEY k;

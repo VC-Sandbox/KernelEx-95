@@ -6,7 +6,7 @@
  *  only while the installed DLL lacks that export too: Internet Explorer 4/5 and Microsoft's 95 updates replace
  *  SHLWAPI, WININET, COMCTL32, ... and install SETUPAPI 4.00, and their real functions must be the ones programs
  *  get, as on Windows 98. With no such DLL in the system folder at all the fill-ins go too (for SETUPAPI and the
- *  other aux95 names KernelEx-95 then serves its own complete DLL). Override entries - K95API functions that
+ *  other aux95 names KernelEx 95 then serves its own complete DLL). Override entries - K95API functions that
  *  deliberately replace Windows 95's own - always stay. Stub entries replace a function the Windows 95 DLL exports
  *  only as a "not implemented" stub (VirtualUnlock, RegNotifyChangeKeyValue, SHELL32's RealShellExecuteA, ...):
  *  they stay while the installed DLL's export still is such a stub, and go when an update made it real (Internet
@@ -208,7 +208,7 @@ static BOOL exports_update_stub(const k95_exports* e, const char* name)
 }
 
 /* The system's SETUPAPI lacks Windows 98's device interface functions (Microsoft's 4.00 for Windows 95), or there is
- * none: programs KernelEx runs then get KernelEx-95's own SETUPAPI and CFGMGR32 (core/resolver.cpp,
+ * none: programs KernelEx runs then get KernelEx 95's own SETUPAPI and CFGMGR32 (core/resolver.cpp,
  * known95_old_setupapi), so the tables are fitted as on a Windows 95 without the two DLLs. */
 static BOOL old_setupapi(const char* sysdir)
 {

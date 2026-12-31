@@ -61,7 +61,7 @@ static BOOL dc_bitmap(HDC dc, BITMAP* bm)
 	return GetObject(h, sizeof(*bm), bm) == (int) sizeof(BITMAP);
 }
 
-/* win95 port: Windows 95 (KernelEx-95); 98/ME with KernelEx keep 4.5.2's code */
+/* win95 port: Windows 95 (KernelEx 95); 98/ME with KernelEx keep 4.5.2's code */
 static BOOL is_w95(void)
 {
 	return (kexGetVersion() & 0x8000ffff) == 0x80000004;

@@ -1,7 +1,7 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  IPHLPAPI functions for Windows 95 (see k95.h). Windows 95 has no IPHLPAPI.DLL; KernelEx-95 serves its own
+ *  IPHLPAPI functions for Windows 95 (see k95.h). Windows 95 has no IPHLPAPI.DLL; KernelEx 95 serves its own
  *  (aux95/iphlpapi) while none is installed. A Microsoft update installs IPHLPAPI 4.00.1500 on some 95 machines (the
  *  test machine with updates has it): its tables, statistics and route/ARP functions are real, but GetAdaptersInfo,
  *  GetNetworkParams and GetInterfaceInfo are stubs that only return ERROR_NOT_SUPPORTED, so programs found no network

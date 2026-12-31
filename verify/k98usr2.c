@@ -1,6 +1,6 @@
 /*
  *  k98usr2 - USER32 functions Windows 95 gets from Microsoft's Active Accessibility 1.2.3 (USER 4.01.0971) or from
- *  KernelEx-95 (GPL v2): GetGUIThreadInfo, GetCursorInfo, GetAltTabInfo, GetAncestor, RealGetWindowClass, GetWindowInfo,
+ *  KernelEx 95 (GPL v2): GetGUIThreadInfo, GetCursorInfo, GetAltTabInfo, GetAncestor, RealGetWindowClass, GetWindowInfo,
  *  GetTitleBarInfo, GetScrollBarInfo, GetMenuBarInfo, GetComboBoxInfo, GetListBoxInfo, GetWindowModuleFileName,
  *  RealChildWindowFromPoint. GetScrollBarInfo only for windows that have the bar: 98 SE faults without one. Log C:\K98USR2.LOG, for a diff of 98, 95 without and 95 with the package. Do not touch
  *  mouse and keyboard while it runs.

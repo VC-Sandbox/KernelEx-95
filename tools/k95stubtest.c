@@ -1,8 +1,8 @@
 /*
- *  k95stubtest - build-machine test of KernelEx-95's replacements for Windows 95's stubs (GPL v2): the probe
- *  verify/k98stub.c built around KernelEx-95's functions (apilibs/kexbases/k95/k95_stubs98.c, k95_shell32.c,
+ *  k95stubtest - build-machine test of KernelEx 95's replacements for Windows 95's stubs (GPL v2): the probe
+ *  verify/k98stub.c built around KernelEx 95's functions (apilibs/kexbases/k95/k95_stubs98.c, k95_shell32.c,
  *  k95_menubar.c, k95_alignrects.c) instead of the system's, run under wine. Functions that need Windows 9x itself (DefineDosDeviceA:
- *  VWIN32's Int 21h; SetMagicColors: QT_Thunk into GDI.EXE) and the ones KernelEx-95 leaves as stubs come from wine
+ *  VWIN32's Int 21h; SetMagicColors: QT_Thunk into GDI.EXE) and the ones KernelEx 95 leaves as stubs come from wine
  *  or print "missing" (SHInvokePrinterCommandA too: it calls SHELL32 4.00's PrintersGetCommand_RunDLL, which wine
  *  has only as an aborting stub). Checks that the code runs and answers sensibly; the reference is the probe's log on 98 SE.
  *    L=/path/to/llvm-mingw/bin

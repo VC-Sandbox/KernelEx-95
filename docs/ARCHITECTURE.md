@@ -3,15 +3,15 @@
 ## In short
 
 1. While Windows starts, the driver **`VKrnlEx.vxd`** changes `KERNEL32` in memory (not on the disk) at a few places, so that
-   KernelEx is asked when a program is loaded.
-2. **`KernelEx.dll`** (the core) decides for each program and DLL whether it gets KernelEx's functions and in which
-   compatibility mode. When the program asks for a function, the core gives it KernelEx's version or Windows' own.
+   KernelEx 95 is asked when a program is loaded.
+2. **`KernelEx.dll`** (the core) decides for each program and DLL whether it gets KernelEx 95's functions and in which
+   compatibility mode. When the program asks for a function, the core gives it KernelEx 95's version or Windows' own.
 3. The replacement functions are in **`kexbases.dll`** and **`kexbasen.dll`**.
-4. DLLs Windows 95 lacks completely (SETUPAPI, CABINET, USP10, MSCMS and others) are KernelEx's own. They stay in the
-   KernelEx folder and are used only while Windows has no DLL of that name. (Exception: an old SETUPAPI 4.00 from Microsoft's
+4. DLLs Windows 95 lacks completely (SETUPAPI, CABINET, USP10, MSCMS and others) are KernelEx 95's own. They stay in
+   `C:\WINDOWS\KernelEx` and are used only while Windows has no DLL of that name. (Exception: an old SETUPAPI 4.00 from Microsoft's
    updates counts as missing. A copy in the program's own folder always wins.)
 
-Programs that KernelEx is switched off for, and Windows' own parts, keep calling Windows 95 directly. Keeping native
+Programs that KernelEx 95 is switched off for, and Windows' own parts, keep calling Windows 95 directly. Keeping native
 Windows 95 programs unchanged is a firm rule of this project.
 
 ## Where things are
@@ -25,13 +25,13 @@ Windows 95 programs unchanged is a firm rule of this project.
 | `apilibs/CORE.INI`, `settings.reg` | What each mode answers; built-in settings for known programs |
 | `aux95/` | The DLLs Windows 95 does not have |
 | `auxiliary/` | Small DLLs of the original KernelEx |
-| `common/` | Shared headers. `kexcoresdk.h` is the core's interface; `k95imp.c` supplies functions KernelEx itself uses |
+| `common/` | Shared headers. `kexcoresdk.h` is the core's interface; `k95imp.c` supplies functions KernelEx 95 itself uses |
 | `vxd/`, `sse95/` | The drivers `VKrnlEx.vxd` and `SSE95.vxd` |
-| `sheet/` | The KernelEx tab in a file's Properties |
+| `sheet/` | The KernelEx 95 tab in a file's Properties |
 | `util/update95/` | The update program `K95UPD.EXE` |
 | `verify/` | Test programs, see [TESTING.md](TESTING.md) |
-| `kexcrt/` | KernelEx's small C library |
-| `kexCOM/` | Small COM helper DLL, installed with KernelEx |
+| `kexcrt/` | KernelEx 95's small C library |
+| `kexCOM/` | Small COM helper DLL, installed with KernelEx 95 |
 | `util/sdbcreate/` | The compatibility database |
 | `tools/`, `iso/` | Generators and checks for the build; the readme of the CD image |
 | `ApiHook/`, `kexcontrol/` | From the original KernelEx, not built here |
@@ -43,7 +43,7 @@ Windows 95 programs unchanged is a firm rule of this project.
 - **Handles belong to one process** on Windows 9x. Never keep one in a shared variable.
 - **Your own threads:** on Windows 95 start them with `kexHelperCreate`, and use `kexHelperWait` for every longer wait in them. Otherwise a program may never end
   (`core/helper95.cpp` explains why).
-- **Windows' own function:** use `kexGetProcAddress`, not `GetProcAddress`. The latter can give you KernelEx's function
+- **Windows' own function:** use `kexGetProcAddress`, not `GetProcAddress`. The latter can give you KernelEx 95's function
   again.
 - **Last error:** Windows 98 changes it in some calls and leaves it alone in others. Programs notice, so tests compare it.
 - **486 only:** no MMX, SSE or CMOV. The build checks this.
@@ -73,5 +73,5 @@ and one that fills a gap. A newer Microsoft DLL that brings the function itself 
 
 A mode changes what `GetVersion` and `GetVersionEx` answer (`VerifyVersionInfo` exists only in the Windows 2000 and later modes), and chooses some functions that behave
 differently between Windows versions (`apilibs/CORE.INI`). A program without a setting of its own takes the mode of the program
-that started it, unless that program's setting forbids it. The version
-numbers stored in Windows' files are not changed.
+that started it, unless that program's setting forbids it. `GetFileVersionInfo`
+gives the mode's version for `KERNEL32.DLL`, too; the file itself is not changed (`apilibs/kexbases/version/filever.c`).

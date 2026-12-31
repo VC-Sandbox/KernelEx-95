@@ -1,7 +1,7 @@
 /*
  *  KernelEx - Windows 95 port (GPL v2)
  *
- *  SETUPAPI functions for Windows 95 (see k95.h). Windows 95 has no SETUPAPI.DLL; KernelEx-95 serves its own
+ *  SETUPAPI functions for Windows 95 (see k95.h). Windows 95 has no SETUPAPI.DLL; KernelEx 95 serves its own
  *  (aux95/setupapi) while none is installed. Some of Microsoft's updates for Windows 95 install SETUPAPI 4.00,
  *  which lacks functions Windows 98 SE's has. The generated table fills in those it lacks (failing stubs, as
  *  aux95 has them, since Windows 95 has no device interfaces); SetupDiGetClassDevsExA is real in aux95 and is

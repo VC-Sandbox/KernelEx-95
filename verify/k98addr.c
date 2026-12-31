@@ -2,7 +2,7 @@
  *  k98addr - INF AddReg value types through SETUPAPI and through 16-bit SETUPX (GPL v2). Inventory item SETUPX.
  *  Measured before: 95's SETUPX stores an AddReg line with the flag 0x00010001 (FLG_ADDREG_TYPE_DWORD) as a 1-byte
  *  REG_BINARY, 98's as REG_DWORD (SoftGPU's settings). SETUPX is 16-bit and runs in Windows 95's own processes
- *  (RUNDLL.EXE, the hardware wizard), never inside a program KernelEx runs, so KernelEx-95 leaves it as it is (see
+ *  (RUNDLL.EXE, the hardware wizard), never inside a program KernelEx runs, so KernelEx 95 leaves it as it is (see
  *  WIN95.md). Programs KernelEx runs that install INFs through SETUPAPI get KernelEx's SETUPAPI on a 95 without
  *  Microsoft's one (aux95/setupapi); this probe compares both paths with 98's:
  *    k98addr           writes %TEMP%\K98ADDR.INF, installs section ApiInst with SETUPAPI's InstallHinfSectionA and

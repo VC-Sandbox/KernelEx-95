@@ -1,5 +1,5 @@
 /*
- *  k95rbbtest - build-machine test of KernelEx-95's rebar conversion (apilibs/kexbases/k95/k95_rebar.c, GPL v2):
+ *  k95rbbtest - build-machine test of KernelEx 95's rebar conversion (apilibs/kexbases/k95/k95_rebar.c, GPL v2):
  *  the probe verify/k98rbb.c run against a stand-in for COMCTL32 4.70's rebar, under wine. The stand-in is a model
  *  written from Internet Explorer 3's commctrl.h, not 4.70's code: it keeps bands of the V3 structure (38h), refuses
  *  a bigger cbSize and mask bits above RBBIM_ID, answers WM_USER+1/+2/+5/+6/+12 and nothing of 4.71 (+10/+11/+28/+29

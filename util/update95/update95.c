@@ -1,6 +1,6 @@
 /*
  *  K95UPD - gets Microsoft's updates for Windows 95 from the Internet Archive and installs them in order
- *  Copyright (C) 2026, KernelEx-95 contributors
+ *  Copyright (C) 2026, KernelEx 95 contributors
  *
  *  This file is part of KernelEx source code. Licence: GNU GPL 2, see License.txt.
  *
@@ -617,7 +617,7 @@ void __stdcall entry(void)
 	c.lpfnWndProc = barproc; c.lpszClassName = "K95UpdBar"; RegisterClassA(&c);
 	h = y + NITEMS * ROWH + 116; r.left = r.top = 0; r.right = 560; r.bottom = h; AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
 	x = (GetSystemMetrics(SM_CXSCREEN) - (r.right - r.left)) / 2; i = (GetSystemMetrics(SM_CYSCREEN) - 28 - (r.bottom - r.top)) / 2;
-	g_wnd = CreateWindowExA(WS_EX_CONTROLPARENT, "K95Upd", "Windows 95 updates for KernelEx-95", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, x, i < 0 ? 0 : i, r.right - r.left, r.bottom - r.top, NULL, NULL, g_inst, NULL);
+	g_wnd = CreateWindowExA(WS_EX_CONTROLPARENT, "K95Upd", "Windows 95 updates for KernelEx 95", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, x, i < 0 ? 0 : i, r.right - r.left, r.bottom - r.top, NULL, NULL, g_inst, NULL);
 	kid("STATIC", "Microsoft's own updates, downloaded from the Internet Archive and checked before they are used:", 0, 0, 12, 8, 536, 16, -1);
 	for (i = 0; i < NITEMS; i++, y += ROWH) {
 		g_chk[i] = kid("BUTTON", items[i].name, BS_AUTOCHECKBOX | WS_TABSTOP, 0, 12, y, 400, ROWH - 1, ID_ITEM + i);

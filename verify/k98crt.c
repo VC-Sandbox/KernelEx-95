@@ -2,7 +2,7 @@
  *  k98crt - MSVCRT's wide file functions and where MSVCRT's KERNEL32 imports point (GPL v2). Windows 98 SE's
  *  MSVCRT 6.0 is not bound, so its KERNEL32 imports (CreateFileW, FindFirstFileW ...) are resolved by KernelEx and
  *  _wopen, _wfopen and _wfindfirst work; Windows 95's MSVCRT 5.0 is bound to 95's KERNEL32 and the loader keeps the
- *  stored addresses unless KernelEx-95 resolves them (core/resolver.cpp, rebind95).
+ *  stored addresses unless KernelEx 95 resolves them (core/resolver.cpp, rebind95).
  *  Measured on 98 SE: the imports point into KEXBASES.DLL; all three calls succeed (errno 0).
  *  Build: i686-w64-mingw32-gcc -O2 -march=i586 -mno-sse -Wl,--subsystem,console:4.0 -o k98crt.exe k98crt.c
  */

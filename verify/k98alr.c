@@ -1,7 +1,7 @@
 /*
  *  k98alr - USER32 AlignRects(LPRECT rects, DWORD count, DWORD primary, DWORD flags) on many layouts (GPL v2).
  *  Windows 98 SE has it (a thunk into 16-bit USER.EXE: the display control panel arranges its monitor rectangles
- *  with it); Windows 95 gets it from KernelEx-95 (apilibs/kexbases/k95/k95_alignrects.c). Run it on both and diff
+ *  with it); Windows 95 gets it from KernelEx 95 (apilibs/kexbases/k95/k95_alignrects.c). Run it on both and diff
  *  the logs: every line is self-contained (input, primary, flags -> result, last error, output rectangles), so the
  *  logs of two machines only differ where the behaviour differs.
  *
@@ -22,7 +22,7 @@
  *  Usage: k98alr [log file]     (default k98alr.log beside the EXE)
  *  Build (no SSE, Windows 4.0):
  *    i686-w64-mingw32-gcc -O1 -march=i486 -mno-sse -Wl,--subsystem,console:4.0 -o k98alr.exe k98alr.c
- *  Build-machine test of KernelEx-95's code under wine: add -DK98ALR_LOCAL -x c++ -Iapilibs/kexbases/k95
+ *  Build-machine test of KernelEx 95's code under wine: add -DK98ALR_LOCAL -x c++ -Iapilibs/kexbases/k95
  *  (compile as C++ with clang++, see tools/k95stubtest.c) - the probe then calls k95_AlignRects instead.
  */
 #include <windows.h>

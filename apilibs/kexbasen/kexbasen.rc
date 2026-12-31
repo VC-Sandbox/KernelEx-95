@@ -71,14 +71,14 @@ BEGIN
         BEGIN
             VALUE "Comments", "\0"
             VALUE "CompanyName", "Xeno86\0"
-            VALUE "FileDescription", "KernelEx Base Non-shared Api Library\0"
+            VALUE "FileDescription", "KernelEx 95 Base Non-shared Api Library\0"
             VALUE "FileVersion", _RCVERSION_ "\0"
             VALUE "InternalName", "kexbasen\0"
             VALUE "LegalCopyright", "Copyright © 2009-2010, Xeno86\0"
             VALUE "LegalTrademarks", "\0"
             VALUE "OriginalFilename", "kexbasen.dll\0"
             VALUE "PrivateBuild", "\0"
-            VALUE "ProductName", "KernelEx\0"
+            VALUE "ProductName", "KernelEx 95\0"
             VALUE "ProductVersion", VERSION_STR "\0"
             VALUE "SpecialBuild", "\0"
         END
