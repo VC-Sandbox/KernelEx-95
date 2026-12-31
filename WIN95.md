@@ -2570,7 +2570,7 @@ Windows 98 mode.
 Microsoft's DirectX 9.0c (October 2006, the last runtime for Windows 98/ME) refuses Windows 95. KernelEx's
 default settings turn KernelEx off for `DXSETUP.EXE` (as in stock 4.5.2), and that stays so. To install it on 95,
 the user sets the installer to Windows 98 mode: right-click `DXSETUP.EXE` (in the folder the redistributable was
-extracted to) - Properties - KernelEx 95 - "Use specific compatibility mode" - "Windows 98 SE" - OK. The setting is
+extracted to) - Properties - KernelEx - "Use specific compatibility mode" - "Windows 98 SE" - OK. The setting is
 for that file only, applies at once (no restart) and wins over the default rule. Tested on a clean Windows 95
 OSR 2.5 with SoftGPU: `DXSETUP.EXE /silent` ends with "Installation succeeded need restart". DirectX's RunOnce
 entries then call 98's WDM stream class installer (STREAMCI.DLL), which 95 does not have; without it Windows shows

@@ -71,8 +71,8 @@ Registry keys with more than about 60 KB of values: KernelEx 95 keeps what Windo
 | Problem | What to do |
 |---|---|
 | Windows does not start any more | Press F8 at "Starting Windows 95" and choose **Safe Mode**. KernelEx 95 is not active there; uninstall it. If the uninstaller only says that a previous installation is unfinished: start `regedit`, open `HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunServicesOnce`, delete the value `KexNeedsReboot` and try again |
-| One program crashes or behaves oddly | Properties, **KernelEx 95** tab: **Disable KernelEx 95 extensions**, or try another mode |
-| "Requires Windows 98" (or newer) | Choose that mode in the KernelEx 95 tab. For a `.msi` package, or a setup that starts Windows Installer, set the mode for `C:\WINDOWS\SYSTEM\MSIEXEC.EXE` too, and set it back afterwards |
+| One program crashes or behaves oddly | Properties, **KernelEx** tab: **Disable KernelEx 95 extensions**, or try another mode |
+| "Requires Windows 98" (or newer) | Choose that mode in the KernelEx tab. For a `.msi` package, or a setup that starts Windows Installer, set the mode for `C:\WINDOWS\SYSTEM\MSIEXEC.EXE` too, and set it back afterwards |
 | The message stays although a mode is set | Up to pre-release 10, setups that read the version of the file `KERNEL32.DLL` still saw Windows 95 (Windows Media Player 9 is one). Update KernelEx 95. If it still happens, unpack the setup with 7-Zip and start the setup program inside, with the mode set for that one |
 | A window "This program is not responding" at a restart | Click **End Task** |
 | Random crashes in a virtual machine on an AMD Ryzen | [ZENFIX9X](https://github.com/VC-Sandbox/zenfix9x) |

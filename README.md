@@ -39,7 +39,7 @@ processor problem. See [ZENFIX9X](https://github.com/VC-Sandbox/zenfix9x).
 
 After the restart most programs simply use KernelEx 95. If one says that it needs another Windows version:
 
-1. Right-click the program's `.exe` file and choose **Properties**, then the **KernelEx 95** tab.
+1. Right-click the program's `.exe` file and choose **Properties**, then the **KernelEx** tab.
 2. Select **Use specific compatibility mode** and choose one from the list, for example **Windows 98 SE**. Newer programs often
    want Windows 2000 or Windows XP.
 3. Click OK and start the program again.

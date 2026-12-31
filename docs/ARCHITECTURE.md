@@ -27,7 +27,7 @@ Windows 95 programs unchanged is a firm rule of this project.
 | `auxiliary/` | Small DLLs of the original KernelEx |
 | `common/` | Shared headers. `kexcoresdk.h` is the core's interface; `k95imp.c` supplies functions KernelEx 95 itself uses |
 | `vxd/`, `sse95/` | The drivers `VKrnlEx.vxd` and `SSE95.vxd` |
-| `sheet/` | The KernelEx 95 tab in a file's Properties |
+| `sheet/` | The KernelEx tab in a file's Properties |
 | `util/update95/` | The update program `K95UPD.EXE` |
 | `verify/` | Test programs, see [TESTING.md](TESTING.md) |
 | `kexcrt/` | KernelEx 95's small C library |

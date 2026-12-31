@@ -29,7 +29,7 @@ To install
 4. Restart Windows when setup asks for it.
 
 To choose the Windows version a program sees, right-click the program,
-open Properties and use the KernelEx 95 tab.
+open Properties and use the KernelEx tab.
 
 This is a pre-release. Make a backup, or a snapshot of a virtual
 machine, before you install it.

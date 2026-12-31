@@ -33,7 +33,7 @@ New: Windows 95, 98 and ME
 - StgCreateStorageEx, StgOpenStorageEx, CoAllowSetForegroundWindow, the event tracing functions, NetUserChangePassword (answers "not supported"), Unicode INF functions, INI files in Unicode, pictures from modules loaded as data (since pre7)
 
 Changed
-- the program is called KernelEx 95 on the screen (next). File names, folders and registry keys keep the name KernelEx, so that it replaces older versions and keeps your settings
+- the program is called KernelEx 95 on the screen (next). The tab in a file's Properties, file names, folders and registry keys keep the name KernelEx, so that it replaces older versions and keeps your settings
 - built from source with clang and Open Watcom for 486 and later processors; KernelEx 4.5.2 was built with Visual C++ 6
 - Start Menu: the home page link opens KernelEx 95's page; the original KernelEx's wiki is still linked (next)
 
