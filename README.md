@@ -22,8 +22,8 @@ start on Windows 95 can run. It also still works on Windows 98 and ME, like the 
 
 ## Installing on Windows 95
 
-1. Download `KernelEx-95.iso` from the [releases](../../releases) and open it as a CD (in a virtual machine: choose it as
-   the CD drive).
+1. On your normal PC, download `KernelEx-95.iso` from the [releases](../../releases). In a virtual machine, choose it as the CD.
+   For a real computer, burn it to a CD, or open it on your PC and copy `K95UPD.EXE` and `K95SETUP.EXE` over.
 2. Run **`K95UPD.EXE`**. It shows which of Microsoft's free updates for Windows 95 are missing, downloads them from the
    Internet Archive and installs them, restarting Windows as needed. Many programs need these updates.
 3. Run **`K95SETUP.EXE`** and restart. That is KernelEx itself.
@@ -39,20 +39,21 @@ processor problem. See [ZENFIX9X](https://github.com/VC-Sandbox/zenfix9x).
 After the restart most programs simply use KernelEx. If one says that it needs another Windows version:
 
 1. Right-click the program's `.exe` file and choose **Properties**, then the **KernelEx** tab.
-2. Choose a compatibility mode, for example **Windows 98 SE**. Newer programs often want Windows 2000 or Windows XP.
+2. Select **Use specific compatibility mode** and choose one from the list, for example **Windows 98 SE**. Newer programs often
+   want Windows 2000 or Windows XP.
 3. Click OK and start the program again.
 
-If a program works worse with KernelEx, the same tab switches KernelEx off for it.
+If a program works worse with KernelEx, select **Disable KernelEx extensions** on the same tab.
 
 ## What works
 
 Of 123 test runs (programs, some in more than one mode) on Windows 95 with the updates, 109 gave the same basic result as
-on Windows 98 SE with KernelEx 4.5.2. "The same" can also mean that a program fails on both. Some examples that run:
+on Windows 98 SE with KernelEx 4.5.2. "The same" can also mean that a program fails on both. Some examples that start:
 
 - Office XP and 2003 (with [some limits](docs/COMPATIBILITY.md#microsoft-office))
-- Opera 12.02, Firefox 3.6 and 9
+- Opera 12.02 (in Windows 2000 mode), Firefox 3.6 and 9 (tested up to their first window)
 - VLC 2.0.5, Windows Media Player 7.1
-- Foxit Reader 4.3, SumatraPDF 1.1, GIMP 2.2
+- Foxit Reader 4.3, SumatraPDF 1.1, GIMP 2.2 (in Windows 2000 mode)
 
 The whole list is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
@@ -61,8 +62,8 @@ The whole list is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 - It does not run current browsers or other current software. The aim is what KernelEx 4.5.2 can do on Windows 98 SE.
 - It does not add Windows 98's drivers: no USB or other WDM drivers, no second monitor.
 - It does not make Windows 95 safe to use on today's internet.
-- It contains no Microsoft files and changes no Windows system file on the disk, except that it adds Microsoft's
-  `UNICOWS.DLL` when that is missing. (Microsoft's own updates do replace system files.)
+- It contains no Microsoft files and changes no Windows system file on the disk, except that it installs Microsoft's
+  `UNICOWS.DLL` 1.1.3790.0 when that version is not there. (Microsoft's own updates do replace system files.)
 - Programs that ask Windows for its version still get Windows 95, unless you choose a mode.
 
 ## For developers

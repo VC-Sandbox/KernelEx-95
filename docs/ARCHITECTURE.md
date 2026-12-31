@@ -8,7 +8,8 @@
    compatibility mode. When the program asks for a function, the core gives it KernelEx's version or Windows' own.
 3. The replacement functions are in **`kexbases.dll`** and **`kexbasen.dll`**.
 4. DLLs Windows 95 lacks completely (SETUPAPI, CABINET, USP10, MSCMS and others) are KernelEx's own. They stay in the
-   KernelEx folder and are used only while Windows has no DLL of that name.
+   KernelEx folder and are used only while Windows has no DLL of that name. (Exception: an old SETUPAPI 4.00 from Microsoft's
+   updates counts as missing. A copy in the program's own folder always wins.)
 
 Programs that KernelEx is switched off for, and Windows' own parts, keep calling Windows 95 directly. Keeping native
 Windows 95 programs unchanged is a firm rule of this project.
@@ -30,13 +31,17 @@ Windows 95 programs unchanged is a firm rule of this project.
 | `util/update95/` | The update program `K95UPD.EXE` |
 | `verify/` | Test programs, see [TESTING.md](TESTING.md) |
 | `kexcrt/` | KernelEx's small C library |
+| `kexCOM/` | Small COM helper DLL, installed with KernelEx |
+| `util/sdbcreate/` | The compatibility database |
+| `tools/`, `iso/` | Generators and checks for the build; the readme of the CD image |
+| `ApiHook/`, `kexcontrol/` | From the original KernelEx, not built here |
 
 ## Things to know before you change code
 
 - **`KernelEx.dll` and `kexbases.dll` live in shared memory.** Their global and static variables are the same for all
   processes. Per-process data goes through `kexPsAllocIndex`/`kexPsGetValue`, or into `kexbasen.dll`.
 - **Handles belong to one process** on Windows 9x. Never keep one in a shared variable.
-- **Your own threads:** start them with `kexHelperCreate` and wait with `kexHelperWait`. Otherwise a program may never end
+- **Your own threads:** on Windows 95 start them with `kexHelperCreate`, and use `kexHelperWait` for every longer wait in them. Otherwise a program may never end
   (`core/helper95.cpp` explains why).
 - **Windows' own function:** use `kexGetProcAddress`, not `GetProcAddress`. The latter can give you KernelEx's function
   again.
@@ -66,6 +71,7 @@ and one that fills a gap. A newer Microsoft DLL that brings the function itself 
 
 ## Compatibility modes
 
-A mode changes what `GetVersion`, `GetVersionEx` and `VerifyVersionInfo` answer, and chooses some functions that behave
-differently between Windows versions (`apilibs/CORE.INI`). A child process inherits the mode of its parent. The version
+A mode changes what `GetVersion` and `GetVersionEx` answer (`VerifyVersionInfo` exists only in the Windows 2000 and later modes), and chooses some functions that behave
+differently between Windows versions (`apilibs/CORE.INI`). A program without a setting of its own takes the mode of the program
+that started it, unless that program's setting forbids it. The version
 numbers stored in Windows' files are not changed.

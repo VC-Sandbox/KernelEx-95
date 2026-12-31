@@ -29,6 +29,7 @@ body:
     id: version
     attributes:
       label: KernelEx-95 version
+      description: The release you downloaded. Windows itself only shows 4.5.2.
       placeholder: pre-release 10
     validations: {required: true}
   - type: input
@@ -37,7 +38,7 @@ body:
       label: Compatibility mode
       placeholder: default, Windows 98 SE, Windows 2000, ...
   - type: dropdown
-    id: off
+    id: without_kernelex
     attributes:
       label: Does it also happen with KernelEx switched off for the program?
       options: ["I did not try", "Yes", "No", "The program does not start without KernelEx"]

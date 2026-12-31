@@ -12,7 +12,8 @@ Thank you for helping. You do not need to be a programmer.
 ### A good problem report
 
 - the program's name and version, and where it can be downloaded
-- Windows version (95 B/C, 98, 98 SE, ME), KernelEx-95 version, compatibility mode
+- Windows version (95 B/C, 98, 98 SE, ME), the KernelEx-95 release you downloaded (Windows only shows
+  4.5.2), compatibility mode
 - `UPDATES95.TXT` from the KernelEx folder, on Windows 95
 - what you did, what happened, and the exact text of the message. For a crash click **Details** and copy the text, or attach a
   screenshot
@@ -34,7 +35,8 @@ Start with [docs/BUILDING.md](docs/BUILDING.md), [docs/ARCHITECTURE.md](docs/ARC
 3. **Native Windows 95 and DOS programs stay as they are.** Changes reach only programs that KernelEx runs.
 4. **Windows 98 and ME keep working** like KernelEx 4.5.2.
 5. **No Microsoft code.** No DLLs or other Microsoft files, no decompiled code, no leaked source. Find out how a function behaves
-   by calling it and from public documentation.
+   by calling it and from public documentation. Where that was not enough, facts such as an offset or whether a function is only a
+   stub were read from the Windows files. Copying or translating Microsoft's code is never allowed.
 6. **No new rewriting of program code** in memory without discussing it first.
 7. **It must run on a 486**: no MMX, SSE or later instructions without a check.
 8. **New functions come with a test** in `verify/` and a note in [WIN95.md](WIN95.md).

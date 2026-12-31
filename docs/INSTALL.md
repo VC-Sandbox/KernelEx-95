@@ -29,23 +29,28 @@ Windows restarts several times and the program goes on by itself. It needs TCP/I
 **Dial-Up Networking 1.4** is not ticked. Its setup asks questions and wants the Windows 95 CD; you only need it for a
 modem.
 
-**Without internet:** download the files on another computer (the addresses are in
-[`util/update95/filelist.py`](../util/update95/filelist.py)), put them into a folder `UPDATES` and copy `K95UPD.EXE` beside
-that folder. It uses files it finds there when they are the right ones.
+The download is about 60 MB. Have clearly more free space than that on the Windows drive; the downloaded files are deleted at the
+end.
+
+**Without internet:** download the files from [the complete list](UPDATES95.md) on another computer. Keep their names, put them
+into a folder `UPDATES` and copy `K95UPD.EXE` beside that folder. Files that are not exactly the right ones are ignored.
 
 The log is `K95UPD.TXT` in the Windows folder.
 
 ## KernelEx (`K95SETUP.EXE`)
 
-Run it, follow the pages and restart. On Windows 95 two pages are new:
+Run it, follow the pages and restart. Two pages need a word:
 
-- **Default configuration** has a box "let programs without KernelEx use SSE too". Leave it off unless you need it.
-  Programs with KernelEx can use SSE without it.
-- **Microsoft updates for Windows 95** is a checklist. It only informs you. The same list is saved as `UPDATES95.TXT` in the
-  KernelEx folder.
+- **Default configuration:** leave KernelEx enabled for all applications, as recommended. On Windows 95 there is also a box that
+  lets programs without KernelEx use SSE. Leave it off unless you need it; programs with KernelEx can use SSE without it.
+- **Microsoft updates for Windows 95** (only on Windows 95) is a checklist. It only informs you. The same list is saved as
+  `UPDATES95.TXT` in the KernelEx folder. TAPI 2.1, Dial-Up Networking 1.4 and Multilanguage Support stay marked as missing after
+  `K95UPD.EXE`. That is normal, and most programs do not need them. Multilanguage Support is on the Windows 95 CD: Control Panel,
+  Add/Remove Programs, Windows Setup.
 
-If `UNICOWS.DLL` is missing, setup offers to download it. Without internet, put Microsoft's `unicows.exe` or `unicows.dll`
-into the same folder as the setup program and start it again.
+If the right `UNICOWS.DLL` is not there, setup offers to download it. Without internet, get `unicows.exe` on another computer
+([Legacy Update](https://legacyupdate.net/download-center/download/4237), "Microsoft Layer for Unicode"), copy it and
+`K95SETUP.EXE` into one folder on the hard disk and start setup from there.
 
 KernelEx and the updates can be installed in either order since pre-release 10. With older versions, install the updates first.
 
@@ -56,7 +61,7 @@ Install the new version over the old one and restart.
 ## Uninstalling
 
 Control Panel, **Add/Remove Programs**, KernelEx, then restart. The uninstaller asks whether to keep your settings for single
-programs. Microsoft's updates stay installed.
+programs. Microsoft's updates and `UNICOWS.DLL` stay installed.
 
 Registry keys with more than about 60 KB of values: KernelEx keeps what Windows 95 cannot store in a subkey named
 `K95~more`. Do not delete such a subkey by hand. Without KernelEx, programs see only the first part of such a key.
@@ -65,11 +70,10 @@ Registry keys with more than about 60 KB of values: KernelEx keeps what Windows 
 
 | Problem | What to do |
 |---|---|
-| Windows does not start any more | Press F8 at "Starting Windows 95" and choose **Safe Mode**. KernelEx is not active there; uninstall it |
-| One program crashes or behaves oddly | Properties, **KernelEx** tab: switch KernelEx off for it, or try another mode |
+| Windows does not start any more | Press F8 at "Starting Windows 95" and choose **Safe Mode**. KernelEx is not active there; uninstall it. If the uninstaller only says that a previous installation is unfinished: start `regedit`, open `HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunServicesOnce`, delete the value `KexNeedsReboot` and try again |
+| One program crashes or behaves oddly | Properties, **KernelEx** tab: **Disable KernelEx extensions**, or try another mode |
 | "Requires Windows 98" (or newer) | Choose that mode in the KernelEx tab. For a `.msi` package, or a setup that starts Windows Installer, set the mode for `C:\WINDOWS\SYSTEM\MSIEXEC.EXE` too, and set it back afterwards |
 | The message stays although a mode is set | Some setups read the version of the file `KERNEL32.DLL` instead of asking Windows (Windows Media Player 9 does). Unpack the setup with 7-Zip and start the setup program inside, with the mode set for that one |
-| The mode cannot be set for a program on a CD | Copy the program to the hard disk first |
 | A window "This program is not responding" at a restart | Click **End Task** |
 | Random crashes in a virtual machine on an AMD Ryzen | [ZENFIX9X](https://github.com/VC-Sandbox/zenfix9x) |
 

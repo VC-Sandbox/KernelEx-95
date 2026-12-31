@@ -1,7 +1,8 @@
 # Testing
 
-The aim is simple: **a program under KernelEx-95 should get the same answers as on Windows 98 SE.** So the tests do not
-contain expected values. The same program runs on both systems, and the two logs are compared.
+The aim is simple: **a program under KernelEx-95 should get the same answers as on Windows 98 SE.** So the same
+test program runs on both systems, and the two logs are compared. Most tests only log values. Some, such as `k98api.c` and
+`k452test.c`, also have OK/FAIL lines; compare those with Windows 98 SE too.
 
 ## The test programs
 

@@ -28,6 +28,7 @@ body:
     id: version
     attributes:
       label: KernelEx-95 version
+      description: The release you downloaded. Windows itself only shows 4.5.2.
       placeholder: pre-release 10
     validations: {required: true}
   - type: textarea
