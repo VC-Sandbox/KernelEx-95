@@ -541,6 +541,10 @@ SOURCE=.\version\_version_apilist.h
 # End Source File
 # Begin Source File
 
+SOURCE=.\version\filever.c
+# End Source File
+# Begin Source File
+
 SOURCE=.\version\universion.c
 # End Source File
 # End Group
