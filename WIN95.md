@@ -2525,10 +2525,10 @@ with it whether an installed file is replaced. Test: `verify/k98fver.c`, run in 
 
 Windows Media Player 9's own package (9.0.0.2980), set to Windows 98 SE mode, now installs on Windows 95 OSR 2 with Microsoft's
 updates: all nine parts report success in WMSETUP.LOG (QEMU with an emulated processor). It was also installed in VMware, there
-unpacked and with pre-release 10. In QEMU/KVM on an AMD Zen 2 processor its setup crashes in most runs (6 of 6 with this version, 1
-of 2 with pre-release 10 and a package without the rule, one crash at the same address), at changing places and on
-instructions such as `push ebx`. ZENFIX9X 1.0 was installed there, which covers 9 of the 14 stack switches on Windows 95 (1.1
-covers all). The same disk on the emulated processor does not crash.
+unpacked and with pre-release 10. In QEMU/KVM on an AMD Zen 2 processor
+its setup crashed in most runs (6 of 6 with this version, 1 of 2 with pre-release 10 and a package without the rule), at changing
+places and on instructions such as `push ebx`. The cause was not KernelEx: the virtual machine had ZENFIX9X 1.0, which covers 9 of
+Windows 95's 14 stack switches. With the same disk 1.0 crashed 5 of 8 times, 1.1 (all 14) 0 of 16.
 
 ## Internet Explorer 6 on Windows 95
 
