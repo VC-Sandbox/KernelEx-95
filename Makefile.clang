@@ -7,7 +7,7 @@
 # working), KernelEx's own C runtime (kexcrt) instead of a compiler CRT, same .def files, bases and entry points.
 # Every linked binary is checked for SSE instructions (target sse-check). Everything the setup installs is built here.
 
-LLVM_MINGW ?= /home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64
+LLVM_MINGW ?= /opt/llvm-mingw
 CC      = $(LLVM_MINGW)/bin/clang --target=i686-w64-mingw32
 CXX     = $(LLVM_MINGW)/bin/clang++ --target=i686-w64-mingw32
 AR      = $(LLVM_MINGW)/bin/llvm-ar
@@ -390,7 +390,7 @@ clean:
 # The VC6 build used the Windows 98 DDK. Here: Open Watcom C++ with own stand-ins for the DDK headers in
 # vxd/watcom (on the MIT-licensed vmm.h), wlink for the LE format, and fixlink (MIT-0, tools/fixlink.c, from JHRobotics' vmdisp9x) to
 # correct wlink's VxD paging/flags - the same toolchain as KEXALIAS.VXD.
-WATCOM  ?= /home/claude/ow
+WATCOM  ?= /opt/openwatcom
 WPP     = PATH=$(WATCOM)/binl64:$$PATH WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h:$(WATCOM)/h/nt $(WATCOM)/binl64/wpp386
 WCC     = PATH=$(WATCOM)/binl64:$$PATH WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h:$(WATCOM)/h/nt $(WATCOM)/binl64/wcc386
 # NO -oe (KEXALIAS uses it): Watcom would inline the naked VMM jump wrappers of vxdwraps.h into their callers -

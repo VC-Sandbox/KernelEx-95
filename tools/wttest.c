@@ -3,7 +3,7 @@
  *  thread), run under Wine: verify/k98wt.c is compiled against the 95 fallbacks (k95imp.c's binding to the real
  *  functions is made to fail). Diff its log with the plain k98wt.exe's log under Wine (NT behaviour): the
  *  differences are WTIMER's open items (names shared with events, cross-process cancel, the extra thread).
- *    LLVM=/home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64
+ *    LLVM=/path/to/llvm-mingw
  *    $LLVM/bin/i686-w64-mingw32-clang++ -O1 -w -fms-extensions -I common -static -o wttest.exe tools/wttest.c -lgdi32
  *    (each EXE in its own folder) wine k98wt.exe; wine wttest.exe; diff the two k98wt.log
  */

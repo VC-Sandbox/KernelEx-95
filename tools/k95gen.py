@@ -30,7 +30,7 @@ WININET, COMCTL32, SETUPAPI, ... whose real functions must win, as they do on Wi
 Windows 95 itself does not have (KernelEx-95 serves its own from aux95 while none is installed)."""
 import sys, os, re, struct, subprocess
 
-LLVM = os.environ.get('LLVM', '/home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64')
+LLVM = os.environ.get('LLVM', '/opt/llvm-mingw')
 DLLS = ['KERNEL32', 'USER32', 'GDI32', 'ADVAPI32', 'SHELL32', 'COMCTL32', 'COMDLG32', 'IMM32', 'RASAPI32', 'SHLWAPI', 'NTDLL', 'WININET',
         'SETUPAPI', 'CFGMGR32', 'DESK.CPL', 'ICMUI', 'IPHLPAPI']
 OPTIONAL = {'SETUPAPI', 'CFGMGR32', 'IPHLPAPI'}

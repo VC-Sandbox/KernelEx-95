@@ -1,0 +1,55 @@
+name: Something does not work
+description: A program, the installation, or Windows itself
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please look at [the common problems](https://github.com/VC-Sandbox/KernelEx-95/blob/main/docs/INSTALL.md#when-something-goes-wrong) first.
+        Do not post product keys, and do not attach Microsoft files.
+  - type: input
+    id: program
+    attributes:
+      label: Program and version
+      description: And where it can be downloaded. If it is about installing KernelEx itself, write "installation".
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you saw. Exact text of messages; for a crash the text under "Details". Screenshots are welcome.
+    validations: {required: true}
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options: ["Windows 95 B (OSR 2)", "Windows 95 C (OSR 2.5)", Windows 98, Windows 98 SE, Windows ME]
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: KernelEx-95 version
+      placeholder: pre-release 10
+    validations: {required: true}
+  - type: input
+    id: mode
+    attributes:
+      label: Compatibility mode
+      placeholder: default, Windows 98 SE, Windows 2000, ...
+  - type: dropdown
+    id: off
+    attributes:
+      label: Does it also happen with KernelEx switched off for the program?
+      options: ["I did not try", "Yes", "No", "The program does not start without KernelEx"]
+  - type: input
+    id: machine
+    attributes:
+      label: Computer
+      description: Processor and memory, or the virtual machine program and the processor of the PC it runs on
+    validations: {required: true}
+  - type: textarea
+    id: updates
+    attributes:
+      label: UPDATES95.TXT
+      description: On Windows 95, the content of this file from C:\WINDOWS\KernelEx
+      render: text

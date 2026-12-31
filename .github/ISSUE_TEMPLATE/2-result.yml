@@ -1,0 +1,36 @@
+name: I tried a program
+description: Tell us what works (or partly works), for the compatibility list
+labels: [compatibility]
+body:
+  - type: input
+    id: program
+    attributes:
+      label: Program and version
+    validations: {required: true}
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options: [Works, Works with small problems, Starts but is not usable, Does not start, Does not install]
+    validations: {required: true}
+  - type: input
+    id: mode
+    attributes:
+      label: Compatibility mode
+      placeholder: default, Windows 98 SE, Windows 2000, ...
+  - type: input
+    id: system
+    attributes:
+      label: Windows and computer
+      placeholder: Windows 95 C, Pentium II, 128 MB, or VMware on a Ryzen 7
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes:
+      label: KernelEx-95 version
+      placeholder: pre-release 10
+    validations: {required: true}
+  - type: textarea
+    id: notes
+    attributes:
+      label: What did you try, and is there anything others should know?

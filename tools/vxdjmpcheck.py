@@ -7,7 +7,7 @@ caller) or in "ret", so an inlined copy inside another function would get no arg
 function. Watcom's -ox inlines static functions; this check catches any such copy in the wdis disassembly.
 Exit code 1 if an int 20h is found anywhere else."""
 import re, subprocess, sys, os
-WDIS = os.path.join(os.environ.get('WATCOM', '/home/claude/ow'), 'binl64', 'wdis')
+WDIS = os.path.join(os.environ.get('WATCOM', '/opt/openwatcom'), 'binl64', 'wdis')
 WRAPPERS = ('_HeapAllocate', '_HeapFree', '_HeapGetSize', '_LinPageLock', '_LinPageUnLock', '_CopyPageTable', 'Get_VMM_Version', 'Test_Sys_VM_Handle',
             'Hook_Device_Service', 'Hook_Device_Service_Prev', 'Get_DDB_Ptr')
 bad = calls = 0

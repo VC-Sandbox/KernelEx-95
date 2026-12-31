@@ -13,7 +13,7 @@ Only facts are read from Windows 98's DLL: export names and ordinals (and, in ME
 function cannot be called outside Windows 98: the "ret N" of its export). Writes OUTDIR/NAME.def and NAME_stubs.c."""
 import sys, os, re, struct, subprocess
 
-LLVM = os.environ.get('LLVM', '/home/claude/tc/llvm-mingw-20250114-msvcrt-ubuntu-20.04-x86_64')
+LLVM = os.environ.get('LLVM', '/opt/llvm-mingw')
 
 # how each DLL fails: (return value, last error or None); per-name prefixes may override
 FAIL = {
