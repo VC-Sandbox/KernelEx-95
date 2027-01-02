@@ -247,7 +247,7 @@ Function K95CheckUpdates
   !insertmacro K95_NEEDFILE "$SYSDIR\comctl32.dll" 5 81 0 "Internet Explorer 5.5 SP2 - COMCTL32.DLL 5.81 (common controls)"
   !insertmacro K95_NEEDFILE "$SYSDIR\crypt32.dll" 5 131 0 "Internet Explorer 5.5 SP2 - CRYPT32.DLL 5.131 (certificates)"
   !insertmacro K95_NEEDFILE "$SYSDIR\hhctrl.ocx" 4 74 0 "Internet Explorer 5.5 SP2 or HTML Help 1.32 (hhupd.exe) - HHCTRL.OCX 4.74"
-  ;3. Windows Sockets 2 (OSR2 lacks WS2_32.DLL); after IE, whose setup cannot replace MSVCRT.DLL while Sockets 2 holds it
+  ;3. Windows Sockets 2 (OSR2 lacks WS2_32.DLL); after IE, whose setup cannot replace the write-protected MSVCRT.DLL Sockets 2 leaves
   !insertmacro K95_NEEDFILE "$SYSDIR\ws2_32.dll" 4 10 0 "Windows Sockets 2 update for Windows 95 (W95ws2setup.exe) - WS2_32.DLL"
   ;4. Windows Installer 2.0
   !insertmacro K95_NEEDFILE "$SYSDIR\msi.dll" 2 0 2600 "Windows Installer 2.0 for Windows 95/98/Me (InstMsiA.exe) - MSI.DLL 2.0.2600"

@@ -22,7 +22,7 @@ New: Windows 95
 - programs without KernelEx 95 keep Windows 95's own behaviour
 
 New: setup and tools
-- K95UPD.EXE shows which of Microsoft's updates for Windows 95 are missing, downloads and installs them (since pre9; Active Accessibility since pre10)
+- K95UPD.EXE shows which of Microsoft's updates for Windows 95 are missing, downloads and installs them (since pre9; Active Accessibility since pre10; also without internet from a folder UPDATES, Internet Explorer's files in UPDATES\IE55 next)
 - setup shows a checklist of these updates (since pre3)
 - setup gets UNICOWS.DLL again: from its own folder, or from the Internet Archive with a check of the file (since pre9)
 - CD image with setup (since pre6) and K95UPD.EXE (since pre9)
@@ -41,6 +41,8 @@ Fixed in KernelEx 95 itself
 - SSE95.VXD could crash or restart the computer while switching threads (pre2)
 - Explorer stopped at every start once Office XP was installed (pre5)
 - Windows 95 stopped at "System Services" when Internet Explorer 5.5 was installed after KernelEx 95 (pre10)
+- K95UPD.EXE never installed Windows Sockets 2 on a system without it, and Internet Explorer 5.5 could not be installed once Sockets 2 was there (next)
+- the uninstaller refused to run in Safe Mode when Windows had not started since the installation (next)
 
 ---------------------------------------
 

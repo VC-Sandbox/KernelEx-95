@@ -13,10 +13,11 @@ EXE = ' /Q:A /R:N'
 ITEMS = [
  ('DCOM95', 'DCOM95 1.3', 1, 0, ['%D\\dcom95.exe /R:N /Q:A'], ['v %S\\ole32.dll 4 71 3328'], [f('dcom95.exe')]),
  ('IE55', 'Internet Explorer 5.5 SP2 (with common controls, certificates, HTML Help)', 1, 0,
-  ['%D\\IE5SETUP.EXE /Q:A /R:N /C:"ie5wzd /S:""#e"" /Q:A /R:N /M:1"'],
+  ['writable %S\\msvcrt.dll', '%D\\IE5SETUP.EXE /Q:A /R:N /C:"ie5wzd /S:""#e"" /Q:A /R:N /M:1"'],
   ['v %S\\shdocvw.dll 5 50 4807', 'v %S\\comctl32.dll 5 81 0', 'v %S\\crypt32.dll 5 131 0', 'v %S\\hhctrl.ocx 4 74 0'], ie()),
- # after Internet Explorer: with Sockets 2 in place every network program holds MSVCRT.DLL open, and IE's setup fails when
- # it cannot replace that file. The package has no silent command: with /Q:A it does nothing and returns 0. Its setup shows one OK box (autook)
+ # after Internet Explorer: the Sockets 2 setup leaves its files write-protected, MSVCRT.DLL too, and then IE's setup fails
+ # because it cannot replace that one ("writable" above, for a system that has Sockets 2 already). The package has no silent
+ # command: with /Q:A it does nothing and returns 0. Its setup shows one OK box (autook)
  ('WS2', 'Windows Sockets 2 update', 1, 1, ['%D\\W95ws2setup.exe /Q /R:N /C:"setup.exe"'], ['v %S\\ws2_32.dll 4 10 0'], [f('W95ws2setup.exe')]),
  ('MSI', 'Windows Installer 2.0', 1, 0, ['%D\\InstMsiA.exe /Q'], ['v %S\\msi.dll 2 0 2600'], [f('InstMsiA.exe')]),
  ('VB5', 'Visual Basic 5.0 run-time', 0, 0, ['%D\\msvbvm50.exe' + EXE], ['v %S\\msvbvm50.dll 5 1 0'], [f('msvbvm50.exe')]),

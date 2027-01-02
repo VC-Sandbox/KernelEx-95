@@ -426,6 +426,11 @@ static int run(int item, const char *cmd)
 		if (CopyFileA(c + 5, b, FALSE)) return 1;
 		wsprintfA(t, "cannot copy %s to %s: %lu", c + 5, b, GetLastError()); logline(t); return 0;
 	}
+	if (starts(c, "writable ")) {            /* "writable FILE": take the write protection off */
+		DWORD at = GetFileAttributesA(c + 9);
+		if (at != 0xFFFFFFFF && (at & FILE_ATTRIBUTE_READONLY)) { SetFileAttributesA(c + 9, at & ~FILE_ATTRIBUTE_READONLY); wsprintfA(t, "%s was write-protected", c + 9); logline(t); }
+		return 1;
+	}
 	if (starts(c, "msaakit ")) {             /* "msaakit DIR|TO" */
 		char *b = c + 8; while (*b && *b != '|') b++;
 		*b++ = 0;

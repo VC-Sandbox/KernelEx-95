@@ -137,7 +137,7 @@ static const CHECK c_DUN14[] = {
 };
 static const ITEM items[] = {
 	{ "DCOM95", "DCOM95 1.3", 1, 0, { "%D\\dcom95.exe /R:N /Q:A", NULL, NULL, NULL }, c_DCOM95, 1, f_DCOM95, 1, NULL, 0, -1 },
-	{ "IE55", "Internet Explorer 5.5 SP2 (with common controls, certificates, HTML Help)", 1, 0, { "%D\\IE5SETUP.EXE /Q:A /R:N /C:\"ie5wzd /S:\"\"#e\"\" /Q:A /R:N /M:1\"", NULL, NULL, NULL }, c_IE55, 4, f_IE55, 37, "IESETUP.INI|[Version]\r\nSignature=\"Active setup\"\r\n[Options]\r\nIELiteMode=0\r\nConfirmFileList=0\r\nShell_Integration=1\r\n", 0, -1 },
+	{ "IE55", "Internet Explorer 5.5 SP2 (with common controls, certificates, HTML Help)", 1, 0, { "writable %S\\msvcrt.dll", "%D\\IE5SETUP.EXE /Q:A /R:N /C:\"ie5wzd /S:\"\"#e\"\" /Q:A /R:N /M:1\"", NULL, NULL }, c_IE55, 4, f_IE55, 37, "IESETUP.INI|[Version]\r\nSignature=\"Active setup\"\r\n[Options]\r\nIELiteMode=0\r\nConfirmFileList=0\r\nShell_Integration=1\r\n", 0, -1 },
 	{ "WS2", "Windows Sockets 2 update", 1, 1, { "%D\\W95ws2setup.exe /Q /R:N /C:\"setup.exe\"", NULL, NULL, NULL }, c_WS2, 1, f_WS2, 1, NULL, 0, -1 },
 	{ "MSI", "Windows Installer 2.0", 1, 0, { "%D\\InstMsiA.exe /Q", NULL, NULL, NULL }, c_MSI, 1, f_MSI, 1, NULL, 0, -1 },
 	{ "VB5", "Visual Basic 5.0 run-time", 0, 0, { "%D\\msvbvm50.exe /Q:A /R:N", NULL, NULL, NULL }, c_VB5, 1, f_VB5, 1, NULL, 0, -1 },
