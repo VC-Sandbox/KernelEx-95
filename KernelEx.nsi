@@ -969,10 +969,17 @@ FunctionEnd
 
 Function un.onInit
 
+  ;in Safe Mode KernelEx is not active: no restart is needed first. Somebody whose Windows does not get through the first
+  ;start after the installation has to get rid of it here
+  System::Call "user32::GetSystemMetrics(i 67) i .r0"   ;SM_CLEANBOOT
+  StrCmp $0 "0" 0 lbl_SafeMode
+
   ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\RunServicesOnce" "KexNeedsReboot"
   IfErrors +3
     MessageBox MB_ICONSTOP|MB_OK "Detected unfinished previous installation.$\n\
       You have to restart the system in order to complete it before you can proceed further."
     Abort
-  
+
+  lbl_SafeMode:
+
 FunctionEnd
