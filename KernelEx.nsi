@@ -242,13 +242,13 @@ Function K95CheckUpdates
   FileOpen $UPD95_FILE "$PLUGINSDIR\upd95.txt" w
   ;1. DCOM: COM/OLE for 32-bit programs (needed by everything below)
   !insertmacro K95_NEEDFILE "$SYSDIR\ole32.dll" 4 71 3328 "DCOM95 1.3 (dcom95.exe) - OLE32.DLL 4.71.3328"
-  ;2. Windows Sockets 2 (OSR2 lacks WS2_32.DLL)
-  !insertmacro K95_NEEDFILE "$SYSDIR\ws2_32.dll" 4 10 0 "Windows Sockets 2 update for Windows 95 (W95ws2setup.exe) - WS2_32.DLL"
-  ;3. Internet Explorer 5.5 SP2: SHDOCVW, COMCTL32 5.81, CRYPT32, HTML Help 1.32, WinInet, ...
+  ;2. Internet Explorer 5.5 SP2: SHDOCVW, COMCTL32 5.81, CRYPT32, HTML Help 1.32, WinInet, ...
   !insertmacro K95_NEEDFILE "$SYSDIR\shdocvw.dll" 5 50 4807 "Internet Explorer 5.5 SP2 (ie5setup.exe) - SHDOCVW.DLL 5.50.4807"
   !insertmacro K95_NEEDFILE "$SYSDIR\comctl32.dll" 5 81 0 "Internet Explorer 5.5 SP2 - COMCTL32.DLL 5.81 (common controls)"
   !insertmacro K95_NEEDFILE "$SYSDIR\crypt32.dll" 5 131 0 "Internet Explorer 5.5 SP2 - CRYPT32.DLL 5.131 (certificates)"
   !insertmacro K95_NEEDFILE "$SYSDIR\hhctrl.ocx" 4 74 0 "Internet Explorer 5.5 SP2 or HTML Help 1.32 (hhupd.exe) - HHCTRL.OCX 4.74"
+  ;3. Windows Sockets 2 (OSR2 lacks WS2_32.DLL); after IE, whose setup cannot replace MSVCRT.DLL while Sockets 2 holds it
+  !insertmacro K95_NEEDFILE "$SYSDIR\ws2_32.dll" 4 10 0 "Windows Sockets 2 update for Windows 95 (W95ws2setup.exe) - WS2_32.DLL"
   ;4. Windows Installer 2.0
   !insertmacro K95_NEEDFILE "$SYSDIR\msi.dll" 2 0 2600 "Windows Installer 2.0 for Windows 95/98/Me (InstMsiA.exe) - MSI.DLL 2.0.2600"
   ;5-6. runtimes Windows 98 SE has (VB 5, VC 6: MFC42, MSVCRT)

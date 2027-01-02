@@ -34,6 +34,7 @@ end.
 
 **Without internet:** download the files from [the complete list](UPDATES95.md) on another computer. Keep their names, put them
 into a folder `UPDATES` and copy `K95UPD.EXE` beside that folder. Files that are not exactly the right ones are ignored.
+At a restart Windows may say that it got no network address (DHCP) and ask whether to show such messages again: click No.
 
 The log is `K95UPD.TXT` in the Windows folder.
 

@@ -266,7 +266,9 @@ static void nap(DWORD sec) { DWORD i; for (i = 0; i < sec * 4 && !g_stop; i++) S
 static int local(const FILEREC *f, char *q)
 {
 	int i;
-	for (i = 0; i < 2; i++) { wsprintfA(q, i ? "%s\\%s" : "%s\\UPDATES\\%s", g_exedir, f->name); if (file_ok(q, f)) return 1; }
+	/* UPDATES\\IE55 for Internet Explorer's files: its DCOM95.EXE is another file than the DCOM95 update's */
+	static const char *const at[] = { "%s\\UPDATES\\%s", "%s\\UPDATES\\IE55\\%s", "%s\\%s" };
+	for (i = 0; i < 3; i++) { wsprintfA(q, at[i], g_exedir, f->name); if (file_ok(q, f)) return 1; }
 	return 0;
 }
 static int offered(int i) { char q[MAX_PATH]; if (items[i].notwith >= 0 && installed(items[i].notwith)) return 0; return items[i].files[0].url[0] || local(&items[i].files[0], q); }
@@ -623,13 +625,14 @@ void __stdcall entry(void)
 		g_chk[i] = kid("BUTTON", items[i].name, BS_AUTOCHECKBOX | WS_TABSTOP, 0, 12, y, 400, ROWH - 1, ID_ITEM + i);
 		g_stat[i] = kid("STATIC", "", 0, 0, 424, y + 2, 130, ROWH - 3, -1);
 	}
-	y += 6; g_accept = kid("BUTTON", "I accept Microsoft's licence terms for these updates (their setups run without showing them)", BS_AUTOCHECKBOX | WS_TABSTOP, 0, 12, y, 536, 17, ID_ACCEPT);
+	y += 6; g_accept = kid("BUTTON", "I &accept Microsoft's licence terms for these updates (their setups run without showing them)", BS_AUTOCHECKBOX | WS_TABSTOP, 0, 12, y, 536, 17, ID_ACCEPT);
 	y += 20; g_line = kid("STATIC", "", SS_NOPREFIX, 0, 12, y, 536, 28, -1); y += 29;
 	g_bar = kid("K95UpdBar", "", 0, WS_EX_CLIENTEDGE, 12, y, 536, 16, -1); y += 24;
-	g_start = kid("BUTTON", "Install", BS_DEFPUSHBUTTON | WS_TABSTOP, 0, 380, y, 80, 24, ID_START); kid("BUTTON", "Close", WS_TABSTOP, 0, 468, y, 80, 24, IDCANCEL);
+	g_start = kid("BUTTON", "&Install", BS_DEFPUSHBUTTON | WS_TABSTOP, 0, 380, y, 80, 24, ID_START); kid("BUTTON", "Close", WS_TABSTOP, 0, 468, y, 80, 24, IDCANCEL);
 	refresh();
 	if (g_resume) { for (i = 0; i < NITEMS; i++) { SendMessageA(g_chk[i], BM_SETCHECK, g_todo[i] == '1', 0); if (g_todo[i] == '3') stat(i, "failed"); if (g_todo[i] == '1') stat(i, "waiting"); } SendMessageA(g_accept, BM_SETCHECK, 1, 0); logline("going on after the restart"); begin(); } else enable(1);
 	ShowWindow(g_wnd, SW_SHOWNORMAL); UpdateWindow(g_wnd);
+	if (IsWindowEnabled(g_accept)) SetFocus(g_accept);      /* without a focus the keyboard does nothing until Tab */
 	while (GetMessageA(&m, NULL, 0, 0)) if (!IsDialogMessageA(g_wnd, &m)) { TranslateMessage(&m); DispatchMessageA(&m); }
 	ExitProcess(0);
 }

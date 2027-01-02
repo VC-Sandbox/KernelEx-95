@@ -5,18 +5,15 @@ Microsoft's own downloads. Put them into a folder `UPDATES` beside `K95UPD.EXE` 
 
 You need only the updates `K95UPD.EXE` shows as missing, but all files of an update.
 
-**Watch out:** two different files are called `DCOM95.EXE`. Put the one for the DCOM95 update (1,229,056 bytes) into `UPDATES`, and
-the one for Internet Explorer (1,228,544 bytes) directly beside `K95UPD.EXE`.
+Put the files for **Internet Explorer 5.5** into a folder `IE55` inside `UPDATES`. Its `DCOM95.EXE` is not the same file as the one
+for the DCOM95 update. (Up to pre-release 11 the program does not know that folder: there, put Internet Explorer's files directly
+beside `K95UPD.EXE`.)
 
 This list is made from [`updates.h`](../util/update95/updates.h), which also has the SHA-1 checksums.
 
 ## DCOM95 1.3
 
 - [dcom95.exe](http://web.archive.org/web/20060615075625id_/http://download.microsoft.com/msdownload/dcom/95/x86/en/dcom95.exe) (1,229,056 bytes)
-
-## Windows Sockets 2 update
-
-- [W95ws2setup.exe](http://web.archive.org/web/20040320073520id_/http://download.microsoft.com/download/0/e/0/0e05231b-6bd1-4def-a216-c656fbd22b4e/W95ws2setup.exe) (986,400 bytes)
 
 ## Internet Explorer 5.5 SP2 (with common controls, certificates, HTML Help)
 
@@ -57,6 +54,10 @@ This list is made from [`updates.h`](../util/update95/updates.h), which also has
 - [IELPKAD.CAB](http://web.archive.org/web/20011212165920id_/http://download.microsoft.com/download/ie55sp2/Install/5.5_SP2/WIN98Me/EN-US/IELPKAD.CAB) (122,295 bytes)
 - [BRANDING.CAB](http://web.archive.org/web/20020404092426id_/http://download.microsoft.com/download/ie55sp2/Install/5.5_SP2/WIN98Me/EN-US/BRANDING.CAB) (8,886 bytes)
 - [WAB.CAB](http://web.archive.org/web/20020811144750id_/http://download.microsoft.com/download/ie55sp2/Install/5.5_SP2/WIN98Me/EN-US/WAB.CAB) (557,203 bytes)
+
+## Windows Sockets 2 update
+
+- [W95ws2setup.exe](http://web.archive.org/web/20040320073520id_/http://download.microsoft.com/download/0/e/0/0e05231b-6bd1-4def-a216-c656fbd22b4e/W95ws2setup.exe) (986,400 bytes)
 
 ## Windows Installer 2.0
 

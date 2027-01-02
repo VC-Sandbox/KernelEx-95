@@ -5,12 +5,6 @@ static const FILEREC f_DCOM95[] = {
 static const CHECK c_DCOM95[] = {
 	{ 'v', "%S\\ole32.dll", V(4, 71, 3328, 0) },
 };
-static const FILEREC f_WS2[] = {
-	{ "W95ws2setup.exe", "http://web.archive.org/web/20040320073520id_/http://download.microsoft.com/download/0/e/0/0e05231b-6bd1-4def-a216-c656fbd22b4e/W95ws2setup.exe", 986400, "79912f041dc43d0918452a00019646ccd466f956" },
-};
-static const CHECK c_WS2[] = {
-	{ 'v', "%S\\ws2_32.dll", V(4, 10, 0, 0) },
-};
 static const FILEREC f_IE55[] = {
 	{ "IE5SETUP.EXE", "http://web.archive.org/web/20011212155500id_/http://download.microsoft.com/download/ie55sp2/Install/5.5_SP2/WIN98Me/EN-US/IE5SETUP.EXE", 511616, "b52a431bfeac7ccc44d3be34efd77c25b105e31f" },
 	{ "IECIF.CAB", "http://web.archive.org/web/20020403085101id_/http://download.microsoft.com/download/ie55sp2/Install/5.5_SP2/WIN98Me/EN-US/IECIF.CAB", 16837, "7f20128c6b282322797079d2f89b5685cfd6f8d5" },
@@ -55,6 +49,12 @@ static const CHECK c_IE55[] = {
 	{ 'v', "%S\\comctl32.dll", V(5, 81, 0, 0) },
 	{ 'v', "%S\\crypt32.dll", V(5, 131, 0, 0) },
 	{ 'v', "%S\\hhctrl.ocx", V(4, 74, 0, 0) },
+};
+static const FILEREC f_WS2[] = {
+	{ "W95ws2setup.exe", "http://web.archive.org/web/20040320073520id_/http://download.microsoft.com/download/0/e/0/0e05231b-6bd1-4def-a216-c656fbd22b4e/W95ws2setup.exe", 986400, "79912f041dc43d0918452a00019646ccd466f956" },
+};
+static const CHECK c_WS2[] = {
+	{ 'v', "%S\\ws2_32.dll", V(4, 10, 0, 0) },
 };
 static const FILEREC f_MSI[] = {
 	{ "InstMsiA.exe", "http://web.archive.org/web/20070418033115id_/http://download.microsoft.com/download/WindowsInstaller/Install/2.0/W9XMe/EN-US/InstMsiA.exe", 1709160, "e739c40d747e7c27aacdb07b50925b1635ee7366" },
@@ -137,8 +137,8 @@ static const CHECK c_DUN14[] = {
 };
 static const ITEM items[] = {
 	{ "DCOM95", "DCOM95 1.3", 1, 0, { "%D\\dcom95.exe /R:N /Q:A", NULL, NULL, NULL }, c_DCOM95, 1, f_DCOM95, 1, NULL, 0, -1 },
-	{ "WS2", "Windows Sockets 2 update", 1, 1, { "%D\\W95ws2setup.exe /Q:A /R:N", NULL, NULL, NULL }, c_WS2, 1, f_WS2, 1, NULL, 0, -1 },
 	{ "IE55", "Internet Explorer 5.5 SP2 (with common controls, certificates, HTML Help)", 1, 0, { "%D\\IE5SETUP.EXE /Q:A /R:N /C:\"ie5wzd /S:\"\"#e\"\" /Q:A /R:N /M:1\"", NULL, NULL, NULL }, c_IE55, 4, f_IE55, 37, "IESETUP.INI|[Version]\r\nSignature=\"Active setup\"\r\n[Options]\r\nIELiteMode=0\r\nConfirmFileList=0\r\nShell_Integration=1\r\n", 0, -1 },
+	{ "WS2", "Windows Sockets 2 update", 1, 1, { "%D\\W95ws2setup.exe /Q /R:N /C:\"setup.exe\"", NULL, NULL, NULL }, c_WS2, 1, f_WS2, 1, NULL, 0, -1 },
 	{ "MSI", "Windows Installer 2.0", 1, 0, { "%D\\InstMsiA.exe /Q", NULL, NULL, NULL }, c_MSI, 1, f_MSI, 1, NULL, 0, -1 },
 	{ "VB5", "Visual Basic 5.0 run-time", 0, 0, { "%D\\msvbvm50.exe /Q:A /R:N", NULL, NULL, NULL }, c_VB5, 1, f_VB5, 1, NULL, 0, -1 },
 	{ "VC6", "Visual C++ 6.0 run-time", 1, 0, { "%D\\VC6RedistSetup_enu.exe /Q /T:%X /C", "%X\\vcredist.exe /Q:A /R:N", NULL, NULL }, c_VC6, 2, f_VC6, 1, NULL, 0, -1 },
