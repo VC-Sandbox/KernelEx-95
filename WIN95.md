@@ -2747,6 +2747,9 @@ leaves nothing behind). On Windows 95 it adds:
   where a setup needs it and goes on by itself (HKLM `Run`, removed at the end). Nothing is installed before everything
   is downloaded. It needs nothing but Windows 95 OSR 2 and TCP/IP: its own HTTP over WSOCK32, no Internet Explorer.
   Files in the folder of the program or in `UPDATES` beside it are used instead of a download when their SHA-1 is right.
+  Windows Sockets 2 has no silent mode of its own (`/Q:A` does nothing and returns 0): it is started as
+  `/Q /R:N /C:"setup.exe"` and its message box is answered. It leaves its files write-protected, `MSVCRT.DLL` too, and
+  the setup of Internet Explorer 5.5 then gives up; so the program takes that attribute off first (since pre12).
   Details go to `K95UPD.TXT` in the Windows folder. It contains no Microsoft files. Not covered: TAPI 2.1 (no copy of
   Microsoft's file found) and the CD's Multilanguage Support. Active Accessibility 1.3
   comes out of Microsoft's SDK (`MSAA_13_SDK.EXE`), because the archive's only copy of `msaardk.exe` ends after 1 MB. Dial-Up Networking 1.4
